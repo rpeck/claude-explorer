@@ -50,7 +50,7 @@ from backend.codex.projection import project_rollout
 from backend.codex.rollout import RolloutRecord, read_rollout
 from backend.codex.state_db import read_threads
 from backend.codex.zstd import open_decompressed
-from backend.long_paths import fs_path, real_path
+from backend.long_paths import error_text, fs_path, real_path
 from fetcher.atomic import atomic_write_bytes
 
 from .base import SourceDescriptor, WatchRoot
@@ -197,7 +197,7 @@ def _sync_home(home: Path, archive: Path, report: SyncReport) -> None:
                 meta_extra={"thread_id": r.thread_id},
             )
         except ValueError as exc:
-            report.warn(f"Codex rollout skipped: {exc}")
+            report.warn(f"Codex rollout skipped: {error_text(exc)}")
             continue
         by_thread.setdefault(r.thread_id, []).append(r)
 
@@ -211,7 +211,7 @@ def _sync_home(home: Path, archive: Path, report: SyncReport) -> None:
             if _sync_thread(home, archive, thread_id, files, names, imports, state.rows):
                 report.wrote_any = True
         except Exception as exc:  # noqa: BLE001 - one bad thread must not stop the others
-            report.warn(f"Codex thread {thread_id} not updated: {type(exc).__name__}: {exc}")
+            report.warn(f"Codex thread {thread_id} not updated: {type(exc).__name__}: {error_text(exc)}")
 
 
 def _sync_thread(

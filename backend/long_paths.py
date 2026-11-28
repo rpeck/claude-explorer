@@ -17,6 +17,13 @@ The rules (PR "Windows long paths"):
   of the path that the caller passed.
 - A path check (inside a folder, ``realpath``) uses :func:`real_path` or
   :func:`is_inside`. They give the same answer for both forms.
+- A path that a user typed already in the ``\\\\?\\`` form is not normalized at
+  the file operation (Windows resolves nothing in it). The ``realpath``
+  checks (:func:`real_path`) normalize it. Windows keeps a trailing dot or
+  space of a name in that form, so a folder setting refuses such a name
+  (:func:`has_trailing_dot_or_space`).
+- A message for the user names a path in its normal form:
+  :func:`error_text` formats an ``OSError`` that way.
 
 On macOS and Linux every function here is the plain operation.
 
@@ -144,6 +151,34 @@ def is_inside(root: str | os.PathLike[str], path: str | os.PathLike[str]) -> boo
         return False
 
 
+def has_trailing_dot_or_space(path: str | os.PathLike[str]) -> bool:
+    """True when a name in ``path`` ends in ``.`` or a space (``.`` and ``..`` excepted).
+
+    Normal Windows paths drop such a dot or space, but the ``\\\\?\\`` form
+    keeps it, so ``C:\\\\data.`` and ``C:\\\\data`` can name two folders or one.
+    Checked on every platform, with both separators.
+    """
+    text = os.fspath(path)
+    text = text.removeprefix(PREFIX)
+    names = text.replace("\\", "/").split("/")
+    return any(n not in ("", ".", "..") and n[-1] in ". " for n in names)
+
+
+def error_text(exc: BaseException) -> str:
+    """The text of ``exc`` for a user message: an ``OSError`` names its files
+    in the normal form (:func:`display_path`) and keeps its reason (``strerror``)."""
+    if not isinstance(exc, OSError) or exc.strerror is None:
+        return str(exc)
+    winerror = getattr(exc, "winerror", None)
+    code = f"[WinError {winerror}] " if winerror else f"[Errno {exc.errno}] " if exc.errno is not None else ""
+    text = code + exc.strerror
+    names = [n for n in (exc.filename, getattr(exc, "filename2", None)) if n is not None]
+    shown = [display_path(os.fsdecode(n)) if isinstance(n, (str, bytes)) else str(n) for n in names]
+    if shown:
+        text += ": " + " -> ".join(shown)
+    return text
+
+
 def iterdir(folder: Path) -> Iterator[Path]:
     """``folder.iterdir()``; each child is ``folder / name``, in the caller's form."""
     if not _windows():
@@ -179,9 +214,11 @@ __all__ = [
     "PREFIX",
     "UNC_PREFIX",
     "display_path",
+    "error_text",
     "extended",
     "fs_path",
     "glob",
+    "has_trailing_dot_or_space",
     "is_inside",
     "iterdir",
     "plain",

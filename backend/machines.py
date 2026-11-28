@@ -22,6 +22,7 @@ functions.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -59,7 +60,7 @@ from backend.archive_sync import (
     write_machine_marker,
 )
 from backend.config import canonical_home_dir, get_settings
-from backend.long_paths import fs_path, is_inside, real_path
+from backend.long_paths import error_text, fs_path, is_inside, real_path
 from fetcher.atomic import atomic_write_bytes
 
 if TYPE_CHECKING:
@@ -1091,20 +1092,32 @@ def _apply_part(zf: zipfile.ZipFile, name: str, dest: Path, e: dict[str, Any],
         size = fs_path(dest).stat().st_size
     except OSError:
         size = 0
-    if size == e["offset"]:
-        fs_path(dest.parent).mkdir(parents=True, exist_ok=True)
-        with open(fs_path(dest), "ab") as out:
-            out.writelines(_member_chunks(zf, name))
-            out.flush()
-            os.fsync(out.fileno())
-        counts["appended"] += 1
+    try:
+        if size == e["offset"]:
+            fs_path(dest.parent).mkdir(parents=True, exist_ok=True)
+            try:
+                with open(fs_path(dest), "ab") as out:
+                    out.writelines(_member_chunks(zf, name))
+                    out.flush()
+                    os.fsync(out.fileno())
+            except OSError:
+                # A half-written part would make every later part miss its offset.
+                with contextlib.suppress(OSError):
+                    os.truncate(fs_path(dest), size)
+                raise
+            counts["appended"] += 1
+            return
+        if size >= e["offset"] + e["bytes"]:
+            with open(fs_path(dest), "rb") as fh:
+                fh.seek(e["offset"])
+                if all(fh.read(len(block)) == block for block in _member_chunks(zf, name)):
+                    counts["unchanged"] += 1
+                    return
+    except OSError as exc:
+        # A read-only or locked copy: this file waits, and the other files still import.
+        counts["skipped"] += 1
+        warnings.append(f"cannot write the archive copy of {e['path']}: {error_text(exc)}")
         return
-    if size >= e["offset"] + e["bytes"]:
-        with open(fs_path(dest), "rb") as fh:
-            fh.seek(e["offset"])
-            if all(fh.read(len(block)) == block for block in _member_chunks(zf, name)):
-                counts["unchanged"] += 1
-                return
     counts["skipped"] += 1
     warnings.append(f"missing_base: {e['path']} continues at byte {e['offset']}, "
                     f"but this archive has {size} bytes of it; import the earlier bundle first")
@@ -1135,7 +1148,7 @@ def import_bundle(src: Path, *, passphrase: str | None = None) -> ImportResult:
                 else:
                     zpath = src
         except OSError as exc:
-            raise BundleError("not_a_bundle", f"Cannot read the bundle: {exc}") from exc
+            raise BundleError("not_a_bundle", f"Cannot read the bundle: {error_text(exc)}") from exc
         try:
             zf = zipfile.ZipFile(zpath)
         except (zipfile.BadZipFile, OSError) as exc:
@@ -1310,7 +1323,7 @@ def _copy_file(report: SyncReport, machine: Path, rel: PurePosixPath, src: Path,
             sync_stream(report, dest_dir=dest.parent, stem=rel.name[:-6], source_path=src,
                         decode=_plain, side_dir=side)
         except ValueError as exc:
-            report.warn(f"shared folder: skipped {rel}: {exc}")
+            report.warn(f"shared folder: skipped {rel}: {error_text(exc)}")
     else:
         sync_small_file(report, source_path=src, dest_path=dest)
 
@@ -1463,12 +1476,12 @@ def sync_shared_folder(settings: Settings, reason: SyncReason, lock_timeout_s: f
             try:
                 _push(settings, own, report, lock_timeout_s, deadline)
             except OSError as exc:
-                report.warn(f"shared folder: cannot write {shared}: {exc}")
+                report.warn(f"shared folder: cannot write {shared}: {error_text(exc)}")
     if fs_path(shared).is_dir():
         try:
             _pull(settings, own, report, lock_timeout_s, deadline)
         except OSError as exc:
-            report.warn(f"shared folder: cannot read {shared}: {exc}")
+            report.warn(f"shared folder: cannot read {shared}: {error_text(exc)}")
     return report
 
 

@@ -32,7 +32,7 @@ from starlette.background import BackgroundTask
 from .. import machines
 from ..config import Settings, get_settings
 from ..deps import refuse_if_config_corrupt
-from ..long_paths import display_path, real_path
+from ..long_paths import display_path, has_trailing_dot_or_space, real_path
 from ..write_gate import cloud_sync_block, cloud_sync_message, shared_archive_block
 from .shutdown import _origin_allowed
 from .write_consent import write_config_key
@@ -198,6 +198,11 @@ async def put_shared_folder(body: SharedFolderBody, settings: Settings = Depends
         path = Path(os.path.expanduser(raw))
         if not path.is_absolute():
             raise HTTPException(status_code=422, detail="The shared folder must be an absolute path.")
+        if has_trailing_dot_or_space(path):
+            # Windows drops such a dot or space in a normal path, but not in the \\?\ form.
+            raise HTTPException(
+                status_code=422, detail="A folder name in the shared folder must not end in a dot or a space."
+            )
         # W4: one answer for both forms of a Windows path (with or without \\?\).
         real = Path(real_path(path))
         data = Path(real_path(settings.data_dir))

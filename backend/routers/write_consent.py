@@ -16,7 +16,6 @@ allowlist. A corrupt config refuses the write (503).
 from __future__ import annotations
 
 import json
-import os
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
@@ -26,6 +25,7 @@ from fetcher.atomic import atomic_write_bytes
 from ..cloud_sync import detect_cloud_sync
 from ..config import Settings, canonical_home_dir, get_settings, legacy_home_dir
 from ..deps import refuse_if_config_corrupt
+from ..long_paths import real_path
 from ..write_gate import (
     cloud_sync_block,
     cloud_sync_message,
@@ -120,7 +120,7 @@ async def allow_cloud_sync_writes(
             "Open the dialog again.",
         )
 
-    allowed = os.path.realpath(settings.data_dir)
+    allowed = real_path(settings.data_dir)
     write_config_key("allow_writes_in_cloud_sync", allowed)
     return {"allow_writes_in_cloud_sync": allowed}
 
@@ -167,6 +167,6 @@ async def allow_shared_archive_writes(
             status_code=409,
             detail=f"The shared folder is now {shared}, synced by {provider}. Open the dialog again.",
         )
-    allowed = os.path.realpath(shared)
+    allowed = real_path(shared)
     write_config_key("allow_writes_in_shared_archive", allowed)
     return {"allow_writes_in_shared_archive": allowed}

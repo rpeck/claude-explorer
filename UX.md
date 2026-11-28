@@ -1068,6 +1068,10 @@ leaves each machine. Nothing leaves a machine by default.
 - **Shared sync folder:**
   - Set an absolute folder outside the data folder (for example in Dropbox).
     A `shared_archive_dir` in `config.json` that breaks this rule is ignored.
+  - No folder name in the path may end in a dot or a space, on every
+    platform: the settings page refuses it (HTTP 422), and `config.json`
+    ignores it. Windows drops such a dot in `C:\data.` but keeps it in the
+    `\\?\` form, so the check of "outside the data folder" could miss it.
   - The copy never follows a symbolic link in the shared folder, and copies
     only files inside it. A file over a size limit is skipped with a warning;
     the pass goes on.

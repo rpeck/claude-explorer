@@ -37,7 +37,7 @@ from typing import IO, TYPE_CHECKING, Any, Literal
 
 import portalocker
 
-from backend.long_paths import fs_path, is_inside, real_path
+from backend.long_paths import error_text, fs_path, is_inside, real_path
 from fetcher.atomic import atomic_replace, atomic_write_bytes
 
 if TYPE_CHECKING:
@@ -320,7 +320,7 @@ def sync_stream(
     try:
         st = os.stat(fs_path(source_path))
     except OSError as exc:
-        report.warn(f"cannot stat {source_path}: {exc}")
+        report.warn(f"cannot stat {source_path}: {error_text(exc)}")
         return
     meta = _read_meta(meta_path)
     version = meta.get("version", 0) if meta is not None else 0
@@ -370,10 +370,11 @@ def sync_stream(
                 short_read = mode == "prefix" and archive.read(1) != b""
         except _DecodeError as exc:
             report.counts["decode_errors"] += 1
-            report.warn(f"cannot decode {source_path}: {exc}; the archive copy stays as it is")
+            cause = exc.__cause__ if isinstance(exc.__cause__, OSError) else exc
+            report.warn(f"cannot decode {source_path}: {error_text(cause)}; the archive copy stays as it is")
             return
         except OSError as exc:
-            report.warn(f"cannot read the archive copy of {stem}: {exc}")
+            report.warn(f"cannot read the archive copy of {stem}: {error_text(exc)}")
             return
 
         try:
@@ -424,7 +425,7 @@ def sync_stream(
             atomic_write_bytes(fs_path(meta_path), json.dumps(meta_out, indent=2, ensure_ascii=False).encode("utf-8"))
         except OSError as exc:
             # The copy only grows, so the next pass continues from what is on disk.
-            report.warn(f"cannot write the archive copy of {stem}: {exc}")
+            report.warn(f"cannot write the archive copy of {stem}: {error_text(exc)}")
 
 
 def sync_small_file(report: SyncReport, *, source_path: Path, dest_path: Path) -> None:
@@ -448,7 +449,7 @@ def sync_small_file(report: SyncReport, *, source_path: Path, dest_path: Path) -
         fs_path(dest_path.parent).mkdir(parents=True, exist_ok=True)
         atomic_write_bytes(fs_path(dest_path), data)
     except OSError as exc:
-        report.warn(f"cannot write the archive copy of {source_path.name}: {exc}")
+        report.warn(f"cannot write the archive copy of {source_path.name}: {error_text(exc)}")
         return
     report.wrote_any = True
 
@@ -515,7 +516,7 @@ def sync_tree(
                 source_path=path, decode=_plain, side_dir=side_root / rel.parent,
             )
         except ValueError as exc:
-            report.warn(f"archive copy skipped: {exc}")
+            report.warn(f"archive copy skipped: {error_text(exc)}")
         if report.wrote_any:
             files += 1
             written += max(_size(copy) - before, 0)
@@ -583,7 +584,7 @@ def own_machine_id(create: bool = False) -> str | None:
     try:
         got = lock.acquire(5.0)
     except OSError as exc:  # the folder of the identity file cannot be made
-        log.warning("cannot write the machine identity file %s: %s", ident, exc)
+        log.warning("cannot write the machine identity file %s: %s", ident, error_text(exc))
         return None
     if not got:
         return None
@@ -594,7 +595,7 @@ def own_machine_id(create: bool = False) -> str | None:
             body = {"version": META_VERSION, "machine_id": mid, "label": None}
             atomic_write_bytes(fs_path(ident), json.dumps(body, indent=2).encode("utf-8"))
     except OSError as exc:
-        log.warning("cannot write the machine identity file %s: %s", ident, exc)
+        log.warning("cannot write the machine identity file %s: %s", ident, error_text(exc))
         return None
     finally:
         lock.release()

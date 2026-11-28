@@ -22,7 +22,7 @@ from pathlib import Path
 import platformdirs
 from pydantic import BaseModel, Field
 
-from backend.long_paths import display_path, real_path
+from backend.long_paths import display_path, has_trailing_dot_or_space, real_path
 
 log = logging.getLogger(__name__)
 
@@ -419,7 +419,8 @@ class Settings(BaseModel):
         if shared_archive_dir is not None and not _shared_dir_ok(shared_archive_dir, data_dir):
             log.warning(
                 "config.json shared_archive_dir %s is ignored: it must be an absolute "
-                "folder outside the data folder %s.", shared_archive_dir, data_dir,
+                "folder outside the data folder %s, and no name in it may end in a dot "
+                "or a space.", shared_archive_dir, data_dir,
             )
             shared_archive_dir = None
         codex_home = (
@@ -446,8 +447,15 @@ class Settings(BaseModel):
 
 
 def _shared_dir_ok(shared: Path, data_dir: Path) -> bool:
-    """An absolute folder outside the data folder, also after ``realpath`` (#92, S4)."""
+    """An absolute folder outside the data folder, also after ``realpath`` (#92, S4).
+
+    No name in it may end in a dot or a space.
+    """
     if not shared.is_absolute():
+        return False
+    # Windows drops a trailing dot or space of a name ("C:\\data." is "C:\\data"), but the
+    # \\?\ form that real_path resolves keeps it, so such a name is refused on every platform.
+    if has_trailing_dot_or_space(shared):
         return False
     # W4: both forms of a Windows path (with or without the \\?\ prefix) give one answer.
     pairs = (

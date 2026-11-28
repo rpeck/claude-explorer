@@ -1149,3 +1149,342 @@ def test_w4_put_shared_folder_refuses_a_folder_inside_the_data_folder_in_either_
     config = b.explorer_home / "config.json"
     saved = json.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
     assert saved.get("shared_archive_dir") is None
+
+
+# ---------------------------------------------------------------------------
+# Review findings R1-R3 (security review of the fix, 2026-11-28)
+# ---------------------------------------------------------------------------
+
+#: ``\?\``: in a path text, and also inside the repr of one (``\\\\?\\\\``).
+PREFIX_MARK = "\\?\\"
+
+
+def _shows_prefix(text: str) -> bool:
+    return PREFIX_MARK in text
+
+
+# --- R1: a folder name that ends in "." or " " -------------------------------
+
+
+def _r1_shared(m: Machine, kind: str) -> str:
+    """A shared folder value with a component that ends in a dot or a space."""
+    root = m.root / "shared-root"
+    return {
+        "data-dot": str(m.data_dir) + ".",
+        "end-dot": str(root / "x."),
+        "end-space-inner": str(root / "x " / "inner"),
+        "mid-dot": str(root / "x." / "inner"),
+    }[kind]
+
+
+R1_KINDS = ["data-dot", "end-dot", "end-space-inner", "mid-dot"]
+
+
+@pytest.mark.parametrize("kind", R1_KINDS)
+def test_r1_put_shared_folder_refuses_a_folder_name_ending_in_a_dot_or_a_space(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machines_cleanup: None, kind: str
+) -> None:
+    # On Windows the normal API drops a trailing dot or space of a name and
+    # the \\?\ form keeps it, so such a folder has two meanings. The rule is
+    # the same on every platform.
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+
+    b = _machine(tmp_path, monkeypatch, "b", long_data=False)
+    b.activate()
+
+    r = TestClient(app).put("/api/machines/shared-folder", json={"path": _r1_shared(b, kind)}, headers=H_MACHINES)
+
+    assert r.status_code == 422, r.text
+    config = b.explorer_home / "config.json"
+    saved = json.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
+    assert saved.get("shared_archive_dir") is None
+
+
+@pytest.mark.parametrize("kind", R1_KINDS)
+def test_r1_config_ignores_a_shared_folder_name_ending_in_a_dot_or_a_space(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+    machines_cleanup: None, kind: str
+) -> None:
+    b = _machine(tmp_path, monkeypatch, "b", long_data=False)
+    b.write_config(shared_archive_dir=_r1_shared(b, kind))
+
+    with caplog.at_level(logging.WARNING):
+        settings = b.settings()
+
+    assert settings.shared_archive_dir is None
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING and "shared_archive_dir" in r.getMessage()]
+
+
+@pytest.mark.parametrize("name", ["plain", ".hidden", "x.y", "a b"])
+def test_r1_a_shared_folder_with_dots_or_spaces_inside_names_is_still_accepted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machines_cleanup: None, name: str
+) -> None:
+    # The baseline of R1: only a name that ENDS in a dot or a space is refused.
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+
+    b = _machine(tmp_path, monkeypatch, "b", long_data=False)
+    shared = b.root / "shared-root" / name / "inner"
+    shared.mkdir(parents=True)
+    b.activate()
+
+    r = TestClient(app).put("/api/machines/shared-folder", json={"path": str(shared)}, headers=H_MACHINES)
+
+    assert r.status_code == 200, r.text
+    assert b.settings().shared_archive_dir == shared
+
+
+# --- R2: a warning text never shows the \\?\ form ------------------------------
+
+
+def _read_only(path: Path) -> None:
+    os.chmod(ext(path), 0o444)
+
+
+def _writable(path: Path) -> None:
+    if os.path.exists(ext(path)):
+        os.chmod(ext(path), 0o644)
+
+
+def _grow(path: Path, session: str, cwd: str) -> None:
+    from backend.tests.builders import build_cc_user_entry
+
+    with open(path, "ab") as fh:
+        fh.write((json.dumps(build_cc_user_entry(
+            uuid=f"u9-{session[-4:]}", text="a later turn", session_id=session, cwd=cwd,
+            timestamp="2026-11-20T10:05:00Z",
+        )) + "\n").encode("utf-8"))
+
+
+def _assert_named_without_prefix(warnings: list[str], stem: str) -> None:
+    named = [w for w in warnings if stem in w]
+    assert named, f"no warning names {stem}: {warnings}"
+    assert not [w for w in warnings if _shows_prefix(w)], warnings
+
+
+def test_r2_a_failed_archive_write_warns_without_the_extended_form(
+    env: Env, caplog: pytest.LogCaptureFixture
+) -> None:
+    env.write_cc()
+    env.sync()
+    copy = env.cc_copy()
+    _grow(env.session_file, SESSION, CWD)
+    _read_only(copy)
+    try:
+        caplog.set_level(logging.WARNING)
+        reports = env.sync()
+    finally:
+        _writable(copy)
+
+    _assert_named_without_prefix(_warnings(reports), SESSION)
+    assert not [m for m in _archive_warnings(caplog) if _shows_prefix(m)]
+
+
+def test_r2_a_failed_import_write_warns_without_the_extended_form(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machines_cleanup: None
+) -> None:
+    b = _machine(tmp_path, monkeypatch, "b", long_data=False)
+    a = _machine(tmp_path, monkeypatch, "a", long_data=True)
+    cwd = b.cwd("s")
+    live = b.cc_session(S_SHARED, WORD_SHARED, cwd=cwd)
+    b.sync()
+    b.export_all()
+    b.export(tmp_path / "b1.cebundle")
+    a.import_(tmp_path / "b1.cebundle")
+    [copy] = _files_named(a.foreign(b.machine_id), f"{S_SHARED}.jsonl")
+    _grow(live, S_SHARED, cwd)
+    b.sync()
+    b.export(tmp_path / "b2.cebundle", full=True)
+    _read_only(Path(_plain(copy)))
+    try:
+        result = a.import_(tmp_path / "b2.cebundle")
+    finally:
+        _writable(Path(_plain(copy)))
+
+    _assert_named_without_prefix(result.warnings, S_SHARED)
+
+
+def test_r2_a_failed_pull_write_warns_without_the_extended_form(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machines_cleanup: None
+) -> None:
+    b = _machine(tmp_path, monkeypatch, "b", long_data=False)
+    a = _machine(tmp_path, monkeypatch, "a", long_data=True)
+    shared = _long_shared(tmp_path)
+    cwd = b.cwd("s")
+    live = _push(b, shared, S_SHARED, WORD_SHARED)
+    b.sync()
+    a.write_config(shared_archive_dir=str(shared))
+    _shared_pass(a)
+    [copy] = _files_named(a.foreign(b.machine_id), f"{S_SHARED}.jsonl")
+    _grow(live, S_SHARED, cwd)
+    b.sync()
+    _read_only(Path(_plain(copy)))
+    try:
+        report = _shared_pass(a)
+    finally:
+        _writable(Path(_plain(copy)))
+
+    assert report is not None
+    _assert_named_without_prefix(report.warnings, S_SHARED)
+
+
+# --- R3: the cloud-sync consent stores the normal form ---------------------------
+
+#: The data folder of the R3 tests is longer than 259 characters.
+R3_DATA_LEN = 280
+
+
+def _cloud_machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Machine:
+    """A machine whose long data folder is in its home's ``Dropbox`` folder."""
+    m = Machine("b", tmp_path / "mb", monkeypatch, tmp_path / "mb" / "codex")
+    dropbox = m.home / "Dropbox"
+    dropbox.mkdir(parents=True)
+    pad = R3_DATA_LEN - len(str(dropbox)) - 2 * 2
+    if pad < 20:
+        pytest.skip(f"tmp_path is too long for this test: {tmp_path}")
+    half = min(pad // 2, 200)
+    m.data_dir = dropbox / ("d" * half) / ("e" * (pad - half))
+    os.makedirs(ext(m.data_dir))
+    assert len(str(m.data_dir)) > 259
+    return m
+
+
+def test_r3_the_consent_route_stores_the_normal_form_of_a_long_data_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machines_cleanup: None
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+    from backend.write_gate import cloud_sync_block
+
+    m = _cloud_machine(tmp_path, monkeypatch)
+    settings = m.settings()
+    assert cloud_sync_block(settings) is not None, "the setup is not cloud-synced"
+
+    r = TestClient(app).post(
+        "/api/write-consent/cloud-sync",
+        json={"data_dir": str(m.data_dir), "provider": "Dropbox"},
+        headers={"X-Claude-Explorer-Action": "allow-cloud-sync-writes"},
+    )
+
+    assert r.status_code == 200, r.text
+    saved = json.loads((m.explorer_home / "config.json").read_text(encoding="utf-8"))
+    allowed = saved["allow_writes_in_cloud_sync"]
+    assert not _shows_prefix(allowed), allowed
+    assert not _shows_prefix(json.dumps(r.json()))
+    assert same_path(allowed, os.path.realpath(m.data_dir) if not IS_WINDOWS else m.data_dir), allowed
+    assert cloud_sync_block(m.settings()) is None
+
+
+def test_r3_the_cli_shows_the_normal_form_of_a_long_data_folder_for_the_opt_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machines_cleanup: None
+) -> None:
+    from click.testing import CliRunner
+
+    from backend.tests.test_archive_sync_wiring import _v2_creds
+    from cli.main import main
+
+    m = _cloud_machine(tmp_path, monkeypatch)
+    m.activate()
+    creds = tmp_path / "credentials.json"
+    creds.write_text(json.dumps(_v2_creds()), encoding="utf-8")
+
+    result = CliRunner().invoke(main, ["fetch", "--credentials", str(creds)])
+
+    assert result.exit_code != 0
+    assert "allow_writes_in_cloud_sync" in result.output
+    line = next(ln for ln in result.output.splitlines() if "allow_writes_in_cloud_sync" in ln)
+    assert not _shows_prefix(line), line
+    value = json.loads(line.split('"allow_writes_in_cloud_sync":', 1)[1].strip())
+    assert same_path(value, os.path.realpath(m.data_dir) if not IS_WINDOWS else m.data_dir), value
+
+
+# --- R4: an incremental import whose append fails ----------------------------------
+
+S_SHARED_2 = "b1b1b1b1-0000-4000-8000-0000000005b2"
+
+
+def _r4_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Machine, Machine, Path, Path]:
+    """B exports twice; A imported the first bundle. The second bundle has an
+    incremental part of S_SHARED (offset > 0) and a new session S_SHARED_2.
+    A's copy of S_SHARED is read-only. Returns (a, b, bundle 2, A's copy)."""
+    from backend.tests._machines_env import bundle_manifest
+
+    b = _machine(tmp_path, monkeypatch, "b", long_data=False)
+    a = _machine(tmp_path, monkeypatch, "a", long_data=True)
+    cwd = b.cwd("s")
+    live = b.cc_session(S_SHARED, WORD_SHARED, cwd=cwd)
+    b.sync()
+    b.export_all()
+    b.export(tmp_path / "b1.cebundle")
+    a.import_(tmp_path / "b1.cebundle")
+    [copy] = _files_named(a.foreign(b.machine_id), f"{S_SHARED}.jsonl")
+    _grow(live, S_SHARED, cwd)
+    b.cc_session(S_SHARED_2, "longpathsecondword", cwd=b.cwd("t"))
+    b.sync()
+    bundle = tmp_path / "b2.cebundle"
+    b.export(bundle)
+    _, manifest = bundle_manifest(bundle)
+    offsets = {Path(e["path"]).name: e["offset"] for e in manifest["files"]}
+    assert offsets.get(f"{S_SHARED}.jsonl", 0) > 0, f"bundle 2 has no incremental part: {offsets}"
+    assert offsets.get(f"{S_SHARED_2}.jsonl") == 0, offsets
+    return a, b, bundle, Path(_plain(copy))
+
+
+def _assert_rest_applied(a: Machine, b: Machine) -> None:
+    assert _files_named(a.foreign(b.machine_id), f"{S_SHARED_2}.jsonl"), "the other session was not imported"
+
+
+def test_r4_an_incremental_import_onto_a_read_only_copy_warns_and_applies_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machines_cleanup: None
+) -> None:
+    # The rule allows a warning or a BundleError with a reason; either way the
+    # text shows no \\?\ and the other files of the bundle are applied.
+    from backend import machines
+
+    a, b, bundle, copy = _r4_world(tmp_path, monkeypatch)
+    before = tree_ext(copy.parent)[copy.name]
+    _read_only(copy)
+    try:
+        try:
+            result = a.import_(bundle)
+        except machines.BundleError as exc:
+            assert exc.reason, "a BundleError needs a reason"
+            assert not _shows_prefix(str(exc)), str(exc)
+        else:
+            _assert_named_without_prefix(result.warnings, S_SHARED)
+    finally:
+        _writable(copy)
+
+    assert tree_ext(copy.parent)[copy.name] == before, "the failed append changed the copy"
+    _assert_rest_applied(a, b)
+
+
+def test_r4_the_import_route_answers_a_failed_append_without_a_500(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machines_cleanup: None
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+
+    a, b, bundle, copy = _r4_world(tmp_path, monkeypatch)
+    _read_only(copy)
+    try:
+        a.activate()
+        with open(bundle, "rb") as fh:
+            r = TestClient(app, raise_server_exceptions=False).post(
+                "/api/machines/import", files={"file": ("b2.cebundle", fh)}, headers=H_MACHINES
+            )
+    finally:
+        _writable(copy)
+
+    assert r.status_code in (200, 400), f"{r.status_code}: {r.text}"
+    assert not _shows_prefix(r.text), r.text
+    if r.status_code == 200:
+        assert [w for w in r.json()["warnings"] if S_SHARED in w], r.json()
+    else:
+        assert r.json()["detail"]["reason"], r.json()
+    _assert_rest_applied(a, b)

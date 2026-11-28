@@ -129,6 +129,7 @@ def fetch(
     # Plan §4.3: copy each source into the archive before the credentials
     # load, so a user without credentials still copies. Wait up to 60 s for
     # another writer's lock; when it stays busy, skip and continue.
+    from backend.long_paths import real_path
     from backend.store import ConversationStore
     from backend.write_gate import (
         cloud_sync_block,
@@ -150,7 +151,7 @@ def fetch(
         raise click.ClickException(
             f"{cloud_sync_message(block)}\nOr add this line to "
             f"~/.claude-explorer/config.json: "
-            f'"allow_writes_in_cloud_sync": {json.dumps(os.path.realpath(settings.data_dir))}'
+            f'"allow_writes_in_cloud_sync": {json.dumps(real_path(settings.data_dir))}'
         )
 
     # Write to the data directory that the app reads (CLAUDE_EXPLORER_DATA_DIR
@@ -471,7 +472,6 @@ def _open_host_guard_for_network(host: str) -> None:
     """
     if _is_loopback_host(host):
         return
-    import os
 
     from backend.host_guard import ENV
 
