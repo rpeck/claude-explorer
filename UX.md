@@ -990,8 +990,9 @@ where it arrived.
   first message. A session in the archive is a link; another shows its name.
 - **MCP:** `get_messages` gives `peer_ref` on each such message (and on the
   tool call, with `include_tool_calls`); follow it with `get_messages`.
-- **Not yet:** the Messages tab, session state, and the link across
-  machines (`bridge-session`).
+- **"Open in Messages tab"** after the row opens the Activity page centered
+  on this session (§23).
+- **Not yet:** the link across machines (`bridge-session`).
 - Code: `backend/cc_peer_messages.py`, the `peer_messages` table in
   `backend/search_index.py`, the join in `backend/store.py`,
   `frontend/src/components/message/PeerMessageRow.tsx`,
@@ -1225,6 +1226,106 @@ Jira API and assumes no launcher.
   `ticket_sessions` tables in `backend/search_index.py`, the join in
   `backend/store.py`, `backend/routers/tickets.py`,
   `frontend/src/components/tickets/`.
+## 23. Session state and the Activity page (issue #91)
+
+You run many sessions at once, and most questions are about the ones that
+still work: who talks to whom now, and what a session's workers do. The
+state chip and the Activity page answer that without opening each session.
+
+### Session state
+
+| Chip | Rule |
+|---|---|
+| Running | Claude Code only: `~/.claude/sessions/<pid>.json` names the session, and the pid is alive. Local machine only, read in place. |
+| Ended | A `cost-state` or `continued-in` record after the last turn (a resumed session appends after its old `cost-state`). |
+| Open | No end record after the last turn, and the last activity is less than 7 days old. |
+| Ended (no exit record) | No end record, and 7 days old or more (a crash, or a version before the end record). |
+
+- Codex and Cowork have no exit record: Open or Ended (no exit record) by age.
+- Desktop conversations have no state and no chip.
+- A registry file counts when it starts with one complete JSON object; the
+  bytes after the object are ignored (Claude Code can leave the tail of an
+  older write). A file with no complete object at the start is skipped: its
+  session falls back to the transcript rule.
+- The chip shows on list rows and in the header. On a list row, "Ended (no
+  exit record)" shows as "Ended (no exit)", with the full label as the
+  tooltip, so the row keeps the model, date, and count on one line. MCP `list_sessions` gives
+  `state` and takes `state` ("active" = running or open).
+- Code: `backend/session_state.py` (a tail read of the transcript, cached by
+  path, mtime, and size).
+
+### The Activity page
+
+- **Where:** `/activity`. The sidebar link "Activity", the toolbar button
+  "Activity", and "Open in Messages tab" open it; the last two add
+  `?center=<uuid>`, which names the open session.
+- **Tabs:** Messages, Code Mode, and "Subagents: coming in #46" (disabled).
+- **Code Mode tab:** the Code Mode runs of the center session, each with its
+  data-flow diagram (§18). A click opens the run in the conversation. Without
+  a center: "Pick a session to see its Code Mode runs."
+
+### Messages tab
+
+- **Scope:** "All active sessions" (the default: every Running or Open
+  session, and the messages between them), or "Around this session" (only
+  with a center): the sessions k hops away in both directions, k = 1 to 5 or
+  "all". k is 2 when you pick the scope.
+- **Views:**
+  - **Sequence:** one lane per session, time goes down, one arrow per message.
+    - The view is one scroll box, sideways and down; the lane heads stay at
+      its top. An arrow to "N other sessions" goes to that lane like any other.
+    - An arrow's label starts 8 px from the sender's lifeline, on the arrow's
+      side, so it shows whenever the sender's lane does. A label that fits the
+      room up to the next lifeline (at least 160 px), measured in its real
+      font, shows in full; a longer one is cut with "…" to fit. The full text
+      is the tooltip and the accessible name.
+    - A lane head gives the name its whole first line, with the full name as
+      the tooltip; the state chip and "…" are on the second line.
+  - **Graph:** one node per lane, and one node per folded group ("+N
+    sessions"; a click expands it, as in Sequence). One edge per pair of
+    nodes: "3 ⇄ 1" when both directions exist (the first number from the
+    upper node), else the count and an arrow: "2 ↓" (upper to lower) or
+    "2 ↑" (lower to upper) (@dagrejs/dagre).
+    - "Fit" (and the first render) fits the pane width and height, but stays
+      between 75 % (`GRAPH_MIN_SCALE`) and 100 %, so labels stay readable
+      (12 px nodes, 11 px edges at 100 %). Below 75 % the pane scrolls both
+      ways. "+" and "−" zoom from 25 % to 200 %; a drag scrolls.
+  - **List:** one row per message: from, to, time, text.
+- **A click** on an arrow, a row, or an edge opens the message in the session
+  that is not the center (no center: the receiver). A session that is not in
+  the archive has no link; its tooltip says "not in the archive".
+- **Order:** depth first by the derived hierarchy, labeled "Order: derived
+  (parent = sender of the first message)". The first message is by the
+  session's own record times.
+  - Siblings: the earlier first message (sent or received) first. Sessions
+    with no message in scope come after them, newest last activity first.
+  - Pinned lanes come first, in pin order.
+- **Folding:** around a session, a session 2 or more hops away folds under the
+  hop-1 lane that reaches it ("+N sessions"). A click expands it.
+- **Lane menu ("…"):** Pin or Unpin, Hide, Collapse or Expand (the derived
+  subtree). A collapsed lane shows "+N sessions" (N = its hidden subtree); a
+  click on it expands the lane. "Hidden: N" shows the hidden sessions again.
+- **Subagents:** with "Subagent edges" on, every agent transcript of a session
+  in scope is a session of its own, also one that sent no message.
+- **Text of a message whose receiver is not in the archive:** the
+  `SendMessage` input, read from the sender's own transcript.
+- **Lane limit:** 12 lanes; the rest share the lane "N other sessions". A pick
+  in its list pins that session.
+- **Filter:** the tab has its own named filter ("No filter" by default),
+  separate from the sidebar's active filter. The filter targets of §"Composable
+  filters" apply, also "Message text" (the messages of the session) and
+  "Active within" (a duration such as 12h or 7d).
+- **No exceptions:** a filter that removes the center removes it, and the tab
+  says "The active filter hides this session." Other empty states: "No active
+  sessions." and "No sessions match the filter."
+- **Subagent edges** (a toggle): agent transcripts show as their own sessions,
+  with an edge to their main session. Off: an agent's messages count for its
+  main session.
+- **Saved per center session** (one set without a center): view, scope, k,
+  subagent edges, filter, folds, pins, and hides.
+- **Data:** `GET /api/peers/active` and `GET /api/conversations/{uuid}/peers?hops=&subagents=`
+  (`backend/store.py:peer_graph`). Time and text come from the search index.
+- Code: `frontend/src/components/messages/`.
 
 ---
 
@@ -1573,8 +1674,10 @@ credentials belong to, as claude.ai and Claude Desktop do. A user with a
 work account and a personal account can see whose archive Refresh
 fetches.
 
-- **Where:** a row in the sidebar footer, above the Settings, theme, and
-  Export buttons. It is a region named **Signed-in account**.
+- **Where:** a row in the sidebar footer, above the Settings, Activity,
+  theme, and Export buttons. It is a region named **Signed-in account**.
+  Settings and Activity are icon buttons with tooltips, so the whole row
+  fits the 320 px sidebar.
 - **Avatar:** a circle with the account's initials: the first letter of
   the first and the last word of the name that contain a letter
   ("Ada Lovelace @ Engines.co" → "AE"). A one-word name gives one letter.
@@ -1679,11 +1782,17 @@ Saved title filters use a composable graph model. Two kinds of node:
   what happens to a conversation that matches at least one of the
   atom's patterns: *Hide matches* drops it; *Show only matches* keeps
   it (and drops everything else).
-  - Patterns match the exact title text, case-insensitively. A title
-    such as `⚡ Weekly report` starts with the emoji, so `^Weekly`
-    does not match it. Write `Weekly report$` or `^⚡ Weekly report$`.
-    The list draws that emoji in gray, but it is still part of the
-    title (see "Emoji in titles").
+  - **Target:** an atom tests one field: Title (the default), Ticket,
+    Entrypoint, Message text, Project, Source, Machine, Active within, or
+    State. The help text and the summary name what the target matches
+    ("Shows only conversations whose message text matches any of: …"), from
+    one map in `ManageFiltersModal.tsx`. Active within has its own summary:
+    "Shows only conversations with activity in the last 1d." (or "Hides …").
+  - For the Title target, patterns match the exact title text,
+    case-insensitively. A title such as `⚡ Weekly report` starts with
+    the emoji, so `^Weekly` does not match it. Write `Weekly report$`
+    or `^⚡ Weekly report$`. The list draws that emoji in gray, but it is
+    still part of the title (see "Emoji in titles").
   - **Glob:** `*`, `?`, and `[abc]` work as in a shell, and a pattern
     with them must match the whole title. A pattern without them
     matches anywhere in the title.

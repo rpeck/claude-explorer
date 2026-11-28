@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
+from .session_state import SessionState
 from .sources.ids import SourceId
 
 # Issue #90. How an inner call was linked to its Code Mode script.
@@ -273,6 +274,8 @@ class ConversationListItem(BaseModel):
     organization_id: str | None = None
     organization_name: str | None = None
     subagents: list[SubagentSummary] = Field(default_factory=list)
+    #: Issue #91: Running, Open, Ended (backend/session_state.py). None for Desktop.
+    state: SessionState | None = None
     # Issue #92: see ConversationSummary.
     machine_id: str | None = None
     machine_label: str | None = None
@@ -364,6 +367,8 @@ class ConversationSummary(BaseModel):
     notices: list[str] = Field(default_factory=list)
     #: The parent thread of a subagent or fork.
     parent_uuid: str | None = None
+    #: Issue #91: Running, Open, Ended (backend/session_state.py). None for Desktop.
+    state: SessionState | None = None
     # Issue #92: the machine that the shown copy came from (None for Desktop).
     machine_id: str | None = None
     #: Its shown label: the local name, its own label, or "Machine <id8>".
@@ -433,6 +438,54 @@ class ConversationDetail(ConversationSummary):
     agent_description: str | None = None
     #: Issue #91: the sessions that this one exchanged messages with. Detail only.
     peers: list[PeerSession] = Field(default_factory=list)
+
+
+class PeerGraphSession(BaseModel):
+    """One session of the Messages tab (issue #91)."""
+
+    #: ``index_key(uuid, agent_id)``; "name:<peer name>" for a peer not in the archive.
+    key: str
+    uuid: str | None = None
+    agent_id: str | None = None
+    title: str | None = None
+    name: str | None = None
+    source: SourceId | None = None
+    project_name: str | None = None
+    project_path: str | None = None
+    state: SessionState | None = None
+    updated_at: datetime | None = None
+    in_archive: bool = True
+    #: The hop count from the center (0 = the center); None in the active scope.
+    hop: int | None = None
+    #: The session that the search reached this one from.
+    via_key: str | None = None
+    #: The other side of this session's first message, when this session received it.
+    derived_parent_key: str | None = None
+
+
+class PeerGraphMessage(BaseModel):
+    """One message between two sessions of the Messages tab (issue #91)."""
+
+    msg_id: str | None = None
+    kind: Literal["message", "idle_notice", "subagent"] = "message"
+    from_key: str
+    to_key: str
+    from_message_uuid: str | None = None
+    to_message_uuid: str | None = None
+    timestamp: datetime | None = None
+    text: str | None = None
+
+
+class PeerGraph(BaseModel):
+    """The sessions and messages of the Messages tab (issue #91)."""
+
+    scope: Literal["active", "hops"]
+    center_key: str | None = None
+    #: None = the whole connected group ("all").
+    hops: int | None = None
+    subagents: bool = False
+    sessions: list[PeerGraphSession] = Field(default_factory=list)
+    messages: list[PeerGraphMessage] = Field(default_factory=list)
 
 
 class MessageNode(BaseModel):
