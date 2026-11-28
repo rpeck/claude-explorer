@@ -311,8 +311,17 @@ async def test_eager_fill_respects_disable_env_var(
             side_effect=_spy,
         ):
             async with app.router.lifespan_context(app):
-                # Generous beat for the eager-fill to fire.
-                await asyncio.sleep(0.3)
+                # The lifespan creates the eager-fill task before it yields.
+                # Wait for that task itself, not for a fixed time: a fixed
+                # 0.3 s beat lost the race on a slow Windows runner, the
+                # spy was gone before the fill thread called it, and the
+                # enabled trial counted 0 (CI, 2026-11-28).
+                fills = [t for t in asyncio.all_tasks() if t.get_name() == "summary_cache_task"]
+                if disabled:
+                    assert not fills, "the eager-fill task exists although the env var disables it"
+                else:
+                    assert len(fills) == 1, f"expected one eager-fill task, found {len(fills)}"
+                    await asyncio.wait_for(fills[0], timeout=60)
         return count
 
     disabled_count = await _trial(disabled=True)
