@@ -14,9 +14,8 @@
   file: the temp folder's volume before the decrypt, and on one volume the
   bundle total plus the temp file.
 
-A test marked ``xfail(strict=True, reason="R130 security")`` fails on the code
-before the fix; the orchestrator removes the mark at the combine. The other
-tests pass today and pin what the fix must keep.
+Some tests failed on the code before the fix (they pin the defects); the
+others passed before it and pin what the fix must keep.
 
 Synthetic data and ``tmp_path`` only. The symbolic-link tests skip where the
 OS cannot make a link.
@@ -46,8 +45,6 @@ from backend.tests.test_export_pdf_images import (
     _has_pypdf,
     _make_conversation,
 )
-
-R130 = pytest.mark.xfail(strict=True, reason="R130 security")
 
 
 def _can_symlink() -> bool:
@@ -150,7 +147,6 @@ def test_s2_a_push_without_links_is_unchanged(world: World) -> None:
 
 
 @needs_symlinks
-@R130
 @pytest.mark.parametrize("level", ["part", "projects", "project"])
 def test_s2_a_folder_link_below_the_own_folder_is_never_written_through(
     world: World, level: str
@@ -256,7 +252,6 @@ def test_s2_a_link_at_the_machine_marker_is_never_written_through(world: World) 
 
 
 @needs_symlinks
-@R130
 def test_s2_a_link_at_the_lock_file_creates_nothing_outside(world: World) -> None:
     mid = _b_ready(world)
     own = _own(world, mid)
@@ -376,7 +371,6 @@ def test_s3_a_code_mode_image_inside_the_root_is_still_embedded(
 
 
 @needs_pypdf
-@R130
 def test_s3_an_image_outside_the_cache_root_is_not_embedded(
     pdf_env: dict[str, Path],
 ) -> None:
@@ -387,7 +381,6 @@ def test_s3_an_image_outside_the_cache_root_is_not_embedded(
 
 
 @needs_pypdf
-@R130
 def test_s3_a_file_inside_the_root_without_an_image_suffix_is_not_embedded(
     pdf_env: dict[str, Path],
 ) -> None:
@@ -400,7 +393,6 @@ def test_s3_a_file_inside_the_root_without_an_image_suffix_is_not_embedded(
 
 
 @needs_pypdf
-@R130
 def test_s3_a_dotdot_path_that_leaves_the_root_is_not_embedded(
     pdf_env: dict[str, Path],
 ) -> None:
@@ -413,7 +405,6 @@ def test_s3_a_dotdot_path_that_leaves_the_root_is_not_embedded(
 
 
 @needs_pypdf
-@R130
 def test_s3_a_code_mode_image_outside_the_root_is_not_embedded(
     pdf_env: dict[str, Path],
 ) -> None:
@@ -424,7 +415,6 @@ def test_s3_a_code_mode_image_outside_the_root_is_not_embedded(
 
 
 @needs_pypdf
-@R130
 def test_s3_an_outside_path_never_falls_back_to_the_permanent_cache(
     pdf_env: dict[str, Path],
 ) -> None:
@@ -460,6 +450,26 @@ def test_s3_the_route_still_refuses_an_outside_path_and_a_bad_suffix(
     assert client.get("/api/cc-image", params={"path": str(note)}).status_code == 400
     ok = client.get("/api/cc-image", params={"path": str(inside)})
     assert ok.status_code == 200 and ok.content == _FIXTURE_PNG
+
+
+def test_s3_the_bundle_export_takes_only_image_files_from_the_cache(tmp_path: Path) -> None:
+    # The Markdown bundle export has its own check of an image marker path:
+    # the same folder and suffix rule as the route and the PDF.
+    from backend.exporters.bundle import _image_marker_path_is_safe
+
+    root = tmp_path / "image-cache"
+    (root / "sess").mkdir(parents=True)
+    png = root / "sess" / "1.png"
+    png.write_bytes(_FIXTURE_PNG)
+    note = root / "sess" / "notes.txt"
+    note.write_bytes(_FIXTURE_PNG)
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(_FIXTURE_PNG)
+
+    assert _image_marker_path_is_safe(png, root)
+    assert not _image_marker_path_is_safe(note, root)
+    assert not _image_marker_path_is_safe(outside, root)
+    assert not _image_marker_path_is_safe(root / "sess" / ".." / ".." / "outside.png", root)
 
 
 # ---------------------------------------------------------------------------
@@ -543,7 +553,6 @@ def _nothing_imported(world: World) -> bool:
     return tree(world.a.data_dir / "machines") == {}
 
 
-@R130
 def test_s4_a_short_temp_volume_refuses_the_import_before_the_decrypt(
     world: World, space: _Space, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -575,7 +584,6 @@ def test_s4_a_short_temp_volume_refuses_the_import_before_the_decrypt(
     _no_absolute_path(message, world)
 
 
-@R130
 def test_s4_one_volume_counts_the_decrypted_temp_file_with_the_bundle(
     world: World, space: _Space
 ) -> None:

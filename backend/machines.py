@@ -967,16 +967,36 @@ def _member_cap(path: str) -> tuple[int, str]:
     return (MAX_JSON_BYTES, "MAX_JSON_BYTES") if path.endswith(".json") else (_jsonl_cap(), "MAX_DECODED_BYTES")
 
 
-def _free_bytes(folder: Path) -> int:
-    """The free space of the volume of ``folder`` (or of its nearest existing parent)."""
+def _existing(folder: Path) -> Path:
+    """``folder``, or its nearest parent that exists."""
     path = Path(os.path.abspath(folder))
     while not fs_path(path).exists() and path.parent != path:
         path = path.parent
-    return shutil.disk_usage(path).free
+    return path
 
 
-def _check_sizes(zf: zipfile.ZipFile, mid: str, entries: list[dict[str, Any]], data_dir: Path) -> None:
-    """S3: every member and the total within the limits, from the zip directory (no read)."""
+def _free_bytes(folder: Path) -> int:
+    """The free space of the volume of ``folder`` (or of its nearest existing parent)."""
+    return shutil.disk_usage(fs_path(_existing(folder))).free
+
+
+def _same_volume(a: Path, b: Path) -> bool:
+    """True when ``a`` and ``b`` (or their nearest existing parents) are on one volume."""
+    try:
+        return os.stat(fs_path(_existing(a))).st_dev == os.stat(fs_path(_existing(b))).st_dev
+    except OSError:
+        return True  # Unknown: count the temp file, the safe side.
+
+
+def _check_sizes(zf: zipfile.ZipFile, mid: str, entries: list[dict[str, Any]], data_dir: Path,
+                 temp_bytes: int = 0, data_free: int | None = None) -> None:
+    """S3: every member and the total within the limits, from the zip directory (no read).
+
+    R130 S4: ``temp_bytes`` is the decrypted temp file when it is on the
+    volume of ``data_dir``. It stays there while the files are written, so
+    the free space must hold both. ``data_free`` is the free space measured
+    before that temp file was written (else it is measured now).
+    """
     total = 0
     for e in entries:
         try:
@@ -990,13 +1010,18 @@ def _check_sizes(zf: zipfile.ZipFile, mid: str, entries: list[dict[str, Any]], d
     if total > MAX_BUNDLE_BYTES:
         raise BundleError("too_large", f"The bundle holds {total} bytes, over MAX_BUNDLE_BYTES "
                                        f"({MAX_BUNDLE_BYTES} bytes).")
-    _check_free(total, data_dir)
+    _check_free(total + temp_bytes, data_dir, free=data_free)
 
 
-def _check_free(size: int, data_dir: Path) -> None:
-    free = _free_bytes(data_dir)
+def _check_free(size: int, folder: Path, what: str = "the data folder", free: int | None = None) -> None:
+    """Refuse when ``size`` bytes would leave less than the margin free on the volume of ``folder``.
+
+    ``what`` names the folder in the message, which holds no absolute path.
+    ``free`` is a free space measured earlier (else it is measured now).
+    """
+    free = _free_bytes(folder) if free is None else free
     if size >= free - FREE_SPACE_MARGIN_BYTES:
-        raise BundleError("too_large", f"The bundle needs {size} bytes, but the data folder has {free} bytes "
+        raise BundleError("too_large", f"The bundle needs {size} bytes, but {what} has {free} bytes "
                                        f"free, and FREE_SPACE_MARGIN_BYTES ({FREE_SPACE_MARGIN_BYTES}) must stay free.")
 
 
@@ -1131,6 +1156,8 @@ def import_bundle(src: Path, *, passphrase: str | None = None) -> ImportResult:
     """
     src = Path(src)
     data_dir = get_settings().data_dir
+    temp_bytes = 0
+    data_free: int | None = None
     with tempfile.TemporaryDirectory(prefix="claude-explorer-import-") as tmp:
         try:
             with open(src, "rb") as fh:
@@ -1138,11 +1165,20 @@ def import_bundle(src: Path, *, passphrase: str | None = None) -> ImportResult:
                 if head == BUNDLE_MAGIC:
                     if not passphrase:
                         raise BundleError("passphrase_required")
-                    _check_free(os.fstat(fh.fileno()).st_size, data_dir)
+                    # R130 S4: the decrypted file goes to the temp folder, so
+                    # its volume needs the space. On the volume of the data
+                    # folder, the files need room next to that temp file.
+                    size = os.fstat(fh.fileno()).st_size
+                    _check_free(size, Path(tmp), "the temp folder")
+                    one_volume = _same_volume(Path(tmp), data_dir)
+                    if one_volume:
+                        data_free = _free_bytes(data_dir)
                     fh.seek(0)
                     zpath = Path(tmp) / "bundle.zip"
                     with open(zpath, "wb") as out:
                         _decrypt(fh, out, passphrase)
+                    if one_volume:
+                        temp_bytes = os.stat(zpath).st_size
                 elif passphrase and zipfile.is_zipfile(src):
                     raise BundleError("not_encrypted")
                 else:
@@ -1157,7 +1193,7 @@ def import_bundle(src: Path, *, passphrase: str | None = None) -> ImportResult:
             mid, manifest, entries = _read_bundle(zf)
             if mid == own_machine_id():
                 raise BundleError("own_machine")
-            _check_sizes(zf, mid, entries, data_dir)
+            _check_sizes(zf, mid, entries, data_dir, temp_bytes, data_free)
             _verify(zf, mid, entries)
             return _apply(zf, src, data_dir, mid, manifest, entries)
 
@@ -1334,11 +1370,31 @@ def _plain(path: Path) -> Iterator[bytes]:
             yield block
 
 
+def _push_refusal(target: Path, real_target: str, rel: PurePosixPath) -> tuple[Path, str] | None:
+    """R130 S2: why the push must not write ``rel`` under ``target``, else None.
+
+    The rule of the pull (:func:`_shared_files`): no part from ``target``
+    down to the file itself, where it exists, is a symbolic link, and the
+    real folder of the file is inside the real ``target``. The copy helpers
+    make the missing folders, the temp file, and the rename in that folder,
+    so this one check covers each of them, and ``mkdir`` never runs through
+    a link. Returns the refused path and the reason.
+    """
+    path = target
+    for part in rel.parts:
+        path = path / part
+        if fs_path(path).is_symlink():
+            return path, "is a symbolic link"
+    if not _inside(Path(real_target), path.parent):
+        return path.parent, "is outside the folder of this machine"
+    return None
+
+
 def _push(settings: Settings, own: str, report: SyncReport, lock_timeout_s: float, deadline: float | None) -> None:
     """Write this machine's allowed files to ``<shared>/machines/<own>/``."""
     shared = settings.shared_archive_dir
     target = shared / MACHINES_DIR / own
-    for link in (shared / MACHINES_DIR, target):
+    for link in (shared / MACHINES_DIR, target, target / LOCK_FILE_NAME):
         if fs_path(link).is_symlink():
             report.warn(f"shared folder: not written: {link} is a symbolic link")
             return
@@ -1349,10 +1405,20 @@ def _push(settings: Settings, own: str, report: SyncReport, lock_timeout_s: floa
     try:
         write_machine_marker(target, own, read_identity()[1])
         state = settings.data_dir / MACHINES_DIR / own / PUSH_STATE_DIR
+        real_target = real_path(target)
+        warned: set[Path] = set()
         for bpath, src, _session in _allowed_files(load_export_rules()):
             if deadline is not None and time.monotonic() >= deadline:
                 return
             rel = PurePosixPath(bpath)
+            refusal = _push_refusal(target, real_target, rel)
+            if refusal is not None:
+                # One warning per refused path; the other files still go.
+                path, why = refusal
+                if path not in warned:
+                    warned.add(path)
+                    report.warn(f"shared folder: not written: {path.relative_to(shared).as_posix()} {why}")
+                continue
             _copy_file(report, target, rel, src, state.joinpath(*rel.parts[:-1]))
     finally:
         lock.release()

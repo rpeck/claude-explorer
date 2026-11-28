@@ -235,15 +235,6 @@ def get_preview(org_id: str, file_uuid: str) -> Response:
 # ----------------------------------------------------------------------
 
 
-def _image_cache_root() -> Path:
-    """Where Claude Code stores image-cache files. Honors the same
-    CLAUDE_DIR override the rest of the backend uses."""
-    return get_settings().claude_dir / "image-cache"
-
-
-_ALLOWED_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
-
-
 @router.get(
     "/cc-image",
     summary="Serve a Claude Code cached image from disk (with permanent-cache fallback)",
@@ -257,41 +248,19 @@ def get_cc_image(path: str = Query(..., description="Absolute path under ~/.clau
     has been rotated away by Claude Code, fall back to the permanent
     cache populated at fetch time (P4b).
     """
-    # Resolve lexically so we can still validate the path against the
-    # cache root + extension allow-list when the original is gone.
-    candidate = Path(path).expanduser()
-    try:
-        candidate = candidate.resolve(strict=False)
-    except (OSError, ValueError) as exc:
-        # CWE-754: Path.resolve() raises ValueError("embedded null
-        # character in path") on null-byte injection (foo%00.png), in
-        # addition to OSError for ELOOP / ENAMETOOLONG / etc. All of
-        # these are malformed-input conditions per RFC 7231 §6.5.1,
-        # not server faults, so unify under a 400 with a static detail
-        # (CWE-200: don't leak the raw exception text).
-        logger.warning("path resolve failed for %r: %s", path, exc)
-        raise HTTPException(status_code=400, detail="invalid path") from exc
+    # R130 S3: the PDF export runs the same check
+    # (backend.cc_image_cache.check_cc_image_path). It resolves lexically,
+    # so the path is still checked when the original is gone.
+    from ..cc_image_cache import CCImagePathRefused, check_cc_image_path
 
-    root = _image_cache_root().resolve()
     try:
-        candidate.relative_to(root)
-    except ValueError as exc:
-        # CWE-200: don't echo the resolved root path back to the
-        # client — that leaks the server's on-disk layout. Log the
-        # real values so operators can still debug from server logs.
-        logger.info(
-            "cc-image refused (outside root): candidate=%s root=%s", candidate, root
-        )
-        raise HTTPException(
-            status_code=403,
-            detail="refused: path is outside the cc-image cache root",
-        ) from exc
-
-    if candidate.suffix.lower() not in _ALLOWED_IMAGE_SUFFIXES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"refused: extension {candidate.suffix!r} is not an allowed image type",
-        )
+        candidate = check_cc_image_path(path)
+    except CCImagePathRefused as exc:
+        # CWE-754: a path that does not resolve (null byte, ELOOP) is
+        # malformed input, a 400, not a server fault. CWE-200: the detail
+        # names no server path; the log keeps the request for operators.
+        logger.info("cc-image refused (%s): %r", exc.detail, path)
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
 
     media_type = mimetypes.guess_type(str(candidate))[0] or "application/octet-stream"
     cache_headers = {

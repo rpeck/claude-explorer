@@ -102,6 +102,57 @@ def image_dirs() -> tuple[Path, Path]:
     return cache_dir(), pending_dir()
 
 
+# --- The check of a /api/cc-image path (R130 S3) ------------------------------
+
+ALLOWED_IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
+
+
+def image_cache_root() -> Path:
+    """Where Claude Code stores image-cache files. Honors CLAUDE_DIR."""
+    return get_settings().claude_dir / "image-cache"
+
+
+class CCImagePathRefused(ValueError):
+    """A ``/api/cc-image`` path that :func:`check_cc_image_path` refuses.
+
+    ``status`` (400 or 403) and ``detail`` are what the route answers. The
+    detail names no server path (CWE-200).
+    """
+
+    def __init__(self, status: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+def check_cc_image_path(path: str) -> Path:
+    """The resolved ``path`` when it may be served or embedded, else raise.
+
+    One check for the route ``GET /api/cc-image`` and the PDF export: the
+    path resolves (symbolic links and ``..`` too) inside
+    :func:`image_cache_root`, and its suffix is in ``ALLOWED_IMAGE_SUFFIXES``.
+    The path need not exist, so a caller can still look for the permanent
+    copy of an image that Claude Code removed.
+
+    Raises:
+        CCImagePathRefused: 400 for a path that does not resolve (a null
+            byte, ELOOP), 403 outside the root, 400 for another suffix.
+    """
+    try:
+        candidate = Path(path).expanduser().resolve(strict=False)
+    except (OSError, ValueError, RuntimeError) as exc:
+        # Path.resolve() raises ValueError on a null byte, OSError for
+        # ELOOP / ENAMETOOLONG, RuntimeError for a loop on older Pythons.
+        raise CCImagePathRefused(400, "invalid path") from exc
+    try:
+        candidate.relative_to(image_cache_root().resolve())
+    except ValueError as exc:
+        raise CCImagePathRefused(403, "refused: path is outside the cc-image cache root") from exc
+    if candidate.suffix.lower() not in ALLOWED_IMAGE_SUFFIXES:
+        raise CCImagePathRefused(400, f"refused: extension {candidate.suffix!r} is not an allowed image type")
+    return candidate
+
+
 def cache_path_for(
     conv_uuid: str, sess: str, n: str, sha8: str, ext: str = "png"
 ) -> Path:

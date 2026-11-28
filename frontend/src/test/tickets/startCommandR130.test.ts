@@ -13,8 +13,8 @@
  *   - {cwd}: an absolute path whose characters are all safe fills as
  *     ' + path + ', unchanged. Any other value fills as ''.
  *
- * A test marked `it.fails` fails on the code before the fix (R130 security);
- * the orchestrator turns it into a plain `it` at the combine.
+ * Some tests failed on the code before the fix (they pin the defects); the
+ * others passed before it and pin what the fix must keep.
  *
  * The shell tests run bash and zsh interactively (history expansion on), with
  * an empty HOME and no rc files, in a new temp folder. Fake `calc`, `id`, `x`
@@ -44,35 +44,29 @@ const SAFE_TITLE_WORD = /^'[\p{L}\p{N} _.,:/#@+=-]*'$/u
 
 /**
  * Each {title} value of the contract, with the text that S1 keeps.
- * `today` is true when the code before the fix already fills it that way.
  */
-const TITLES: { value: string; kept: string; today: boolean }[] = [
-  { value: 'x & calc', kept: 'x calc', today: false },
-  { value: "x'; calc; '", kept: 'x calc', today: false },
-  { value: '$(id)', kept: 'id', today: false },
-  { value: '`id`', kept: 'id', today: false },
-  { value: '%PATH%', kept: 'PATH', today: false },
-  { value: '!x!', kept: 'x', today: false },
-  { value: '^', kept: '', today: false },
-  { value: '|', kept: '', today: false },
-  { value: '<', kept: '', today: false },
-  { value: '>', kept: '', today: false },
-  { value: '(x)', kept: 'x', today: false },
-  { value: '"', kept: '', today: false },
-  { value: 'a\nb', kept: 'a b', today: true },
-  { value: '-x', kept: ' -x', today: true },
-  { value: '{issue}', kept: 'issue', today: false },
-  { value: 'ünïcødé 名前', kept: 'ünïcødé 名前', today: true },
+const TITLES: { value: string; kept: string }[] = [
+  { value: 'x & calc', kept: 'x calc' },
+  { value: "x'; calc; '", kept: 'x calc' },
+  { value: '$(id)', kept: 'id' },
+  { value: '`id`', kept: 'id' },
+  { value: '%PATH%', kept: 'PATH' },
+  { value: '!x!', kept: 'x' },
+  { value: '^', kept: '' },
+  { value: '|', kept: '' },
+  { value: '<', kept: '' },
+  { value: '>', kept: '' },
+  { value: '(x)', kept: 'x' },
+  { value: '"', kept: '' },
+  { value: 'a\nb', kept: 'a b' },
+  { value: '-x', kept: ' -x' },
+  { value: '{issue}', kept: 'issue' },
+  { value: 'ünïcødé 名前', kept: 'ünïcødé 名前' },
 ]
 
-/** `it`, or `it.fails` (R130 security) for a case the code before the fix gets wrong. */
-function itR130(today: boolean): typeof it | typeof it.fails {
-  return today ? it : it.fails
-}
-
 describe('S1: fillStartCommand keeps only safe characters in {title}', () => {
-  for (const { value, kept, today } of TITLES) {
-    itR130(today)(`fills the title ${JSON.stringify(value)} as '${kept}'`, async () => {
+  for (const { value, kept } of TITLES) {
+    it(`fills the title ${JSON.stringify(value)} as '${kept}'`, async () => {
       const f = await fill()
       const word = f('{title}', { ...BASE, title: value })
       expect(word).toMatch(SAFE_TITLE_WORD)
@@ -91,8 +85,7 @@ describe('S1: fillStartCommand keeps only safe characters in {title}', () => {
     expect(f('a {title} b', { ...BASE, title: '' })).toBe("a '' b")
   })
 
-  // R130 security: today the ' and ; of the title stay in the command.
-  it.fails('fills a full template with a hostile title', async () => {
+  it('fills a full template with a hostile title', async () => {
     const f = await fill()
     const line = f('cd {cwd} && claude "Fix {repo}#{issue}: "{title}', { ...BASE, title: "x'; calc; '" })
     expect(line).toBe('cd \'/home/fixture/alpha\' && claude "Fix fixture-org/alpha#84: "\'x calc\'')
@@ -108,16 +101,14 @@ describe('S1: fillStartCommand fills {cwd} only when every character is safe', (
   }
 
   for (const cwd of ['C:\\a&b', '/tmp/x;y', "/tmp/it's"]) {
-    // R130 security: today the path is quoted for POSIX shells and kept.
-    it.fails(`fills the path ${JSON.stringify(cwd)} as ''`, async () => {
+    it(`fills the path ${JSON.stringify(cwd)} as ''`, async () => {
       const f = await fill()
       expect(f('{cwd}', { ...BASE, cwd })).toBe("''")
     })
   }
 
   for (const ch of ['$', '`', '%', '!', '^', '|', '<', '>', '(', ')', '"', "'", '&', ';', '\n', '*', '?']) {
-    // R130 security: today the path is quoted for POSIX shells and kept.
-    it.fails(`fills a path with ${JSON.stringify(ch)} as ''`, async () => {
+    it(`fills a path with ${JSON.stringify(ch)} as ''`, async () => {
       const f = await fill()
       expect(f('{cwd}', { ...BASE, cwd: `/home/fixture/a${ch}b` })).toBe("''")
     })
@@ -174,8 +165,8 @@ function run(shell: keyof typeof SHELLS, line: string): { out: string[]; files: 
 
 for (const shell of Object.keys(SHELLS) as (keyof typeof SHELLS)[]) {
   describe.skipIf(!installed(shell))(`S1: the filled command in ${shell}`, () => {
-    for (const { value, kept, today } of TITLES) {
-      itR130(today)(`prints the title ${JSON.stringify(value)} as one line '${kept}', and runs nothing`, async () => {
+    for (const { value, kept } of TITLES) {
+      it(`prints the title ${JSON.stringify(value)} as one line '${kept}', and runs nothing`, async () => {
         const f = await fill()
         const { out, files } = run(shell, f("printf '%s\\n' {title}", { ...BASE, title: value }))
         expect(out).toEqual([kept])
@@ -184,8 +175,7 @@ for (const shell of Object.keys(SHELLS) as (keyof typeof SHELLS)[]) {
     }
 
     for (const cwd of ['C:\\a&b', '/tmp/x;y', "/tmp/it's", '/tmp/$(id)']) {
-      // R130 security: today the path is printed as it is, not as ''.
-      it.fails(`prints the cwd ${JSON.stringify(cwd)} as one empty line, and runs nothing`, async () => {
+      it(`prints the cwd ${JSON.stringify(cwd)} as one empty line, and runs nothing`, async () => {
         const f = await fill()
         const { out, files } = run(shell, f("printf '%s\\n' {cwd}", { ...BASE, cwd }))
         expect(out).toEqual([''])
