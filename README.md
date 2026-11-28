@@ -129,6 +129,14 @@ $env:PROCESSOR_ARCHITECTURE
 
 Windows can show a SmartScreen or Defender prompt the first time it runs a newly downloaded installer. That prompt is normal for this install.
 
+**Turn on long paths first.** Claude Explorer keeps a copy of each Claude Code session, so that the session stays when Claude Code deletes its file. The copy's path is about 80 characters longer than the original path. By default, Windows refuses a path longer than 259 characters. Without long paths, Claude Explorer cannot copy a session whose original path is longer than about 180 characters, and that session is lost when Claude Code deletes it. Subagent transcripts sit deepest, so they reach the limit first. To turn on long paths, open PowerShell as administrator (right-click PowerShell, and choose **Run as administrator**), and run:
+
+```powershell
+New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force
+```
+
+The setting applies to programs that start after the change. If Claude Explorer or its watcher already runs, restart the computer.
+
 #### Windows on Intel or AMD
 
 ```powershell

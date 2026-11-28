@@ -1404,6 +1404,20 @@ state chip and the Activity page answer that without opening each session.
   - The first copy writes about as much as `~/.claude/projects` holds (for
     example 5.8 GB). If the data folder is cloud-synced, the cloud-sync
     consent (below) also sends these sessions to that cloud service.
+  - **Windows without long paths** (`LongPathsEnabled` = 0, the Windows
+    default): a path has at most 259 characters. The copy's path is the
+    original path plus about 58 characters, plus the length difference of
+    the data folder and `~/.claude` (with the default folders, about 80 in
+    all).
+    - A copy longer than 259 characters is not written. The log gets
+      "cannot write the archive copy of <session id>", on every pass. When
+      Claude Code deletes the original, the session leaves the list.
+    - A copy of about 248 to 259 characters is written, but its
+      `.meta.json` record (a longer name) is not. Each pass then reads the
+      file again and logs the warning again. The copy does not grow.
+    - With `LongPathsEnabled` = 1, every copy is written. The README's
+      Windows install steps tell the user to turn it on. Measured on the
+      Windows ARM64 VM, 2026-11-28 (`scripts/probe_long_paths.py`).
 - **The cloud-sync gate refuses a fetch** (see "Cloud-sync gate" below).
   Refresh, **Fetch New**, **Full Refresh**, and **Re-download** get HTTP
   409 before any network call. The message names the folder and the
