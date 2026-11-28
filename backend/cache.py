@@ -31,6 +31,8 @@ from typing import Any
 
 import orjson
 
+from .long_paths import fs_path
+
 logger = logging.getLogger(__name__)
 
 
@@ -112,7 +114,7 @@ class FileCache:
                 return None, False
 
             try:
-                current_mtime = path.stat().st_mtime
+                current_mtime = fs_path(path).stat().st_mtime
                 if current_mtime == entry.mtime:
                     # Hit — promote to MRU end.
                     self._cache.move_to_end(path)
@@ -133,7 +135,7 @@ class FileCache:
         """
         if mtime is None:
             try:
-                mtime = path.stat().st_mtime
+                mtime = fs_path(path).stat().st_mtime
             except OSError:
                 return  # Don't cache if we can't get mtime
 
@@ -182,7 +184,7 @@ class FileCache:
             return data
 
         try:
-            mtime_before = path.stat().st_mtime
+            mtime_before = fs_path(path).stat().st_mtime
         except OSError:
             # File vanished between cache miss and stat — let the loader
             # surface the error rather than papering over it here.
@@ -193,7 +195,7 @@ class FileCache:
             return loaded
 
         try:
-            mtime_after = path.stat().st_mtime
+            mtime_after = fs_path(path).stat().st_mtime
         except OSError:
             # File vanished mid-load. Don't cache (the loaded payload
             # is detached from any current on-disk state); return it
@@ -285,7 +287,7 @@ class FileCache:
         risks a secondary failure and masks the original OOM.
         """
         try:
-            mtime = path.stat().st_mtime
+            mtime = fs_path(path).stat().st_mtime
             data = loader(path)
             if data is not None:
                 self.set(path, data, mtime)
@@ -312,7 +314,7 @@ def parse_jsonl_fast(path: Path) -> list[dict]:
     """Parse a JSONL file using orjson for speed."""
     entries = []
     try:
-        with open(path, "rb") as f:  # Binary mode for orjson
+        with open(fs_path(path), "rb") as f:  # Binary mode for orjson
             for line in f:
                 line = line.strip()
                 if not line:
@@ -332,7 +334,7 @@ def parse_jsonl_fast_limited(path: Path, max_lines: int = 30) -> list[dict]:
     entries = []
     lines_read = 0
     try:
-        with open(path, "rb") as f:
+        with open(fs_path(path), "rb") as f:
             for line in f:
                 lines_read += 1
                 line = line.strip()

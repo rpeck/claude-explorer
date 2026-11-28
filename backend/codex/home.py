@@ -13,6 +13,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from backend.long_paths import real_path
+
 SESSIONS_DIR = "sessions"
 ARCHIVED_DIR = "archived_sessions"
 
@@ -34,7 +36,7 @@ def thread_id_of(stem: str) -> str | None:
 
 
 def _norm(path: str) -> str:
-    real = os.path.realpath(path)
+    real = real_path(path)
     return real.casefold() if sys.platform in ("darwin", "win32") else real
 
 

@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 import orjson
 
+from backend import long_paths
 from backend.archive_sync import (
     MACHINE_ID_RE,
     MACHINES_DIR,
@@ -49,6 +50,7 @@ from backend.codex.projection import project_rollout
 from backend.codex.rollout import RolloutRecord, read_rollout
 from backend.codex.state_db import read_threads
 from backend.codex.zstd import open_decompressed
+from backend.long_paths import fs_path, real_path
 from fetcher.atomic import atomic_write_bytes
 
 from .base import SourceDescriptor, WatchRoot
@@ -89,18 +91,18 @@ _CHUNK = 1 << 20
 def _decode(path: Path) -> Iterator[bytes]:
     """The decoded bytes of a plain or ``.zst`` rollout, as a stream."""
     if path.suffix == ".zst":
-        with open_decompressed(path) as stream:
+        with open_decompressed(fs_path(path)) as stream:
             while chunk := stream.read(_CHUNK):
                 yield chunk
     else:
-        with open(path, "rb") as stream:
+        with open(fs_path(path), "rb") as stream:
             while chunk := stream.read(_CHUNK):
                 yield chunk
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
     try:
-        data = orjson.loads(path.read_bytes())
+        data = orjson.loads(fs_path(path).read_bytes())
     except (OSError, orjson.JSONDecodeError):
         return None
     return data if isinstance(data, dict) else None
@@ -114,12 +116,12 @@ def _newer_version(data: dict[str, Any]) -> bool:
 def _write_if_changed(path: Path, data: dict[str, Any]) -> bool:
     payload = orjson.dumps(data, option=orjson.OPT_INDENT_2) + b"\n"
     try:
-        if path.read_bytes() == payload:
+        if fs_path(path).read_bytes() == payload:
             return False
     except OSError:
         pass
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_bytes(path, payload)
+    fs_path(path.parent).mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(fs_path(path), payload)
     return True
 
 
@@ -128,7 +130,7 @@ def _display_home(path: str) -> str:
 
     Never an absolute path: it can hold the user name, and MCP returns this text.
     """
-    home, real = Path(os.path.realpath(Path.home())).parts, Path(os.path.realpath(path))
+    home, real = Path(real_path(Path.home())).parts, Path(real_path(path))
     parts = real.parts
     # The default file systems of macOS and Windows ignore case.
     if sys.platform in ("darwin", "win32"):
@@ -229,7 +231,7 @@ def _sync_thread(
     rollouts_dir = archive / ROLLOUTS_DIR
     stats = []
     for f in files:
-        st = os.stat(f.path)
+        st = os.stat(fs_path(f.path))
         stats.append((str(f.path), st.st_size, st.st_mtime_ns))
     row = rows.get(thread_id) if rows is not None else None
     inputs = (tuple(stats), names.get(thread_id), imports.get(thread_id), repr(row))
@@ -245,7 +247,7 @@ def _sync_thread(
         # The model of the last turn of the current rollout (N4 projection).
         current = rollouts_dir / f"{meta['current_stem']}.jsonl"
         model = None
-        if current.exists():
+        if fs_path(current).exists():
             model = project_rollout(read_rollout(current).records, thread_id=thread_id)["model"] or None
         if rows is not None:  # a fallback depends on the archived values
             _metadata_memo[memo_key] = (inputs, meta, model)
@@ -253,7 +255,7 @@ def _sync_thread(
     entries = []
     for r in meta["rollouts"]:
         try:
-            copied = os.stat(rollouts_dir / f"{r['stem']}.jsonl").st_size
+            copied = os.stat(fs_path(rollouts_dir / f"{r['stem']}.jsonl")).st_size
         except OSError:
             copied = 0
         entries.append({"stem": r["stem"], "copied_bytes": copied, "session_meta_ts_ms": r["session_meta_ts_ms"]})
@@ -263,7 +265,7 @@ def _sync_thread(
         stem = old.get("stem") if isinstance(old, dict) else None
         if (
             isinstance(stem, str) and STEM_RE.fullmatch(stem) and stem not in stems
-            and (rollouts_dir / f"{stem}.jsonl").exists()
+            and fs_path(rollouts_dir / f"{stem}.jsonl").exists()
         ):
             entries.append(old)
     entries.sort(key=lambda e: e["stem"])
@@ -309,7 +311,7 @@ def clear_codex_caches() -> None:
 
 def _stat_key(path: Path) -> tuple[int, int] | None:
     try:
-        st = path.stat()
+        st = fs_path(path).stat()
     except OSError:
         return None
     return (st.st_mtime_ns, st.st_size)
@@ -412,14 +414,14 @@ class CodexAdapter:
         """This machine's homes (``codex/<home_key>``), then those of other machines (#92)."""
         roots = [self._root]
         try:
-            roots += [m / ARCHIVE_DIR for m in sorted((self._store.data_dir / MACHINES_DIR).iterdir())
+            roots += [m / ARCHIVE_DIR for m in sorted(long_paths.iterdir(self._store.data_dir / MACHINES_DIR))
                       if MACHINE_ID_RE.fullmatch(m.name)]
         except OSError:
             pass
         out = []
         for root in roots:
             try:
-                out += sorted(p for p in root.iterdir() if _HOME_DIR_RE.fullmatch(p.name) and p.is_dir())
+                out += sorted(p for p in long_paths.iterdir(root) if _HOME_DIR_RE.fullmatch(p.name) and fs_path(p).is_dir())
             except OSError:
                 continue
         return out
@@ -445,7 +447,7 @@ class CodexAdapter:
         parts = []
         for home_dir in self._home_dirs():
             try:
-                parts.append(f"{self._copy_key(home_dir)}={(home_dir / THREADS_DIR).stat().st_mtime_ns}")
+                parts.append(f"{self._copy_key(home_dir)}={fs_path(home_dir / THREADS_DIR).stat().st_mtime_ns}")
             except OSError:
                 continue
         return ",".join(parts)
@@ -456,13 +458,13 @@ class CodexAdapter:
         A detail also depends on other thread files: its history bases and
         its children (``child_uuids``). Raises ``OSError`` like ``stat``.
         """
-        return f"{path.stat().st_mtime_ns};{self._threads_token()}"
+        return f"{fs_path(path).stat().st_mtime_ns};{self._threads_token()}"
 
     def _thread_files(self) -> list[Path]:
         out = []
         for home_dir in self._home_dirs():
             try:
-                names = sorted(os.listdir(home_dir / THREADS_DIR))
+                names = sorted(os.listdir(fs_path(home_dir / THREADS_DIR)))
             except OSError:
                 continue
             out.extend(

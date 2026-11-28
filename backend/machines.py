@@ -42,6 +42,7 @@ from typing import IO, TYPE_CHECKING, Any, ClassVar, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend import archive_sync as _archive
+from backend import long_paths
 from backend.archive_sync import (
     LOCK_FILE_NAME,
     MACHINE_FILE,
@@ -58,6 +59,7 @@ from backend.archive_sync import (
     write_machine_marker,
 )
 from backend.config import canonical_home_dir, get_settings
+from backend.long_paths import fs_path, is_inside, real_path
 from fetcher.atomic import atomic_write_bytes
 
 if TYPE_CHECKING:
@@ -242,7 +244,7 @@ def _norm(path: str) -> str:
 def _real(path: str) -> str | None:
     """The ``realpath`` form of an existing path, else None."""
     try:
-        return _norm(os.path.realpath(path)) if os.path.exists(path) else None
+        return _norm(real_path(path)) if os.path.exists(fs_path(path)) else None
     except (OSError, ValueError):
         return None
 
@@ -343,7 +345,7 @@ _info_memo: dict[tuple[str, Path], tuple[tuple[int, int], tuple[str | None, date
 
 def _info(kind: str, path: Path, stat_path: Path, read: Any) -> tuple[str | None, datetime | None] | None:
     try:
-        st = stat_path.stat()
+        st = fs_path(stat_path).stat()
     except OSError:
         return None
     key = (st.st_size, st.st_mtime_ns)
@@ -395,7 +397,7 @@ def _cc_sessions(claude_dir: Path, own: Path | None) -> list[_Session]:
         for arel, apath in sorted(agents.get(rel, {}).items()):
             files.append((f"claude-code/projects/{arel}", apath))
             meta = apath.with_suffix(".meta.json")
-            if meta.is_file():
+            if fs_path(meta).is_file():
                 files.append((f"claude-code/projects/{arel[:-6]}.meta.json", meta))
         out.append(_Session("claude-code", info[0], info[1], files))
     return out
@@ -418,7 +420,7 @@ def _cowork_sessions(cowork_root: Path | None, own: Path | None) -> list[_Sessio
             continue
         files = [(f"cowork/{rel}/audit.jsonl", audit)]
         sidecar = d.with_suffix(".json")
-        if sidecar.is_file():
+        if fs_path(sidecar).is_file():
             files.append((f"cowork/{rel}.json", sidecar))
         out.append(_Session("cowork", info[0], info[1], files, _cowork_host_folders(sidecar)))
     return out
@@ -444,9 +446,9 @@ def _cowork_host_folders(sidecar: Path) -> list[str]:
 def _read_json_capped(path: Path) -> dict[str, Any] | None:
     """A JSON object from a file of at most MAX_JSON_BYTES; else None."""
     try:
-        if path.stat().st_size > MAX_JSON_BYTES:
+        if fs_path(path).stat().st_size > MAX_JSON_BYTES:
             return None
-        data = json.loads(path.read_bytes())
+        data = json.loads(fs_path(path).read_bytes())
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
@@ -457,26 +459,26 @@ def _codex_sessions(data_dir: Path) -> list[_Session]:
 
     root = data_dir / ARCHIVE_DIR
     try:
-        homes = sorted(p for p in root.iterdir() if _HOME_DIR_RE.fullmatch(p.name) and p.is_dir())
+        homes = sorted(p for p in long_paths.iterdir(root) if _HOME_DIR_RE.fullmatch(p.name) and fs_path(p).is_dir())
     except OSError:
         return []
     out = []
     for home in homes:
         home_file = home / HOME_FILE
         try:
-            threads = sorted((home / THREADS_DIR).glob("*.json"))
+            threads = sorted(long_paths.glob(home / THREADS_DIR, "*.json"))
         except OSError:
             continue
         for t in threads:
             data = _read_meta(t)
             if data is None:
                 continue
-            files = [(f"codex/{home.name}/{HOME_FILE}", home_file)] if home_file.is_file() else []
+            files = [(f"codex/{home.name}/{HOME_FILE}", home_file)] if fs_path(home_file).is_file() else []
             files.append((f"codex/{home.name}/{THREADS_DIR}/{t.name}", t))
             for r in data.get("rollouts") or []:
                 stem = r.get("stem") if isinstance(r, dict) else None
                 rollout = home / ROLLOUTS_DIR / f"{stem}.jsonl"
-                if isinstance(stem, str) and _STEM_RE.fullmatch(stem) and rollout.is_file():
+                if isinstance(stem, str) and _STEM_RE.fullmatch(stem) and fs_path(rollout).is_file():
                     files.append((f"codex/{home.name}/{ROLLOUTS_DIR}/{stem}.jsonl", rollout))
             ms = data.get("updated_at_ms")
             last = datetime.fromtimestamp(ms / 1000, UTC) if isinstance(ms, int) and not isinstance(ms, bool) else None
@@ -559,7 +561,7 @@ def _load_state(mid: str) -> dict[str, dict[str, Any]]:
 
 def _complete_length(path: Path, size: int) -> int:
     """The byte count up to the last newline: a last line without one can still grow."""
-    with open(path, "rb") as fh:
+    with open(fs_path(path), "rb") as fh:
         end = size
         while end > 0:
             start = max(0, end - 65536)
@@ -574,7 +576,7 @@ def _complete_length(path: Path, size: int) -> int:
 
 def _hash_prefix(path: Path, length: int) -> Any:
     h = hashlib.sha256()
-    with open(path, "rb") as fh:
+    with open(fs_path(path), "rb") as fh:
         left = length
         while left > 0:
             block = fh.read(min(left, _CHUNK))
@@ -587,12 +589,12 @@ def _hash_prefix(path: Path, length: int) -> Any:
 
 def _plan_file(bpath: str, src: Path, session: _Session, entry: dict[str, Any] | None) -> _Part | None:
     try:
-        st = src.stat()
+        st = fs_path(src).stat()
     except OSError:
         return None
     if not bpath.endswith(".jsonl"):
         try:
-            data = src.read_bytes()
+            data = fs_path(src).read_bytes()
         except OSError:
             return None
         if entry and entry.get("sha256") == hashlib.sha256(data).hexdigest() and entry.get("bytes") == len(data):
@@ -654,7 +656,7 @@ def _write_part(zf: zipfile.ZipFile, name: str, part: _Part) -> str:
             out.write(part.data)
             h.update(part.data)
             return h.hexdigest()
-        with open(part.src, "rb") as fh:
+        with open(fs_path(part.src), "rb") as fh:
             fh.seek(part.offset)
             left = part.length
             while left > 0:
@@ -891,10 +893,7 @@ def _side_dir(machine: Path, rel: PurePosixPath) -> Path:
 
 
 def _inside(root: Path, path: Path) -> bool:
-    try:
-        return Path(os.path.realpath(path)).is_relative_to(os.path.realpath(root))
-    except (OSError, ValueError):
-        return False
+    return is_inside(root, path)
 
 
 def _clean_label(value: object) -> str | None:
@@ -970,7 +969,7 @@ def _member_cap(path: str) -> tuple[int, str]:
 def _free_bytes(folder: Path) -> int:
     """The free space of the volume of ``folder`` (or of its nearest existing parent)."""
     path = Path(os.path.abspath(folder))
-    while not path.exists() and path.parent != path:
+    while not fs_path(path).exists() and path.parent != path:
         path = path.parent
     return shutil.disk_usage(path).free
 
@@ -1035,26 +1034,26 @@ def _apply(zf: zipfile.ZipFile, bundle: Path, data_dir: Path, mid: str,
             rel = PurePosixPath(e["path"])
             dest = machine.joinpath(*rel.parts)
             name = f"{MACHINES_DIR}/{mid}/{e['path']}"
-            if not _inside(machine, dest.parent if dest.parent.exists() else machine):
+            if not _inside(machine, dest.parent if fs_path(dest.parent).exists() else machine):
                 counts["skipped"] += 1
                 warnings.append(f"skipped {e['path']}: it leaves the machine folder")
                 continue
             if rel.suffix == ".json":
                 data = _read_member(zf, name, MAX_JSON_BYTES, "MAX_JSON_BYTES")
                 try:
-                    old = dest.read_bytes()
+                    old = fs_path(dest).read_bytes()
                 except OSError:
                     old = None
                 if old == data:
                     counts["unchanged"] += 1
                     continue
-                dest.parent.mkdir(parents=True, exist_ok=True)
+                fs_path(dest.parent).mkdir(parents=True, exist_ok=True)
                 if old is not None:  # S5: the old copy stays, as a revision
                     _keep_json_revision(dest, _side_dir(machine, rel))
                     counts["revisions"] += 1
                 else:
                     counts["copied"] += 1
-                atomic_write_bytes(dest, data)
+                atomic_write_bytes(fs_path(dest), data)
             elif e["offset"] == 0:
                 before = dict(report.counts)
                 sync_stream(report, dest_dir=dest.parent, stem=rel.name[:-6], source_path=bundle,
@@ -1067,7 +1066,7 @@ def _apply(zf: zipfile.ZipFile, bundle: Path, data_dir: Path, mid: str,
             else:
                 _apply_part(zf, name, dest, e, counts, warnings)
         write_machine_marker(machine, mid, manifest.get("label"))
-        atomic_write_bytes(machine / MANIFEST_FILE, json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8"))
+        atomic_write_bytes(fs_path(machine / MANIFEST_FILE), json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8"))
     finally:
         lock.release()
     warnings.extend(report.warnings)
@@ -1077,11 +1076,11 @@ def _apply(zf: zipfile.ZipFile, bundle: Path, data_dir: Path, mid: str,
 def _keep_json_revision(dest: Path, side: Path) -> Path:
     """Move ``dest`` to ``<side>/<stem>.rev-<n>.json`` (the next free n)."""
     stem = dest.name[:-5]
-    side.mkdir(parents=True, exist_ok=True)
-    taken = [int(m.group(1)) for n in os.listdir(side)
+    fs_path(side).mkdir(parents=True, exist_ok=True)
+    taken = [int(m.group(1)) for n in os.listdir(fs_path(side))
              if n.startswith(stem) and (m := re.fullmatch(r"\.rev-([0-9]+)\.json", n[len(stem):]))]
     rev = side / f"{stem}.rev-{max(taken, default=0) + 1}.json"
-    os.replace(dest, rev)
+    os.replace(fs_path(dest), fs_path(rev))
     return rev
 
 
@@ -1089,19 +1088,19 @@ def _apply_part(zf: zipfile.ZipFile, name: str, dest: Path, e: dict[str, Any],
                 counts: dict[str, int], warnings: list[str]) -> None:
     """An incremental part: append it when the copy ends at its offset."""
     try:
-        size = dest.stat().st_size
+        size = fs_path(dest).stat().st_size
     except OSError:
         size = 0
     if size == e["offset"]:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        with open(dest, "ab") as out:
+        fs_path(dest.parent).mkdir(parents=True, exist_ok=True)
+        with open(fs_path(dest), "ab") as out:
             out.writelines(_member_chunks(zf, name))
             out.flush()
             os.fsync(out.fileno())
         counts["appended"] += 1
         return
     if size >= e["offset"] + e["bytes"]:
-        with open(dest, "rb") as fh:
+        with open(fs_path(dest), "rb") as fh:
             fh.seek(e["offset"])
             if all(fh.read(len(block)) == block for block in _member_chunks(zf, name)):
                 counts["unchanged"] += 1
@@ -1189,7 +1188,7 @@ _label_memo: dict[str, tuple[float, dict[str, str]]] = {}
 
 def _machine_ids(data_dir: Path) -> list[str]:
     try:
-        return sorted(n for n in os.listdir(data_dir / MACHINES_DIR) if MACHINE_ID_RE.fullmatch(n))
+        return sorted(n for n in os.listdir(fs_path(data_dir / MACHINES_DIR)) if MACHINE_ID_RE.fullmatch(n))
     except OSError:
         return []
 
@@ -1317,7 +1316,7 @@ def _copy_file(report: SyncReport, machine: Path, rel: PurePosixPath, src: Path,
 
 
 def _plain(path: Path) -> Iterator[bytes]:
-    with open(path, "rb") as fh:
+    with open(fs_path(path), "rb") as fh:
         while block := fh.read(_CHUNK):
             yield block
 
@@ -1327,7 +1326,7 @@ def _push(settings: Settings, own: str, report: SyncReport, lock_timeout_s: floa
     shared = settings.shared_archive_dir
     target = shared / MACHINES_DIR / own
     for link in (shared / MACHINES_DIR, target):
-        if link.is_symlink():
+        if fs_path(link).is_symlink():
             report.warn(f"shared folder: not written: {link} is a symbolic link")
             return
     lock = ArchiveLock(target / LOCK_FILE_NAME)
@@ -1349,7 +1348,7 @@ def _push(settings: Settings, own: str, report: SyncReport, lock_timeout_s: floa
 def _over_limit(path: Path, rel: str) -> str | None:
     """The name of the S3 limit that a shared file is over, else None (a stat, no read)."""
     try:
-        size = path.stat().st_size
+        size = fs_path(path).stat().st_size
     except OSError:
         return None
     if rel.endswith(".json"):
@@ -1366,15 +1365,15 @@ def _shared_files(folder: Path, real_shared: str, report: SyncReport) -> Iterato
     """
     for part in PARTS:
         top = folder / part
-        if top.is_symlink():
+        if fs_path(top).is_symlink():
             report.warn(f"shared folder: skipped {top}: a symbolic link")
             continue
-        for dirpath, dirnames, filenames in os.walk(top, followlinks=False):
+        for dirpath, dirnames, filenames in long_paths.walk(top, followlinks=False):
             keep = []
             for d in sorted(dirnames):
                 if d.startswith("."):
                     continue
-                if (Path(dirpath) / d).is_symlink():
+                if fs_path(Path(dirpath) / d).is_symlink():
                     report.warn(f"shared folder: skipped {Path(dirpath) / d}: a symbolic link")
                     continue
                 keep.append(d)
@@ -1384,7 +1383,7 @@ def _shared_files(folder: Path, real_shared: str, report: SyncReport) -> Iterato
                 rel = path.relative_to(folder).as_posix()
                 if not valid_relpath(rel):
                     continue
-                if path.is_symlink() or not _inside(Path(real_shared), path):
+                if fs_path(path).is_symlink() or not _inside(Path(real_shared), path):
                     report.warn(f"shared folder: skipped {path}: a symbolic link, or outside the shared folder")
                     continue
                 limit = _over_limit(path, rel)
@@ -1398,18 +1397,18 @@ def _pull(settings: Settings, own: str | None, report: SyncReport, lock_timeout_
           deadline: float | None) -> None:
     """Copy every other machine's folder of the shared folder into ``data_dir``, append-only."""
     root = settings.shared_archive_dir / MACHINES_DIR
-    if root.is_symlink():
+    if fs_path(root).is_symlink():
         report.warn(f"shared folder: not read: {root} is a symbolic link")
         return
-    real_shared = os.path.realpath(settings.shared_archive_dir)
+    real_shared = real_path(settings.shared_archive_dir)
     for mid in _machine_ids(settings.shared_archive_dir):
         folder = root / mid
         if mid == own:
             continue
-        if folder.is_symlink():
+        if fs_path(folder).is_symlink():
             report.warn(f"shared folder: skipped {folder}: a symbolic link")
             continue
-        if not folder.is_dir():
+        if not fs_path(folder).is_dir():
             continue
         machine = settings.data_dir / MACHINES_DIR / mid
         lock = ArchiveLock(machine / LOCK_FILE_NAME)
@@ -1418,10 +1417,11 @@ def _pull(settings: Settings, own: str | None, report: SyncReport, lock_timeout_
             continue
         try:
             marker_path = folder / MACHINE_FILE
-            if marker_path.is_symlink():
+            marker_fs = fs_path(marker_path)
+            if marker_fs.is_symlink():
                 report.warn(f"shared folder: skipped {marker_path}: a symbolic link")
-            ok = (not marker_path.is_symlink() and marker_path.is_file()
-                  and marker_path.stat().st_size <= MAX_MANIFEST_BYTES)
+            ok = (not marker_fs.is_symlink() and marker_fs.is_file()
+                  and marker_fs.stat().st_size <= MAX_MANIFEST_BYTES)
             marker = (_read_meta(marker_path) or {}) if ok else {}
             if marker.get("machine_id") == mid:
                 write_machine_marker(machine, mid, _clean_label(marker.get("label")))
@@ -1464,7 +1464,7 @@ def sync_shared_folder(settings: Settings, reason: SyncReason, lock_timeout_s: f
                 _push(settings, own, report, lock_timeout_s, deadline)
             except OSError as exc:
                 report.warn(f"shared folder: cannot write {shared}: {exc}")
-    if shared.is_dir():
+    if fs_path(shared).is_dir():
         try:
             _pull(settings, own, report, lock_timeout_s, deadline)
         except OSError as exc:
@@ -1487,17 +1487,17 @@ def remove_own_shared_folder(settings: Settings, *, confirm: str) -> Path:
     target = shared / MACHINES_DIR / own
     # S4: delete only this machine's own folder inside the shared folder.
     for link in (shared / MACHINES_DIR, target):
-        if link.is_symlink():
+        if fs_path(link).is_symlink():
             raise ValueError(f"{link} is a symbolic link; nothing removed")
-    real = Path(os.path.realpath(target))
-    if not real.is_relative_to(os.path.realpath(shared)) or real == Path(os.path.realpath(shared)):
+    real, real_shared = Path(real_path(target)), real_path(shared)
+    if not real.is_relative_to(real_shared) or real == Path(real_shared):
         raise ValueError(f"{target} is not inside the shared folder; nothing removed")
-    if real.is_relative_to(os.path.realpath(settings.data_dir)):
+    if real.is_relative_to(real_path(settings.data_dir)):
         raise ValueError(f"{target} is inside the data folder; nothing removed")
-    if target.exists():
-        shutil.rmtree(target)
+    if fs_path(target).exists():
+        shutil.rmtree(fs_path(target))
     # The push metadata says what the folder held; without it the next push starts again.
-    shutil.rmtree(settings.data_dir / MACHINES_DIR / own / PUSH_STATE_DIR, ignore_errors=True)
+    shutil.rmtree(fs_path(settings.data_dir / MACHINES_DIR / own / PUSH_STATE_DIR), ignore_errors=True)
     return target
 
 

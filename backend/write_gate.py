@@ -15,7 +15,6 @@ The watcher, Refresh, ``/fetch/start``, the CLI, and MCP all copy through
 from __future__ import annotations
 
 import logging
-import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -23,6 +22,7 @@ from typing import TYPE_CHECKING
 from backend.archive_sync import SyncContext, SyncReason, SyncReport
 from backend.cloud_sync import detect_cloud_sync
 from backend.config import Settings, get_settings
+from backend.long_paths import real_path
 from backend.machines import sync_shared_folder
 from backend.sources.codex import _display_home
 from backend.sources.registry import get_adapters
@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 
 
 def _real(path: str | Path) -> str:
-    real = os.path.realpath(path)
+    real = real_path(path)
     return real.casefold() if sys.platform in ("darwin", "win32") else real
 
 
@@ -51,7 +51,7 @@ def cloud_synced_target(settings: Settings) -> tuple[str, Path] | None:
     for target in write_targets(settings):
         provider = detect_cloud_sync(target)
         if provider is not None:
-            return provider, Path(os.path.realpath(target))
+            return provider, Path(real_path(target))
     return None
 
 
@@ -85,7 +85,7 @@ def shared_archive_block(settings: Settings) -> tuple[str, Path] | None:
     if allowed and same_path(allowed, shared):
         return None
     provider = detect_cloud_sync(shared)
-    return (provider, Path(os.path.realpath(shared))) if provider is not None else None
+    return (provider, Path(real_path(shared))) if provider is not None else None
 
 
 def cloud_sync_message(block: tuple[str, Path]) -> str:

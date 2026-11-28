@@ -62,7 +62,14 @@ def main() -> None:
 
     before = listed()
     machines = data / "machines"
-    copies = {p.stem: p for p in machines.rglob("*.jsonl")} if machines.is_dir() else {}
+    # On Windows, walk with the extended-length form, so a copy longer than 259 characters is seen.
+    walk_root = "\\\\?\\" + str(machines) if sys.platform == "win32" else str(machines)
+    copies = {}
+    for folder, _dirs, files in os.walk(walk_root):
+        for name in files:
+            if name.endswith(".jsonl"):
+                full = os.path.join(folder, name)
+                copies[name[: -len(".jsonl")]] = Path(full.removeprefix("\\\\?\\"))
     for _, _, src in sessions:
         src.unlink()
     store = get_store()

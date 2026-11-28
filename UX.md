@@ -1409,15 +1409,17 @@ state chip and the Activity page answer that without opening each session.
     original path plus about 58 characters, plus the length difference of
     the data folder and `~/.claude` (with the default folders, about 80 in
     all).
-    - A copy longer than 259 characters is not written. The log gets
-      "cannot write the archive copy of <session id>", on every pass. When
-      Claude Code deletes the original, the session leaves the list.
-    - A copy of about 248 to 259 characters is written, but its
-      `.meta.json` record (a longer name) is not. Each pass then reads the
-      file again and logs the warning again. The copy does not grow.
-    - With `LongPathsEnabled` = 1, every copy is written. The README's
-      Windows install steps tell the user to turn it on. Measured on the
-      Windows ARM64 VM, 2026-11-28 (`scripts/probe_long_paths.py`).
+    - Claude Explorer opens every file under the archive with its
+      extended-length form (`\\?\C:\...`, `\\?\UNC\server\share\...`). So
+      each copy is written with its `.meta.json` record, whatever the
+      setting is.
+    - The list, the viewer, search, and MCP read such a copy after Claude
+      Code deletes the original. They show its path in the normal form,
+      without the `\\?\` prefix.
+    - Before this rule, a copy longer than 259 characters was not written,
+      and a copy of about 248 to 259 characters lost its `.meta.json`.
+      Measured on the Windows ARM64 VM, 2026-11-28
+      (`scripts/probe_long_paths.py`).
 - **The cloud-sync gate refuses a fetch** (see "Cloud-sync gate" below).
   Refresh, **Fetch New**, **Full Refresh**, and **Re-download** get HTTP
   409 before any network call. The message names the folder and the

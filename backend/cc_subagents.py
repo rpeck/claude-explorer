@@ -31,6 +31,9 @@ from typing import Any, Literal
 
 import orjson
 
+from . import long_paths
+from .long_paths import fs_path
+
 logger = logging.getLogger(__name__)
 
 #: Every real agent id matches this (plan §2.1); the routes check it (R17).
@@ -72,8 +75,8 @@ def _agent_id_of(path: Path) -> str | None:
 def _real_path_in(path: Path, project_dir: Path) -> Path | None:
     """The real path of a regular file under the real ``project_dir``, else None."""
     try:
-        real = path.resolve()
-        if real.is_relative_to(project_dir.resolve()) and real.is_file():
+        real = Path(long_paths.real_path(path))
+        if real.is_relative_to(long_paths.real_path(project_dir)) and fs_path(real).is_file():
             return real
     except OSError:
         return None
@@ -89,7 +92,7 @@ def _read_description(transcript: Path) -> str | None:
     """
     meta = transcript.with_suffix(".meta.json")
     try:
-        text = meta.read_text(encoding="utf-8").lstrip()
+        text = fs_path(meta).read_text(encoding="utf-8").lstrip()
         obj, _ = json.JSONDecoder().raw_decode(text)
     except (OSError, ValueError):
         return None
@@ -99,7 +102,7 @@ def _read_description(transcript: Path) -> str | None:
 
 def _first_session_id(path: Path) -> str | None:
     try:
-        with open(path, "rb") as f:
+        with open(fs_path(path), "rb") as f:
             for line in f:
                 try:
                     entry = orjson.loads(line)
@@ -116,7 +119,7 @@ def _first_session_id(path: Path) -> str | None:
 def legacy_session_id(path: Path) -> str | None:
     """The ``sessionId`` of the first row that has one, cached by mtime and size."""
     try:
-        st = os.stat(path)
+        st = os.stat(fs_path(path))
     except OSError:
         return None
     stamp = (st.st_mtime_ns, st.st_size)
@@ -130,7 +133,7 @@ def legacy_session_id(path: Path) -> str | None:
 
 def _glob(directory: Path, pattern: str) -> list[Path]:
     try:
-        return sorted(directory.glob(pattern))
+        return sorted(long_paths.glob(directory, pattern))
     except OSError:
         return []
 
@@ -184,7 +187,7 @@ def iter_agent_files(claude_dir: Path) -> Iterator[Path]:
     """
     projects = claude_dir / "projects"
     try:
-        project_dirs = sorted(p for p in projects.iterdir() if p.is_dir())
+        project_dirs = sorted(p for p in long_paths.iterdir(projects) if fs_path(p).is_dir())
     except OSError:
         return
     for project_dir in project_dirs:
@@ -214,7 +217,7 @@ def owner_of(path: Path) -> tuple[Path, AgentFile] | None:
             return None
         session_file = project_dir / f"{sid}.jsonl"
         layout, description = "legacy", None
-    if real is None or not session_file.is_file():
+    if real is None or not fs_path(session_file).is_file():
         return None
     return session_file, AgentFile(agent_id, real, layout, description)
 
@@ -232,7 +235,7 @@ def _session_cwd(session_file: Path) -> str:
     """The ``cwd`` of the session's first turn, as the list reader picks it."""
     first_other = None
     try:
-        with open(session_file, "rb") as f:
+        with open(fs_path(session_file), "rb") as f:
             for line in f:
                 try:
                     entry = orjson.loads(line)

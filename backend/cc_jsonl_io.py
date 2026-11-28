@@ -41,6 +41,7 @@ from typing import Any
 
 import orjson
 
+from . import long_paths
 from .agent_session_io import parse_jsonl_file  # noqa: F401  re-export
 from .cc_message_transforms import (
     _extract_title_from_message,
@@ -79,7 +80,7 @@ def read_conversation_summary_fast(jsonl_path: Path) -> dict[str, Any] | None:
     assistant_message_ids: set[str] = set()
 
     try:
-        with open(jsonl_path, "rb") as f:  # Binary mode for orjson
+        with open(long_paths.fs_path(jsonl_path), "rb") as f:  # Binary mode for orjson
             for line in f:
                 line = line.strip()
                 if not line:
@@ -226,14 +227,14 @@ def discover_jsonl_files(claude_dir: Path = DEFAULT_CLAUDE_DIR) -> Iterator[Path
     """Find all JSONL session files in the Claude directory."""
     projects_dir = claude_dir / "projects"
 
-    if not projects_dir.exists():
+    if not long_paths.fs_path(projects_dir).exists():
         return
 
-    for project_dir in projects_dir.iterdir():
-        if not project_dir.is_dir():
+    for project_dir in long_paths.iterdir(projects_dir):
+        if not long_paths.fs_path(project_dir).is_dir():
             continue
 
-        for jsonl_file in project_dir.glob("*.jsonl"):
+        for jsonl_file in long_paths.glob(project_dir, "*.jsonl"):
             # Skip agent sub-conversations
             if jsonl_file.name.startswith("agent-"):
                 continue

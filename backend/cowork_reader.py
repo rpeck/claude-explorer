@@ -45,6 +45,7 @@ from pathlib import Path
 
 from fetcher.paths import REMOTE_COWORK_DIRNAME, REMOTE_SESSION_PREFIX
 
+from . import long_paths
 from .agent_session_io import (
     _get_message_key,
     _merge_entries_to_message,
@@ -323,22 +324,22 @@ def find_cowork_session_dirs(
             break
         for org_dir in _subdirs_at_depth(root, 2):
             candidate = org_dir / f"{LOCAL_SESSION_PREFIX}{uuid}"
-            if candidate.is_dir():
+            if long_paths.fs_path(candidate).is_dir():
                 out.append(candidate)
     for org_dir in _subdirs_at_depth(remote_root, 1):
         candidate = org_dir / f"{REMOTE_SESSION_PREFIX}{uuid}"
-        if candidate.is_dir():
+        if long_paths.fs_path(candidate).is_dir():
             out.append(candidate)
     return out
 
 
 def _subdirs_at_depth(root: Path | None, depth: int) -> list[Path]:
-    level = [root] if root is not None and root.is_dir() else []
+    level = [root] if root is not None and long_paths.fs_path(root).is_dir() else []
     for _ in range(depth):
         nxt: list[Path] = []
         for d in level:
             try:
-                nxt.extend(c for c in d.iterdir() if c.is_dir())
+                nxt.extend(c for c in long_paths.iterdir(d) if long_paths.fs_path(c).is_dir())
             except OSError:
                 continue
         level = nxt
@@ -347,7 +348,7 @@ def _subdirs_at_depth(root: Path | None, depth: int) -> list[Path]:
 
 def _session_dirs_in(org_dir: Path, prefix: str) -> list[Path]:
     try:
-        return [e for e in org_dir.iterdir() if e.is_dir() and e.name.startswith(prefix)]
+        return [e for e in long_paths.iterdir(org_dir) if e.name.startswith(prefix) and long_paths.fs_path(e).is_dir()]
     except OSError:
         return []
 
@@ -440,10 +441,10 @@ def _read_sidecar(path: Path) -> dict:
     its sidecar (or with a half-written one). We log the parse failure
     at WARNING so it's visible in supervised-job logs, but never raise.
     """
-    if not path.exists():
+    if not long_paths.fs_path(path).exists():
         return {}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(long_paths.fs_path(path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         log.warning("cowork: sidecar %s unreadable", path, exc_info=True)
         return {}

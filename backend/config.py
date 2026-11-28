@@ -22,6 +22,8 @@ from pathlib import Path
 import platformdirs
 from pydantic import BaseModel, Field
 
+from backend.long_paths import display_path, real_path
+
 log = logging.getLogger(__name__)
 
 
@@ -351,7 +353,8 @@ class Settings(BaseModel):
                 ticket_hosts = _ticket_hosts(parsed.get("ticket_hosts"))
                 shared = parsed.get("shared_archive_dir")
                 if isinstance(shared, str) and shared:
-                    shared_archive_dir = Path(shared)  # checked (and logged) below
+                    # W3: the normal form, also when config.json has the \\?\ form.
+                    shared_archive_dir = Path(display_path(shared))  # checked (and logged) below
                 if isinstance(parsed.get("allow_writes_in_shared_archive"), str):
                     allow_writes_in_shared_archive = parsed["allow_writes_in_shared_archive"]
                 break
@@ -446,7 +449,12 @@ def _shared_dir_ok(shared: Path, data_dir: Path) -> bool:
     """An absolute folder outside the data folder, also after ``realpath`` (#92, S4)."""
     if not shared.is_absolute():
         return False
-    for s, d in ((shared, data_dir), (Path(os.path.realpath(shared)), Path(os.path.realpath(data_dir)))):
+    # W4: both forms of a Windows path (with or without the \\?\ prefix) give one answer.
+    pairs = (
+        (Path(display_path(shared)), Path(display_path(data_dir))),
+        (Path(real_path(shared)), Path(real_path(data_dir))),
+    )
+    for s, d in pairs:
         if s == d or s.is_relative_to(d) or d.is_relative_to(s):
             return False
     return True

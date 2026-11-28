@@ -79,12 +79,14 @@ from typing import Any
 
 from fetcher.paths import REMOTE_COWORK_DIRNAME, REMOTE_SESSION_PREFIX
 
+from . import long_paths
 from .cc_peer_messages import peer_index_rows
 from .compact_prefixes import (
     COMPACTION_TITLE_PREFIX,
     is_compaction_prefix_text,
 )
 from .config import get_settings
+from .long_paths import fs_path
 from .search_text import _extract_code_mode_text, _extract_searchable_text
 from .sources.ids import SourceFilter
 from .sources.registry import get_adapter, get_adapter_or_none, get_adapters
@@ -2927,10 +2929,10 @@ def _file_path_for_conv(conv: dict[str, Any], data_dir: Path, claude_dir: Path) 
         from .archive_sync import archive_roots
         for root in (claude_dir, *archive_roots(data_dir, "claude-code")):
             projects_dir = root / "projects"
-            if projects_dir.exists():
-                for project_dir in projects_dir.iterdir():
+            if fs_path(projects_dir).exists():
+                for project_dir in long_paths.iterdir(projects_dir):
                     candidate = project_dir / f"{uuid}.jsonl"
-                    if candidate.exists():
+                    if fs_path(candidate).exists():
                         return candidate
         return None
 
@@ -2952,19 +2954,19 @@ def _file_path_for_conv(conv: dict[str, Any], data_dir: Path, claude_dir: Path) 
             archive_roots(data_dir, "cowork"),
         ):
             candidate = session_dir / "audit.jsonl"
-            if candidate.exists():
+            if fs_path(candidate).exists():
                 return candidate
         return None
 
     # Desktop: by-org first, legacy flat last.
     by_org = data_dir / "by-org"
-    if by_org.exists():
-        for org_dir in by_org.iterdir():
+    if fs_path(by_org).exists():
+        for org_dir in long_paths.iterdir(by_org):
             candidate = org_dir / f"{uuid}.json"
-            if candidate.exists():
+            if fs_path(candidate).exists():
                 return candidate
     legacy = data_dir / f"{uuid}.json"
-    if legacy.exists():
+    if fs_path(legacy).exists():
         return legacy
     return None
 
@@ -3049,7 +3051,7 @@ def _cowork_sidecar_mtime(path: Path, source: str) -> float | None:
     if source != "CLAUDE_COWORK":
         return None
     try:
-        return path.parent.with_suffix(".json").stat().st_mtime
+        return fs_path(path.parent.with_suffix(".json")).stat().st_mtime
     except OSError:
         return None
 
@@ -3075,7 +3077,7 @@ def _note_unloadable(
       again.
     """
     try:
-        after = path.stat()
+        after = fs_path(path).stat()
     except OSError:
         return  # gone: the missing pass of the next scan handles it
     if before is None or (after.st_mtime, after.st_size) != (
@@ -3085,7 +3087,7 @@ def _note_unloadable(
         return
     mtime, size = after.st_mtime, after.st_size
     try:
-        with open(path, "rb"):
+        with open(fs_path(path), "rb"):
             pass
     except OSError as exc:
         if index._first_log_of(path, mtime, size):
@@ -3158,7 +3160,7 @@ def _drift_first_scan(
     drifted: list[tuple[Path, str]] = []
     for path, source in live_paths_with_source:
         try:
-            st = path.stat()
+            st = fs_path(path).stat()
         except OSError:
             # File vanished between enumeration and stat; ignore — the
             # next backstop pass will pick up the deletion via the
@@ -3248,7 +3250,7 @@ def build_full_index(
         # the file was mutated during the read, skip the upsert so the
         # index never stamps stale content with a fresh mtime.
         try:
-            st_before = path.stat()
+            st_before = fs_path(path).stat()
             mtime_before = st_before.st_mtime
         except OSError:
             st_before = mtime_before = None
@@ -3262,7 +3264,7 @@ def build_full_index(
                 on_progress(i + 1, total)
             continue
         try:
-            mtime_after = path.stat().st_mtime
+            mtime_after = fs_path(path).stat().st_mtime
         except OSError:
             mtime_after = None
         # If we couldn't stat the file at all, fall back to 0.0 (legacy
@@ -3352,7 +3354,7 @@ def update_drifted_files(
         # Without this, the index would store stale content under a
         # fresh mtime and never re-detect the unread bytes.
         try:
-            st_before = path.stat()
+            st_before = fs_path(path).stat()
         except OSError:
             continue
         mtime_before = st_before.st_mtime
@@ -3363,7 +3365,7 @@ def update_drifted_files(
             _note_unloadable(index, path, source, st_before)
             continue
         try:
-            mtime_after = path.stat().st_mtime
+            mtime_after = fs_path(path).stat().st_mtime
         except OSError:
             continue
         if mtime_before != mtime_after:
