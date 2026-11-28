@@ -29,6 +29,7 @@ import pytest
 from backend.tests._machines_env import (
     World,
     archived,
+    fs_rglob,
     make_world,
     tree,
 )
@@ -76,7 +77,7 @@ def _b_folder(world: World) -> Path:
 
 
 def _session_files(root: Path) -> list[str]:
-    return sorted(p.name for p in root.rglob("*.jsonl")) if root.is_dir() else []
+    return sorted(p.name for p in fs_rglob(root, "*.jsonl"))
 
 
 # ---------------------------------------------------------------------------
@@ -90,7 +91,7 @@ def test_a_pass_pushes_this_machines_allowed_sessions(world: World) -> None:
     folder = _b_folder(world)
     assert _session_files(folder) == [f"{S_B}.jsonl"]
     live = world.b.cc_file(S_B, world.b.cwd("Source", "personal", "app")).read_bytes()
-    [copy] = list(folder.rglob(f"{S_B}.jsonl"))
+    [copy] = fs_rglob(folder, f"{S_B}.jsonl")
     assert copy.read_bytes() == live
     marker = json.loads((folder / "machine.json").read_text(encoding="utf-8"))
     assert marker["machine_id"] == world.b.machine_id
@@ -115,7 +116,7 @@ def test_a_pass_appends_new_lines_to_the_pushed_copy(world: World) -> None:
 
     _shared_sync(world.b)
 
-    [copy] = list(_b_folder(world).rglob(f"{S_B}.jsonl"))
+    [copy] = fs_rglob(_b_folder(world), f"{S_B}.jsonl")
     assert copy.read_bytes() == world.b.cc_file(S_B, cwd).read_bytes()
 
 
@@ -180,7 +181,7 @@ def test_a_pass_pulls_a_copy_of_other_machines(world: World) -> None:
 
     _shared_sync(world.a)
 
-    copies = list(world.a.foreign(world.b.machine_id).rglob(f"{S_B}.jsonl"))
+    copies = fs_rglob(world.a.foreign(world.b.machine_id), f"{S_B}.jsonl")
     assert len(copies) == 1
     live = world.b.cc_file(S_B, world.b.cwd("Source", "personal", "app")).read_bytes()
     assert copies[0].read_bytes() == live
@@ -224,8 +225,8 @@ def test_a_pull_does_not_pull_this_machines_own_folder(world: World) -> None:
 
     # B's own sessions stay in B's own archive folder, not in a second copy.
     own = world.b.data_dir / "machines" / world.b.machine_id
-    assert len(list(world.b.data_dir.rglob(f"{S_B}.jsonl"))) == 1
-    assert list(own.rglob(f"{S_B}.jsonl"))
+    assert len(fs_rglob(world.b.data_dir, f"{S_B}.jsonl")) == 1
+    assert fs_rglob(own, f"{S_B}.jsonl")
 
 
 def test_a_pulled_session_stays_when_its_machine_leaves_the_shared_folder(
@@ -250,7 +251,7 @@ def test_a_pull_copies_only_complete_lines(world: World) -> None:
 
     _push_b(world)
     _share(world, world.a)
-    [shared_copy] = list(_b_folder(world).rglob(f"{S_B}.jsonl"))
+    [shared_copy] = fs_rglob(_b_folder(world), f"{S_B}.jsonl")
     full = shared_copy.read_bytes()
     extra = line(
         cc_entries(
@@ -265,7 +266,7 @@ def test_a_pull_copies_only_complete_lines(world: World) -> None:
 
     _shared_sync(world.a)
 
-    [copy] = list(world.a.foreign(world.b.machine_id).rglob(f"{S_B}.jsonl"))
+    [copy] = fs_rglob(world.a.foreign(world.b.machine_id), f"{S_B}.jsonl")
     assert copy.read_bytes() == full
     assert W_B in world.a.detail_text(S_B)
 
@@ -417,8 +418,8 @@ def test_a_shared_jsonl_file_over_the_decoded_limit_is_skipped_and_the_pass_goes
     b.cc_session(s_small, "smallword", cwd=b.cwd("Source", "personal", "two"))
     _push_b(world, allow=[{}], deny=[])
     folder = _b_folder(world)
-    [big] = list(folder.rglob(f"{s_big}.jsonl"))
-    [small] = list(folder.rglob(f"{s_small}.jsonl"))
+    [big] = fs_rglob(folder, f"{s_big}.jsonl")
+    [small] = fs_rglob(folder, f"{s_small}.jsonl")
     first = big.read_bytes().splitlines(keepends=True)[0]
     big.write_bytes(big.read_bytes() + first * 40)
     limit = small.stat().st_size + 10
@@ -430,6 +431,6 @@ def test_a_shared_jsonl_file_over_the_decoded_limit_is_skipped_and_the_pass_goes
     report = _shared_sync(world.a)
 
     copy = world.a.foreign(b.machine_id)
-    assert list(copy.rglob(f"{s_small}.jsonl"))
-    assert not list(copy.rglob(f"{s_big}.jsonl"))
+    assert fs_rglob(copy, f"{s_small}.jsonl")
+    assert not fs_rglob(copy, f"{s_big}.jsonl")
     assert len([w for w in report.warnings if s_big in w]) == 1

@@ -617,7 +617,8 @@ class ConversationStore:
     def _load_conversation_uncached(path: Path) -> dict[str, Any] | None:
         """Plain disk-backed loader, called by FileCache on cache miss."""
         try:
-            with open(fs_path(path), encoding="utf-8") as f:
+            # open_file: the file's name stays the caller's path (W3).
+            with long_paths.open_file(path, encoding="utf-8") as f:
                 return json.load(f)
         except (json.JSONDecodeError, OSError):
             return None

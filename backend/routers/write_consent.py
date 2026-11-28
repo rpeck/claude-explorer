@@ -25,7 +25,7 @@ from fetcher.atomic import atomic_write_bytes
 from ..cloud_sync import detect_cloud_sync
 from ..config import Settings, canonical_home_dir, get_settings, legacy_home_dir
 from ..deps import refuse_if_config_corrupt
-from ..long_paths import real_path
+from ..long_paths import fs_path, real_path
 from ..write_gate import (
     cloud_sync_block,
     cloud_sync_message,
@@ -66,8 +66,8 @@ class CloudSyncConsent(BaseModel):
 def _read_config() -> dict:
     """The keys of the config that ``Settings`` read: canonical, then legacy."""
     for path in (canonical_home_dir() / "config.json", legacy_home_dir() / "config.json"):
-        if path.exists():
-            data = json.loads(path.read_text(encoding="utf-8"))
+        if fs_path(path).exists():
+            data = json.loads(fs_path(path).read_text(encoding="utf-8"))
             return data if isinstance(data, dict) else {}
     return {}
 
@@ -80,8 +80,8 @@ def write_config_key(key: str, value: object) -> None:
     else:
         config[key] = value
     path = canonical_home_dir() / "config.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_bytes(path, (json.dumps(config, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    fs_path(path.parent).mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(fs_path(path), (json.dumps(config, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
     get_settings.cache_clear()
 
 

@@ -40,7 +40,7 @@ import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path, PurePath
-from typing import TypeVar
+from typing import IO, Any, TypeVar
 
 _P = TypeVar("_P", str, PurePath)
 
@@ -179,6 +179,26 @@ def error_text(exc: BaseException) -> str:
     return text
 
 
+def open_file(path: str | os.PathLike[str], mode: str = "r", *args: Any, **kwargs: Any) -> IO[Any]:
+    """``open(fs_path(path), ...)``, with the file's ``name`` in the caller's form.
+
+    For a caller that shows or keys on ``file.name``: the OS gets the
+    extended form, and the name stays the path that the caller passed.
+    """
+    target = fs_path(path)
+    fh = open(target, mode, *args, **kwargs)  # noqa: SIM115 - the caller closes it
+    if target is not path:
+        raw: Any = fh
+        while hasattr(raw, "buffer"):
+            raw = raw.buffer
+        raw = getattr(raw, "raw", raw)
+        try:
+            raw.name = os.fspath(path)
+        except (AttributeError, TypeError):
+            pass
+    return fh
+
+
 def iterdir(folder: Path) -> Iterator[Path]:
     """``folder.iterdir()``; each child is ``folder / name``, in the caller's form."""
     if not _windows():
@@ -221,6 +241,7 @@ __all__ = [
     "has_trailing_dot_or_space",
     "is_inside",
     "iterdir",
+    "open_file",
     "plain",
     "real_path",
     "walk",

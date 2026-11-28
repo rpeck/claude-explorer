@@ -26,6 +26,7 @@ from backend.codex.name_index import read_session_index
 from backend.codex.projection import _KNOWN_RECORD_TYPES, project_rollout
 from backend.codex.rollout import RolloutRead, read_rollout
 from backend.codex.state_db import read_threads
+from backend.long_paths import fs_path
 from backend.sources.codex import ARCHIVE_DIR, ROLLOUTS_DIR, THREADS_DIR, _decode
 
 REPORT_VERSION = 1
@@ -77,7 +78,7 @@ def _reason_kind(reason: str) -> str:
 
 def _read_json(path: Path) -> dict[str, Any] | None:
     try:
-        data = orjson.loads(path.read_bytes())
+        data = orjson.loads(fs_path(path).read_bytes())
     except (OSError, orjson.JSONDecodeError):
         return None
     return data if isinstance(data, dict) else None
@@ -125,7 +126,7 @@ def build_report(home: Path, data_dir: Path) -> dict[str, Any]:
         return report
     archive = data_dir / ARCHIVE_DIR / home_key(home)
     rollouts_dir = archive / ROLLOUTS_DIR
-    report["archive"]["exists"] = archive.is_dir()
+    report["archive"]["exists"] = fs_path(archive).is_dir()
 
     rollouts = find_rollouts(home)
     report["threads"] = len({r.thread_id for r in rollouts})
@@ -197,7 +198,7 @@ def _archive_outcome(rollouts_dir: Path, stem: str, source: Iterator[bytes]) -> 
     with contextlib.ExitStack() as stack:
         copy = None
         try:
-            copy = stack.enter_context(open(rollouts_dir / f"{stem}.jsonl", "rb"))
+            copy = stack.enter_context(open(fs_path(rollouts_dir / f"{stem}.jsonl"), "rb"))
             state = "match"
         except FileNotFoundError:
             state = "would_copy"
@@ -206,7 +207,7 @@ def _archive_outcome(rollouts_dir: Path, stem: str, source: Iterator[bytes]) -> 
         rev = None
         if newest is not None:
             with contextlib.suppress(OSError):
-                rev = stack.enter_context(open(newest, "rb"))
+                rev = stack.enter_context(open(fs_path(newest), "rb"))
         rev_same = rev is not None
         for piece in source:  # read to the end also when the outcome is known: the caps and the size
             if state == "match" and copy is not None:

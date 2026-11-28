@@ -30,6 +30,7 @@ import platformdirs
 from fetcher.atomic import atomic_write_bytes
 
 from .config import canonical_home_dir, get_settings
+from .long_paths import fs_path
 
 log = logging.getLogger(__name__)
 
@@ -132,10 +133,10 @@ def move_pending_images() -> int:
             dst = dest_root / src.relative_to(root)
             try:
                 data = src.read_bytes()
-                if not dst.exists():
-                    dst.parent.mkdir(parents=True, exist_ok=True)
-                    atomic_write_bytes(dst, data)
-                if dst.stat().st_size != len(data):
+                if not fs_path(dst).exists():
+                    fs_path(dst.parent).mkdir(parents=True, exist_ok=True)
+                    atomic_write_bytes(fs_path(dst), data)
+                if fs_path(dst).stat().st_size != len(data):
                     log.warning("pending image %s: size differs from %s; kept", src, dst)
                     continue
                 src.unlink()
@@ -236,11 +237,11 @@ def copy_marker_image_to_cache(
     dst = cache_path_for(conv_uuid, sess, n, sha8, ext)
     # A copy in the cache already holds these bytes; the pending folder needs none.
     archived = cache_dir() / conv_uuid / dst.name
-    if archived.exists():
+    if fs_path(archived).exists():
         return archived
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    if not dst.exists():
-        atomic_write_bytes(dst, bytes_)
+    fs_path(dst.parent).mkdir(parents=True, exist_ok=True)
+    if not fs_path(dst).exists():
+        atomic_write_bytes(fs_path(dst), bytes_)
     return dst
 
 

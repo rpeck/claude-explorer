@@ -47,6 +47,7 @@ from typing import Any
 
 import pytest
 
+from backend.tests._machines_env import fs_rglob
 from backend.tests._platform_home import patch_home
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -98,7 +99,15 @@ def _line(entry: dict[str, Any]) -> bytes:
 
 
 def _files(*roots: Path) -> list[Path]:
-    return sorted(p for root in roots for p in root.rglob("*") if p.is_file())
+    """Every file under the roots, in the file-system form (any path length; see ``fs_rglob``)."""
+    return sorted(p for root in roots for p in fs_rglob(root, "*") if p.is_file())
+
+
+def _fs(path: Path) -> Path:
+    """``path`` for a file-system call: works for any path length on Windows."""
+    from backend.long_paths import fs_path
+
+    return fs_path(path)
 
 
 @dataclass
@@ -192,7 +201,7 @@ class Env:
         if not self.machines.is_dir():
             return {}
         return {
-            p.relative_to(self.machines).as_posix(): p.read_bytes()
+            p.relative_to(_fs(self.machines)).as_posix(): p.read_bytes()
             for p in _files(self.machines) if p.name != ".sync.lock"
         }
 
@@ -346,7 +355,7 @@ def test_machine_folder_is_the_same_on_every_pass(corpus: Env) -> None:
     corpus.sync()
 
     assert corpus.machine().name == first
-    assert (corpus.machine() / "claude-code" / "projects" / PROJECT / f"{SESSION_B}.jsonl").is_file()
+    assert _fs(corpus.machine() / "claude-code" / "projects" / PROJECT / f"{SESSION_B}.jsonl").is_file()
 
 
 def test_machine_folder_is_the_same_in_a_new_process(corpus: Env) -> None:
@@ -371,7 +380,7 @@ def test_machine_folder_is_the_same_in_a_new_process(corpus: Env) -> None:
     run()
 
     assert corpus.machine().name == first
-    assert (corpus.machine() / "claude-code" / "projects" / PROJECT / f"{SESSION_B}.jsonl").is_file()
+    assert _fs(corpus.machine() / "claude-code" / "projects" / PROJECT / f"{SESSION_B}.jsonl").is_file()
 
 
 # ---------------------------------------------------------------------------
@@ -384,27 +393,27 @@ def test_first_pass_copies_the_main_session_file(corpus: Env) -> None:
 
     copy = corpus.archived(corpus.session_file)
     assert copy == corpus.machine() / "claude-code" / "projects" / PROJECT / f"{SESSION}.jsonl"
-    assert copy.read_bytes() == corpus.session_file.read_bytes()
+    assert _fs(copy).read_bytes() == corpus.session_file.read_bytes()
 
 
 def test_first_pass_copies_the_current_and_the_legacy_agent_files(corpus: Env) -> None:
     corpus.sync()
 
     for live in (corpus.agent_file, corpus.legacy_agent_file):
-        assert corpus.archived(live).read_bytes() == live.read_bytes()
+        assert _fs(corpus.archived(live)).read_bytes() == live.read_bytes()
 
 
 def test_the_agent_meta_file_of_claude_code_is_copied_byte_for_byte(corpus: Env) -> None:
     corpus.sync()
 
-    assert corpus.archived(corpus.agent_meta).read_bytes() == corpus.agent_meta.read_bytes()
+    assert _fs(corpus.archived(corpus.agent_meta)).read_bytes() == corpus.agent_meta.read_bytes()
 
 
 def test_the_sync_metadata_is_not_in_the_projects_tree(corpus: Env) -> None:
     corpus.sync()
 
     projects = corpus.machine() / "claude-code" / "projects"
-    metas = sorted(p.relative_to(projects).as_posix() for p in projects.rglob("*.meta.json"))
+    metas = sorted(p.relative_to(_fs(projects)).as_posix() for p in fs_rglob(projects, "*.meta.json"))
     assert metas == [f"{PROJECT}/{SESSION}/subagents/agent-{AGENT_CUR}.meta.json"]
     assert (corpus.machine() / "claude-code" / "sync").is_dir()
 
@@ -417,9 +426,9 @@ def test_first_pass_copies_a_local_cowork_session_and_its_sidecar(corpus: Env) -
     assert copy == (
         corpus.machine() / "cowork" / COWORK_DEP / COWORK_ORG / f"local_{COWORK_SID}" / "audit.jsonl"
     )
-    assert copy.read_bytes() == audit.read_bytes()
-    assert corpus.archived(corpus.cowork_sidecar).read_bytes() == corpus.cowork_sidecar.read_bytes()
-    assert not list((corpus.machine() / "cowork" / COWORK_DEP).rglob("audit.meta.json")), (
+    assert _fs(copy).read_bytes() == audit.read_bytes()
+    assert _fs(corpus.archived(corpus.cowork_sidecar)).read_bytes() == corpus.cowork_sidecar.read_bytes()
+    assert not fs_rglob(corpus.machine() / "cowork" / COWORK_DEP, "audit.meta.json"), (
         "the copier's meta files belong in cowork/sync/"
     )
 
@@ -440,7 +449,7 @@ def test_the_copy_never_changes_the_live_files(corpus: Env) -> None:
 
     corpus.sync()
 
-    assert corpus.archived(corpus.session_file).is_file()
+    assert _fs(corpus.archived(corpus.session_file)).is_file()
     assert {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in live} == before
     assert _files(corpus.claude_dir, corpus.cowork_root) == live, "the copy wrote into a live folder"
 
@@ -470,7 +479,7 @@ def test_a_grown_session_file_is_appended(corpus: Env) -> None:
     report = corpus.adapter_sync("CLAUDE_CODE")
 
     assert report.counts["appended"] == 1
-    assert corpus.archived(corpus.session_file).read_bytes() == corpus.session_file.read_bytes()
+    assert _fs(corpus.archived(corpus.session_file)).read_bytes() == corpus.session_file.read_bytes()
 
 
 def test_a_grown_cowork_audit_is_appended(corpus: Env) -> None:
@@ -484,7 +493,7 @@ def test_a_grown_cowork_audit_is_appended(corpus: Env) -> None:
         }))
     corpus.sync()
 
-    assert corpus.archived(audit).read_bytes() == audit.read_bytes()
+    assert _fs(corpus.archived(audit)).read_bytes() == audit.read_bytes()
 
 
 def test_a_changed_cowork_sidecar_updates_the_archived_sidecar(corpus: Env) -> None:
@@ -492,7 +501,7 @@ def test_a_changed_cowork_sidecar_updates_the_archived_sidecar(corpus: Env) -> N
     corpus.write_sidecar("A1 Renamed Title")
     corpus.sync()
 
-    archived = json.loads(corpus.archived(corpus.cowork_sidecar).read_text(encoding="utf-8"))
+    archived = json.loads(_fs(corpus.archived(corpus.cowork_sidecar)).read_text(encoding="utf-8"))
     assert archived["title"] == "A1 Renamed Title"
 
 
@@ -514,12 +523,12 @@ def test_deleted_live_files_keep_every_archive_file(corpus: Env) -> None:
 def test_a_deleted_live_sidecar_keeps_the_archived_sidecar(corpus: Env) -> None:
     corpus.sync()
     copy = corpus.archived(corpus.cowork_sidecar)
-    before = copy.read_bytes()
+    before = _fs(copy).read_bytes()
     corpus.cowork_sidecar.unlink()
 
     corpus.sync()
 
-    assert copy.read_bytes() == before
+    assert _fs(copy).read_bytes() == before
 
 
 def test_a_diverged_file_keeps_the_old_bytes_and_never_shows_a_revision(corpus: Env) -> None:
@@ -550,7 +559,7 @@ def test_a_pass_with_nothing_to_copy_creates_no_machines_folder(env: Env) -> Non
 
     env.write_cc()
     env.sync()
-    assert env.archived(env.session_file).is_file()
+    assert _fs(env.archived(env.session_file)).is_file()
 
 
 def test_a_missing_projects_folder_gives_no_home_and_creates_nothing(env: Env) -> None:
@@ -599,7 +608,7 @@ def test_a_held_lock_gives_busy_and_copies_nothing_new(corpus: Env, source_id: s
 def test_the_list_has_one_row_per_session_while_live_and_archive_exist(corpus: Env) -> None:
     corpus.sync()
 
-    assert corpus.archived(corpus.session_file).is_file()
+    assert _fs(corpus.archived(corpus.session_file)).is_file()
     assert list(corpus.rows("CLAUDE_CODE")) == [SESSION]
     assert list(corpus.rows("CLAUDE_COWORK")) == [COWORK_SID]
 
@@ -609,7 +618,7 @@ def test_the_viewer_shows_the_live_content_while_the_live_file_exists(corpus: En
     _add_cc_turn(corpus, "livefreshword")
 
     assert "livefreshword" in _texts(_detail(corpus.store(), SESSION))
-    assert b"livefreshword" not in corpus.archived(corpus.session_file).read_bytes()
+    assert b"livefreshword" not in _fs(corpus.archived(corpus.session_file)).read_bytes()
 
 
 def test_discover_gives_the_live_paths_while_they_exist(corpus: Env) -> None:
@@ -620,7 +629,7 @@ def test_discover_gives_the_live_paths_while_they_exist(corpus: Env) -> None:
     cc = [Path(p) for p in get_adapter("CLAUDE_CODE", store).discover()]
     cowork = [Path(p) for p in get_adapter("CLAUDE_COWORK", store).discover()]
 
-    assert corpus.archived(corpus.session_file).is_file()
+    assert _fs(corpus.archived(corpus.session_file)).is_file()
     assert corpus.session_file in cc
     assert not [p for p in cc + cowork if p.is_relative_to(corpus.machines)]
 
@@ -820,15 +829,15 @@ def test_the_watcher_pass_copies_claude_code_and_cowork(corpus: Env) -> None:
 
     cc_watcher._archive_sync_pass("watcher")
 
-    assert corpus.archived(corpus.session_file).is_file()
-    assert corpus.archived(corpus.cowork_dir / "audit.jsonl").is_file()
+    assert _fs(corpus.archived(corpus.session_file)).is_file()
+    assert _fs(corpus.archived(corpus.cowork_dir / "audit.jsonl")).is_file()
 
 
 def test_the_backstop_reason_copies_claude_code_and_cowork(corpus: Env) -> None:
     corpus.sync("backstop", 0)
 
-    assert corpus.archived(corpus.session_file).is_file()
-    assert corpus.archived(corpus.cowork_dir / "audit.jsonl").is_file()
+    assert _fs(corpus.archived(corpus.session_file)).is_file()
+    assert _fs(corpus.archived(corpus.cowork_dir / "audit.jsonl")).is_file()
 
 
 def test_the_cloud_sync_gate_blocks_the_copy_until_the_opt_in(
@@ -855,5 +864,5 @@ def test_the_cloud_sync_gate_blocks_the_copy_until_the_opt_in(
     config.get_settings.cache_clear()
     env.sync()
 
-    assert env.archived(env.session_file).is_file()
-    assert env.archived(env.cowork_dir / "audit.jsonl").is_file()
+    assert _fs(env.archived(env.session_file)).is_file()
+    assert _fs(env.archived(env.cowork_dir / "audit.jsonl")).is_file()

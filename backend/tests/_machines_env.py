@@ -100,13 +100,29 @@ def line(entry: dict[str, Any]) -> bytes:
     return (json.dumps(entry) + "\n").encode("utf-8")
 
 
+def fs_rglob(root: Path, pattern: str) -> list[Path]:
+    """``root.rglob(pattern)`` for a tree of any path length, sorted.
+
+    The paths are in the file-system form (``backend.long_paths.fs_path``:
+    the ``\\\\?\\`` form on Windows), so a test can read, stat, or write
+    each one even when it is over 259 characters. Use ``.name`` or
+    ``relative_to(fs_path(root))`` to compare them, never the whole path.
+    """
+    from backend.long_paths import fs_path
+
+    return sorted(fs_path(root).rglob(pattern))
+
+
 def tree(root: Path) -> dict[str, bytes]:
-    """Every file under ``root`` (relative posix path -> bytes)."""
-    if not root.is_dir():
+    """Every file under ``root`` (relative posix path -> bytes), for any path length."""
+    from backend.long_paths import fs_path
+
+    base = fs_path(root)
+    if not base.is_dir():
         return {}
     return {
-        p.relative_to(root).as_posix(): p.read_bytes()
-        for p in sorted(root.rglob("*"))
+        p.relative_to(base).as_posix(): p.read_bytes()
+        for p in sorted(base.rglob("*"))
         if p.is_file()
     }
 
@@ -485,7 +501,7 @@ def make_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Worl
 def no_sqlite(root: Path) -> list[str]:
     return [
         p.as_posix()
-        for p in root.rglob("*")
+        for p in fs_rglob(root, "*")
         if ".sqlite" in p.name or p.suffix in (".db",)
     ]
 
