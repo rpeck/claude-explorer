@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from . import session_state
+from . import long_paths, session_state
 from .archive_sync import archive_roots, live_first, machine_fields, pick_copies
 from .cc_peer_messages import compute_links, link_detail_dict, link_detail_model
 from .cc_subagents import (
@@ -38,6 +38,7 @@ from .claude_code_reader import (
     read_claude_code_conversation,  # noqa: F401  (re-export for tests)
 )
 from .config import get_settings
+from .long_paths import fs_path
 from .machines import clear_label_memo, shown_labels
 from .model_names import CONVERSATION_MODEL_SOURCES
 from .models import (
@@ -443,7 +444,7 @@ def _cowork_files_key(session_dir: Path) -> tuple:
     key = []
     for path in (session_dir / "audit.jsonl", session_dir.with_suffix(".json")):
         try:
-            st = path.stat()
+            st = fs_path(path).stat()
         except OSError:
             key.append(None)
         else:
@@ -574,17 +575,18 @@ class ConversationStore:
         same conversation twice during the brief window between C3
         landing and migration completing (NEW3-P0-A).
         """
-        if not self.data_dir.exists():
+        if not fs_path(self.data_dir).exists():
             return []
 
-        by_org = sorted((self.data_dir / "by-org").glob("*/*.json")) if (self.data_dir / "by-org").exists() else []
+        by_org_dir = self.data_dir / "by-org"
+        by_org = sorted(long_paths.glob(by_org_dir, "*/*.json")) if fs_path(by_org_dir).exists() else []
 
         sentinel = self.data_dir / _MIGRATION_SENTINEL
-        if sentinel.exists():
+        if fs_path(sentinel).exists():
             return by_org
 
         legacy = sorted(
-            p for p in self.data_dir.glob("*.json")
+            p for p in long_paths.glob(self.data_dir, "*.json")
             if _UUID_FILENAME_RE.match(p.name)
         )
 
@@ -615,7 +617,8 @@ class ConversationStore:
     def _load_conversation_uncached(path: Path) -> dict[str, Any] | None:
         """Plain disk-backed loader, called by FileCache on cache miss."""
         try:
-            with open(path, encoding="utf-8") as f:
+            # open_file: the file's name stays the caller's path (W3).
+            with long_paths.open_file(path, encoding="utf-8") as f:
                 return json.load(f)
         except (json.JSONDecodeError, OSError):
             return None
@@ -877,7 +880,7 @@ class ConversationStore:
                 self.cowork_root, self.remote_cowork_root, self._cowork_archive_roots()
             )
         )
-        return [a for a in audits if a.exists()]
+        return [a for a in audits if fs_path(a).exists()]
 
     @staticmethod
     def _load_claude_code_for_index(path: Path) -> dict[str, Any] | None:
@@ -1177,7 +1180,7 @@ class ConversationStore:
         stat_index: dict[Path, Any] = {}
         for p in cc_files:
             try:
-                stat_index[p] = p.stat()
+                stat_index[p] = fs_path(p).stat()
             except OSError:
                 continue
 
@@ -1596,7 +1599,7 @@ class ConversationStore:
                 for a in discover_agents(path) if path else []:
                     key = index_key(uuid, a.agent_id)
                     try:
-                        when: datetime | None = datetime.fromtimestamp(a.path.stat().st_mtime, UTC)
+                        when: datetime | None = datetime.fromtimestamp(fs_path(a.path).stat().st_mtime, UTC)
                     except OSError:
                         when = None
                     agents[key] = {"agent_id": a.agent_id, "title": agent_display_name(a), "updated_at": when}
@@ -1848,7 +1851,7 @@ class ConversationStore:
             # A source whose detail reads other files (Codex) gives its own key.
             adapter = get_adapter_or_none(data.get("source") or "CLAUDE_AI", self)
             token = getattr(adapter, "cache_token", None)
-            current_mtime = token(file_path) if token else file_path.stat().st_mtime
+            current_mtime = token(file_path) if token else fs_path(file_path).stat().st_mtime
         except OSError:
             # Race: file vanished. Build once, don't cache.
             detail = self._build_detail_from_data(data, file_path, None)

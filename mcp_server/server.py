@@ -36,6 +36,7 @@ from backend.export import (
     media_bytes,
     without_code_runs,
 )
+from backend.long_paths import fs_path
 from backend.model_names import sender_label
 from backend.models import (
     ContentBlock,
@@ -434,7 +435,7 @@ def _build_outline(
 
     file_path = conversation.file_path or ""
     try:
-        mtime = Path(file_path).stat().st_mtime if file_path else 0.0
+        mtime = fs_path(Path(file_path)).stat().st_mtime if file_path else 0.0
     except OSError:
         mtime = 0.0
     msg_count = len(conversation.messages)

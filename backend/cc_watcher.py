@@ -272,6 +272,7 @@ def scan_once() -> int:
             _read_summaries_parallel,
             discover_jsonl_files,
         )
+        from backend.long_paths import fs_path
         from backend.summary_cache import get_summary_cache
 
         cache = get_summary_cache()
@@ -286,7 +287,7 @@ def scan_once() -> int:
             stat_index: dict = {}
             for p in live_paths:
                 try:
-                    stat_index[p] = os.stat(p)
+                    stat_index[p] = os.stat(fs_path(p))
                 except OSError:
                     continue
 

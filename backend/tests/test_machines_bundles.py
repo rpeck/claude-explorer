@@ -23,6 +23,7 @@ from backend.tests._machines_env import (
     World,
     bundle_manifest,
     bundle_members,
+    fs_rglob,
     make_world,
     member_of,
     rewrite_member,
@@ -61,7 +62,7 @@ def _export(world: World, name: str = "b1.cebundle", **kw: Any) -> Path:
 
 def _copy_in_a(world: World, session: str, *parts: str) -> Path:
     """A's archive copy of a B session file."""
-    matches = list(world.a.foreign(world.b.machine_id).rglob(f"{session}.jsonl"))
+    matches = fs_rglob(world.a.foreign(world.b.machine_id), f"{session}.jsonl")
     assert len(matches) == 1, f"{session}: {matches}"
     return matches[0]
 
@@ -354,7 +355,7 @@ def test_an_incremental_part_without_its_base_writes_nothing(world: World) -> No
 
     assert result.counts["skipped"] >= 1
     assert any("missing_base" in w for w in result.warnings), result.warnings
-    assert not list(world.a.foreign(world.b.machine_id).rglob(f"{S1}.jsonl"))
+    assert not fs_rglob(world.a.foreign(world.b.machine_id), f"{S1}.jsonl")
 
 
 # ---------------------------------------------------------------------------
@@ -382,7 +383,7 @@ def test_a_diverged_file_keeps_the_old_copy_as_a_revision(world: World) -> None:
     assert result.counts["revisions"] == 1
     new = world.b.cc_file(S1, cwd).read_bytes()
     assert _copy_in_a(world, S1).read_bytes() == new
-    revs = list(world.a.foreign(world.b.machine_id).rglob(f"{S1}.rev-1.jsonl"))
+    revs = fs_rglob(world.a.foreign(world.b.machine_id), f"{S1}.rev-1.jsonl")
     assert len(revs) == 1, revs
     assert revs[0].read_bytes() == old
 
@@ -579,9 +580,7 @@ def test_two_machines_with_one_codex_home_path_keep_both_threads(world: World) -
     assert T_B in rows
     assert rows[T_B].machine_id == world.b.machine_id
     assert tree(world.a.data_dir / "codex") == own
-    assert list(
-        world.a.foreign(world.b.machine_id).rglob(f"codex/*/threads/{T_B}.json")
-    )
+    assert fs_rglob(world.a.foreign(world.b.machine_id), f"codex/*/threads/{T_B}.json")
 
 
 def test_an_imported_codex_thread_shows_in_the_viewer_and_search(world: World) -> None:

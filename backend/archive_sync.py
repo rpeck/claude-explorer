@@ -37,6 +37,7 @@ from typing import IO, TYPE_CHECKING, Any, Literal
 
 import portalocker
 
+from backend.long_paths import error_text, fs_path, is_inside, real_path
 from fetcher.atomic import atomic_replace, atomic_write_bytes
 
 if TYPE_CHECKING:
@@ -117,7 +118,7 @@ class ArchiveLock:
 
     def __init__(self, lock_path: Path) -> None:
         self.lock_path = Path(lock_path)
-        key = os.path.realpath(self.lock_path)
+        key = real_path(self.lock_path)
         if sys.platform in ("darwin", "win32"):
             key = key.casefold()
         self._thread_lock = _thread_lock_for(key)
@@ -133,8 +134,8 @@ class ArchiveLock:
         if not got:
             return False
         try:
-            self.lock_path.parent.mkdir(parents=True, exist_ok=True)
-            fh = open(self.lock_path, "a+b")  # noqa: SIM115 - held until release()
+            fs_path(self.lock_path.parent).mkdir(parents=True, exist_ok=True)
+            fh = open(fs_path(self.lock_path), "a+b")  # noqa: SIM115 - held until release()
         except BaseException:
             self._thread_lock.release()
             raise
@@ -180,7 +181,7 @@ def run_locked_pass(
     lock is not free within ``ctx.lock_timeout_s``, ``body`` does not run.
     """
     report = SyncReport()
-    if not source_home.is_dir():
+    if not fs_path(source_home).is_dir():
         report.skipped_reason = "no_home"
         return report
     lock = ArchiveLock(archive_dir / LOCK_FILE_NAME)
@@ -199,15 +200,15 @@ def run_locked_pass(
 
 def _checked_path(dest_dir: Path, name: str) -> Path:
     path = dest_dir / name
-    real_dir = os.path.realpath(dest_dir)
-    if os.path.dirname(os.path.realpath(path)) != real_dir:
+    real_dir = real_path(dest_dir)
+    if os.path.dirname(real_path(path)) != real_dir:
         raise ValueError(f"archive path escapes {dest_dir}: {name!r}")
     return path
 
 
 def _read_meta(path: Path) -> dict | None:
     try:
-        meta = json.loads(path.read_bytes())
+        meta = json.loads(fs_path(path).read_bytes())
     except (OSError, ValueError):
         return None
     return meta if isinstance(meta, dict) else None
@@ -216,7 +217,7 @@ def _read_meta(path: Path) -> dict | None:
 def _newest_revision(dest_dir: Path, stem: str) -> tuple[int, Path | None]:
     newest, newest_path = 0, None
     try:
-        names = os.listdir(dest_dir)
+        names = os.listdir(fs_path(dest_dir))
     except OSError:
         return 0, None
     for name in names:
@@ -272,7 +273,7 @@ def _has_long_line(rest: bytes | bytearray, chunk: bytes) -> bool:
 
 def _same_content(spool: IO[bytes], path: Path) -> bool:
     spool.seek(0)
-    with open(path, "rb") as fh:
+    with open(fs_path(path), "rb") as fh:
         while True:
             a, b = spool.read(_CHUNK), fh.read(_CHUNK)
             if a != b:
@@ -283,7 +284,7 @@ def _same_content(spool: IO[bytes], path: Path) -> bool:
 
 def _append_from(path: Path, spool: IO[bytes]) -> None:
     spool.seek(0)
-    with open(path, "ab") as fh:
+    with open(fs_path(path), "ab") as fh:
         shutil.copyfileobj(spool, fh, _CHUNK)
         fh.flush()
         os.fsync(fh.fileno())
@@ -317,9 +318,9 @@ def sync_stream(
 
     # 2.1: an unchanged source needs no read.
     try:
-        st = os.stat(source_path)
+        st = os.stat(fs_path(source_path))
     except OSError as exc:
-        report.warn(f"cannot stat {source_path}: {exc}")
+        report.warn(f"cannot stat {source_path}: {error_text(exc)}")
         return
     meta = _read_meta(meta_path)
     version = meta.get("version", 0) if meta is not None else 0
@@ -342,7 +343,7 @@ def sync_stream(
         # written to the archive until the decode is complete.
         try:
             with contextlib.ExitStack() as stack:
-                archive = stack.enter_context(open(copy_path, "rb")) if copy_path.exists() else None
+                archive = stack.enter_context(open(fs_path(copy_path), "rb")) if fs_path(copy_path).exists() else None
                 mode = "new" if archive is None else "prefix"
                 matched = total = 0
                 for chunk in _complete_lines(decode, source_path):
@@ -369,10 +370,11 @@ def sync_stream(
                 short_read = mode == "prefix" and archive.read(1) != b""
         except _DecodeError as exc:
             report.counts["decode_errors"] += 1
-            report.warn(f"cannot decode {source_path}: {exc}; the archive copy stays as it is")
+            cause = exc.__cause__ if isinstance(exc.__cause__, OSError) else exc
+            report.warn(f"cannot decode {source_path}: {error_text(cause)}; the archive copy stays as it is")
             return
         except OSError as exc:
-            report.warn(f"cannot read the archive copy of {stem}: {exc}")
+            report.warn(f"cannot read the archive copy of {stem}: {error_text(exc)}")
             return
 
         try:
@@ -383,7 +385,7 @@ def sync_stream(
                     return
             elif mode == "new":
                 if total:
-                    dest_dir.mkdir(parents=True, exist_ok=True)
+                    fs_path(dest_dir).mkdir(parents=True, exist_ok=True)
                     _append_from(copy_path, spool)
                     report.wrote_any = True
                     report.counts["copied"] += 1
@@ -401,8 +403,8 @@ def sync_stream(
                     report.counts["unchanged"] += 1
                     return
                 rev_path = _checked_path(side_dir, f"{stem}.rev-{newest + 1}.jsonl")
-                side_dir.mkdir(parents=True, exist_ok=True)
-                atomic_replace(copy_path, rev_path)
+                fs_path(side_dir).mkdir(parents=True, exist_ok=True)
+                atomic_replace(fs_path(copy_path), fs_path(rev_path))
                 _append_from(copy_path, spool)
                 report.wrote_any = True
                 report.counts["revisions"] += 1
@@ -419,11 +421,11 @@ def sync_stream(
                 "source_mtime_ns": st.st_mtime_ns,
                 "last_sync_ms": int(time.time() * 1000),
             }
-            side_dir.mkdir(parents=True, exist_ok=True)
-            atomic_write_bytes(meta_path, json.dumps(meta_out, indent=2, ensure_ascii=False).encode("utf-8"))
+            fs_path(side_dir).mkdir(parents=True, exist_ok=True)
+            atomic_write_bytes(fs_path(meta_path), json.dumps(meta_out, indent=2, ensure_ascii=False).encode("utf-8"))
         except OSError as exc:
             # The copy only grows, so the next pass continues from what is on disk.
-            report.warn(f"cannot write the archive copy of {stem}: {exc}")
+            report.warn(f"cannot write the archive copy of {stem}: {error_text(exc)}")
 
 
 def sync_small_file(report: SyncReport, *, source_path: Path, dest_path: Path) -> None:
@@ -433,48 +435,45 @@ def sync_small_file(report: SyncReport, *, source_path: Path, dest_path: Path) -
     the copy. A source that is gone or empty leaves the copy as it is.
     """
     try:
-        data = source_path.read_bytes()
+        data = fs_path(source_path).read_bytes()
     except OSError:
         return
     if not data:
         return
     try:
-        if dest_path.read_bytes() == data:
+        if fs_path(dest_path).read_bytes() == data:
             return
     except OSError:
         pass
     try:
-        dest_path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_bytes(dest_path, data)
+        fs_path(dest_path.parent).mkdir(parents=True, exist_ok=True)
+        atomic_write_bytes(fs_path(dest_path), data)
     except OSError as exc:
-        report.warn(f"cannot write the archive copy of {source_path.name}: {exc}")
+        report.warn(f"cannot write the archive copy of {source_path.name}: {error_text(exc)}")
         return
     report.wrote_any = True
 
 
 def _is_inside(root: Path, path: Path) -> bool:
-    try:
-        return Path(os.path.realpath(path)).is_relative_to(os.path.realpath(root))
-    except (OSError, ValueError):
-        return False
+    return is_inside(root, path)
 
 
 def _plain(path: Path) -> Iterator[bytes]:
-    with open(path, "rb") as fh:
+    with open(fs_path(path), "rb") as fh:
         while chunk := fh.read(_CHUNK):
             yield chunk
 
 
 def _size(path: Path) -> int:
     try:
-        return path.stat().st_size
+        return fs_path(path).stat().st_size
     except OSError:
         return 0
 
 
 def _mtime(path: Path) -> int:
     try:
-        return path.stat().st_mtime_ns
+        return fs_path(path).stat().st_mtime_ns
     except OSError:
         return 0
 
@@ -517,7 +516,7 @@ def sync_tree(
                 source_path=path, decode=_plain, side_dir=side_root / rel.parent,
             )
         except ValueError as exc:
-            report.warn(f"archive copy skipped: {exc}")
+            report.warn(f"archive copy skipped: {error_text(exc)}")
         if report.wrote_any:
             files += 1
             written += max(_size(copy) - before, 0)
@@ -557,7 +556,7 @@ def read_identity() -> tuple[str | None, str | None]:
     global _identity_cache
     ident = _identity_file()
     try:
-        st = ident.stat()
+        st = fs_path(ident).stat()
         key = (str(ident), st.st_mtime_ns, st.st_size)
     except OSError:
         return None, None
@@ -585,7 +584,7 @@ def own_machine_id(create: bool = False) -> str | None:
     try:
         got = lock.acquire(5.0)
     except OSError as exc:  # the folder of the identity file cannot be made
-        log.warning("cannot write the machine identity file %s: %s", ident, exc)
+        log.warning("cannot write the machine identity file %s: %s", ident, error_text(exc))
         return None
     if not got:
         return None
@@ -594,9 +593,9 @@ def own_machine_id(create: bool = False) -> str | None:
         if mid is None:
             mid = str(uuid.uuid4())
             body = {"version": META_VERSION, "machine_id": mid, "label": None}
-            atomic_write_bytes(ident, json.dumps(body, indent=2).encode("utf-8"))
+            atomic_write_bytes(fs_path(ident), json.dumps(body, indent=2).encode("utf-8"))
     except OSError as exc:
-        log.warning("cannot write the machine identity file %s: %s", ident, exc)
+        log.warning("cannot write the machine identity file %s: %s", ident, error_text(exc))
         return None
     finally:
         lock.release()
@@ -610,8 +609,8 @@ def write_machine_marker(machine: Path, mid: str, label: str | None) -> None:
     if old.get("machine_id") == mid and old.get("label") == label and old.get("version") == META_VERSION:
         return
     body = {"version": META_VERSION, "machine_id": mid, "label": label}
-    machine.mkdir(parents=True, exist_ok=True)
-    atomic_write_bytes(marker, json.dumps(body, indent=2, ensure_ascii=False).encode("utf-8"))
+    fs_path(machine).mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(fs_path(marker), json.dumps(body, indent=2, ensure_ascii=False).encode("utf-8"))
 
 
 def this_machine_dir(data_dir: Path) -> Path | None:
@@ -658,7 +657,7 @@ def sync_machine_tree(
     """
     if ctx.reason == "mcp":
         return None
-    if not live_root.is_dir():
+    if not fs_path(live_root).is_dir():
         return SyncReport(skipped_reason="no_home")
     files = streams()
     if not files:
@@ -693,13 +692,13 @@ MACHINE_ID_RE = _MACHINE_ID_RE
 def archive_roots(data_dir: Path, part: str) -> list[Path]:
     """``<data_dir>/machines/<id>/<part>`` of every machine, in name order."""
     try:
-        machines = sorted(os.listdir(data_dir / MACHINES_DIR))
+        machines = sorted(os.listdir(fs_path(data_dir / MACHINES_DIR)))
     except OSError:
         return []
     out = []
     for name in machines:
         root = data_dir / MACHINES_DIR / name / part
-        if _MACHINE_ID_RE.fullmatch(name) and root.is_dir():
+        if _MACHINE_ID_RE.fullmatch(name) and fs_path(root).is_dir():
             out.append(root)
     return out
 
@@ -730,7 +729,7 @@ _prefix_memo: dict[tuple[Path, Path], tuple[tuple[int, int, int, int], bool]] = 
 def _is_prefix(a: Path, b: Path) -> bool:
     """True when the bytes of ``a`` start ``b`` (``a`` is not longer)."""
     try:
-        sa, sb = a.stat(), b.stat()
+        sa, sb = fs_path(a).stat(), fs_path(b).stat()
     except OSError:
         return False
     key = (sa.st_size, sa.st_mtime_ns, sb.st_size, sb.st_mtime_ns)
@@ -740,7 +739,7 @@ def _is_prefix(a: Path, b: Path) -> bool:
     result = sa.st_size <= sb.st_size
     if result:
         try:
-            with open(a, "rb") as fa, open(b, "rb") as fb:
+            with open(fs_path(a), "rb") as fa, open(fs_path(b), "rb") as fb:
                 left = sa.st_size
                 while left > 0 and result:
                     n = min(left, _CHUNK)

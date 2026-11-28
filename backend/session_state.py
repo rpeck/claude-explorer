@@ -24,6 +24,8 @@ from typing import Literal
 
 import orjson
 
+from .long_paths import fs_path
+
 SessionState = Literal["running", "open", "ended", "ended_no_exit"]
 
 OPEN_WINDOW = timedelta(days=7)
@@ -66,7 +68,7 @@ def _last_decision(lines: list[bytes]) -> bool | None:
 
 def _read_ended(path: Path) -> bool:
     """:func:`cc_end_after_last_turn` on the file, read from the end."""
-    with open(path, "rb") as f:
+    with open(fs_path(path), "rb") as f:
         size = f.seek(0, os.SEEK_END)
         chunk = _TAIL_START
         while True:
@@ -89,7 +91,7 @@ def cc_file_ended(path: Path) -> bool:
     """:func:`cc_end_after_last_turn` for a transcript, cached by (path, mtime, size).
     A file that cannot be read is not ended."""
     try:
-        st = path.stat()
+        st = fs_path(path).stat()
     except OSError:
         return False
     key = str(path)

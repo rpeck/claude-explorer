@@ -13,6 +13,8 @@ from typing import Any
 
 import orjson
 
+from backend.long_paths import fs_path
+
 from .zstd import open_decompressed
 
 
@@ -35,10 +37,10 @@ def read_rollout(path: Path) -> RolloutRead:
     """Parse a plain or ``.zst`` rollout. Damaged lines are counted, not returned."""
     result = RolloutRead()
     if path.suffix == ".zst":
-        with open_decompressed(path) as stream:
+        with open_decompressed(fs_path(path)) as stream:
             _parse(stream, result)
     else:
-        with open(path, "rb") as stream:
+        with open(fs_path(path), "rb") as stream:
             _parse(stream, result)
     return result
 

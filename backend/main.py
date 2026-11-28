@@ -60,6 +60,7 @@ from mcp_server import __version__
 
 from .config import get_settings, migrate_legacy_data_dir, read_env
 from .host_guard import HostGuardMiddleware
+from .long_paths import fs_path
 from .routers import (
     account,
     bookmarks,
@@ -322,10 +323,10 @@ async def lifespan(app: FastAPI):
     cloud_block = cloud_sync_block(settings)
     if cloud_block is not None:
         log.warning("%s", cloud_sync_message(cloud_block))
-    elif not settings.data_dir.exists():
+    elif not fs_path(settings.data_dir).exists():
         print(f"Warning: Data directory does not exist: {settings.data_dir}")
         print("Creating directory...")
-        settings.data_dir.mkdir(parents=True, exist_ok=True)
+        fs_path(settings.data_dir).mkdir(parents=True, exist_ok=True)
     else:
         print(f"Data directory: {settings.data_dir}")
 
@@ -683,7 +684,7 @@ async def lifespan(app: FastAPI):
             stat_index: dict = {}
             for p in paths:
                 try:
-                    stat_index[p] = os.stat(p)
+                    stat_index[p] = os.stat(fs_path(p))
                 except OSError:
                     # Vanished between discover and stat; on-demand
                     # path will skip it via the same OSError handler.
@@ -789,7 +790,7 @@ async def lifespan(app: FastAPI):
                 stat_index: dict = {}
                 for p in paths:
                     try:
-                        stat_index[p] = _os.stat(p)
+                        stat_index[p] = _os.stat(fs_path(p))
                     except OSError:
                         continue
 

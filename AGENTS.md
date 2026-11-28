@@ -619,6 +619,9 @@ corrupt config and then cloud sync, and then calls each adapter's
   - **MCP:** no wait, inline, at most once per debounce interval; a busy lock gives `sync_pending: true`.
 - **`write_gate.py` stays MCP-safe:** it imports neither `backend.cc_watcher`, `backend.deps`, nor a router.
 - **Watch roots:** the watcher starts one observer per `WatchRoot` of each adapter and matches its patterns. A root with `create=False` (another tool's home) is never created; a missing one gets its watch after a later backstop scan. The Cowork root also matches the session sidecar `local_*.json`.
+- **Long paths on Windows:** a new file operation under the archive (or anywhere under the data folder) gives its path through `backend/long_paths.py:fs_path` (`open`, `os.stat`, `os.replace`, `mkdir`, `listdir`, `shutil`). It lists a folder with `long_paths.iterdir`, `glob`, or `walk`, and checks containment with `real_path` or `is_inside`.
+  - Never store or show an `fs_path` result. The UI, the API, MCP, the search index, and cache keys keep the normal form.
+  - Without the `\\?\` prefix, Windows with `LongPathsEnabled` = 0 refuses a path over 259 characters, and the copy of a long session is lost.
 
 **Cloud-sync gate (plan D13).** No Explorer writer puts data into a folder that a cloud client syncs until the user opts in. `write_gate.cloud_sync_block(settings)` returns `(provider, folder)` while the gate is closed.
 

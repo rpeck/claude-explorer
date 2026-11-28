@@ -91,6 +91,7 @@ from .cc_message_transforms import (  # noqa: F401
     _merge_entries_to_message,
     _title_from_entry,
 )
+from .long_paths import fs_path
 from .parsing import parse_datetime as _parse_datetime  # noqa: F401  (re-export)
 
 logger = logging.getLogger(__name__)
@@ -400,7 +401,7 @@ def list_claude_code_conversations(
             stat_index: dict[Path, os.stat_result] = {}
             for p in jsonl_paths:
                 try:
-                    stat_index[p] = os.stat(p)
+                    stat_index[p] = os.stat(fs_path(p))
                 except OSError:
                     continue
 

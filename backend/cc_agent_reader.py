@@ -40,6 +40,7 @@ from typing import Any
 
 import orjson
 
+from . import long_paths
 from .cc_jsonl_io import DEFAULT_CLAUDE_DIR, parse_jsonl_file
 from .parsing import _parse_iso_opt
 from .parsing import parse_datetime as _parse_datetime
@@ -50,7 +51,7 @@ _TAIL_BYTES = 64 * 1024
 def _last_timestamp(path: Path) -> str | None:
     """The latest ``timestamp`` in the last 64 KB of a JSONL file, or None."""
     try:
-        with open(path, "rb") as f:
+        with open(long_paths.fs_path(path), "rb") as f:
             f.seek(0, os.SEEK_END)
             size = f.tell()
             f.seek(max(0, size - _TAIL_BYTES))
@@ -85,7 +86,7 @@ def read_agent_summary_fast(agent_path: Path) -> tuple[str | None, dict | None]:
     max_lines = 20
 
     try:
-        with open(agent_path, "rb") as f:  # Binary mode for orjson
+        with open(long_paths.fs_path(agent_path), "rb") as f:  # Binary mode for orjson
             for line in f:
                 lines_read += 1
                 line = line.strip()
@@ -175,15 +176,15 @@ def build_agent_index_with_summaries(claude_dir: Path = DEFAULT_CLAUDE_DIR) -> d
     index: dict[str, list[dict]] = {}
     projects_dir = claude_dir / "projects"
 
-    if not projects_dir.exists():
+    if not long_paths.fs_path(projects_dir).exists():
         return index
 
-    for project_dir in projects_dir.iterdir():
-        if not project_dir.is_dir():
+    for project_dir in long_paths.iterdir(projects_dir):
+        if not long_paths.fs_path(project_dir).is_dir():
             continue
 
         # Find all agent files in this project directory
-        for agent_file in project_dir.glob("agent-*.jsonl"):
+        for agent_file in long_paths.glob(project_dir, "agent-*.jsonl"):
             session_id, summary = read_agent_summary_fast(agent_file)
             if session_id and summary:
                 if session_id not in index:
@@ -206,7 +207,7 @@ def discover_agent_files(project_dir: Path, session_id: str) -> list[Path]:
         project_dir / "agent-*.jsonl",
         project_dir / session_id / "**" / "agent-*.jsonl",
     ]:
-        for agent_file in project_dir.glob(pattern.name if pattern.parent == project_dir else str(pattern.relative_to(project_dir))):
+        for agent_file in long_paths.glob(project_dir, pattern.name if pattern.parent == project_dir else str(pattern.relative_to(project_dir))):
             # Verify this agent belongs to the session by checking sessionId in file
             entries = parse_jsonl_file(agent_file)
             if entries:
