@@ -118,6 +118,11 @@ interface SettingsContextType {
   // Issue #93: the optional "start a session" command template; "" = no button.
   startSessionCommand: string
   setStartSessionCommand: (template: string) => void
+  // D1: remote images in sessions from other machines (UX.md → "Machines"
+  // → "Remote images"). Default off; sessions from this machine always
+  // load their images.
+  loadRemoteImagesFromOtherMachines: boolean
+  setLoadRemoteImagesFromOtherMachines: (load: boolean) => void
 }
 
 const SettingsContext = createContext<SettingsContextType | null>(null)
@@ -195,6 +200,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const listProjectKey: ProjectKey = isProjectKey(rawListProjectKey) ? rawListProjectKey : 'path'
   const [rawStartSessionCommand, setStartSessionCommand] = usePreferences<string>('start_session_command', '')
   const startSessionCommand = typeof rawStartSessionCommand === 'string' ? rawStartSessionCommand : ''
+  // D1: only `true` turns it on; a missing or other saved value means off.
+  const [rawLoadRemoteImages, setLoadRemoteImagesFromOtherMachines] = usePreferences<boolean>(
+    'loadRemoteImagesFromOtherMachines',
+    false,
+  )
+  const loadRemoteImagesFromOtherMachines = rawLoadRemoteImages === true
   const [theme, setTheme] = usePreferences<Theme>('theme', 'system')
   const [keyboardMode, setKeyboardMode] = usePreferences<KeyboardMode>(
     'keyboardMode',
@@ -343,6 +354,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setMarkdownExportMode,
       startSessionCommand,
       setStartSessionCommand,
+      loadRemoteImagesFromOtherMachines,
+      setLoadRemoteImagesFromOtherMachines,
     }),
     [
       showToolCalls,
@@ -379,6 +392,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setMarkdownExportMode,
       startSessionCommand,
       setStartSessionCommand,
+      loadRemoteImagesFromOtherMachines,
+      setLoadRemoteImagesFromOtherMachines,
     ],
   )
 

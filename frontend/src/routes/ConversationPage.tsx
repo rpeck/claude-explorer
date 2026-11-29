@@ -19,6 +19,8 @@ import { ConversationToolbar } from '@/components/conversation/ConversationToolb
 import { ConversationViewerScrollControls } from '@/components/conversation/ConversationViewerScrollControls'
 import { ConversationHeader } from '@/components/conversation/ConversationHeader'
 import { ConversationMessageStream } from '@/components/conversation/ConversationMessageStream'
+import { useMachines } from '@/components/settings/machinesQuery'
+import { remoteImageModeFor } from '@/components/message/remoteImages'
 import { cn, computeVisibleMessages, conversationHasCodeRun } from '@/lib/utils'
 import { api } from '@/lib/api'
 import { ApiError } from '@/lib/types'
@@ -57,7 +59,21 @@ export function ConversationPage() {
     setExpandAllTools,
     hideCompactMarkers,
     setHideCompactMarkers,
+    loadRemoteImagesFromOtherMachines,
   } = useSettings()
+  // D1: remote images in a session from another machine load only with the
+  // setting on (UX.md → "Machines" → "Remote images"). One string for the
+  // whole view, passed down as a prop (AGENTS.md, Performance Work rule 1).
+  // An agent transcript has the machine of its session: the backend gives
+  // it the `machines/<id>` folder of the session's copy. Until GET
+  // /api/machines answers, `this_machine_id` is unknown and the check
+  // fails closed.
+  const { data: machinesData } = useMachines()
+  const remoteImages = remoteImageModeFor(
+    conversation?.machine_id,
+    machinesData?.this_machine_id,
+    loadRemoteImagesFromOtherMachines,
+  )
   // V1 polish 2026-05-24 (Bug 2) — unified toggle: the conversation
   // header's "Show Compactions" checkbox (whose underlying pref is
   // `hideCompactMarkers`) drives BOTH viewer visibility AND export
@@ -780,6 +796,7 @@ export function ConversationPage() {
         showCodeMode={showCodeMode}
         expandAllTools={expandAllTools}
         setSelectedMessageIndex={setSelectedMessageIndex}
+        remoteImages={remoteImages}
         scrollControls={
           <ConversationViewerScrollControls
             showScrollButton={showScrollButton}

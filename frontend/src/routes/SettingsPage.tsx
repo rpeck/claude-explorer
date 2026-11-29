@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Sun, Moon, Monitor, Settings, Keyboard, Database, Info, ExternalLink, FileText, FolderTree, Play } from 'lucide-react'
+import { Sun, Moon, Monitor, Settings, Keyboard, Database, Info, ExternalLink, FileText, FolderTree, Play, ImageOff } from 'lucide-react'
 import { isProjectKey } from '@/lib/conversationListView'
 import { placeholdersInQuotes } from '@/components/tickets/startCommand'
 import {
@@ -11,6 +11,7 @@ import {
 } from '@/contexts/SettingsContext'
 import { RadioGroup } from '@/components/ui/radio-group'
 import { RadioOptionCard } from '@/components/ui/RadioOptionCard'
+import { CheckboxRow } from '@/components/ui/CheckboxRow'
 import { useConfig, useConfigStats } from '@/hooks/useConversations'
 
 export function SettingsPage() {
@@ -25,6 +26,8 @@ export function SettingsPage() {
     setListProjectKey,
     startSessionCommand,
     setStartSessionCommand,
+    loadRemoteImagesFromOtherMachines,
+    setLoadRemoteImagesFromOtherMachines,
   } = useSettings()
   // The typed value until blur; null shows the saved value.
   const [startDraft, setStartDraft] = useState<string | null>(null)
@@ -222,6 +225,24 @@ export function SettingsPage() {
                 />
               </RadioGroup>
             </div>
+          </section>
+
+          {/* D1: remote images in sessions from other machines (UX.md →
+              "Machines" → "Remote images"). Default off. */}
+          <section className="rounded-lg border border-zinc-200 p-5 dark:border-zinc-800" data-section="remote-images">
+            <h2 className="mb-4 flex items-center gap-2 text-lg font-medium text-zinc-900 dark:text-zinc-100">
+              <ImageOff className="h-5 w-5" />
+              Remote Images
+            </h2>
+            <CheckboxRow
+              label="Load remote images in sessions from other machines"
+              checked={loadRemoteImagesFromOtherMachines}
+              onCheckedChange={setLoadRemoteImagesFromOtherMachines}
+            />
+            <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+              A remote image tells its server that someone opened the session. Sessions from this machine always load
+              their images.
+            </p>
           </section>
 
           {/* Export Section (Markdown + PDF) */}
