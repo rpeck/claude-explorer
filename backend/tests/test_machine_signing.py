@@ -1645,14 +1645,20 @@ def test_b5_an_unencrypted_bundle_is_imported_from_its_own_copy(
 # --- B6. A big machine folder keeps a readable signed list ----------------------
 
 
-def test_b6_a_folder_of_5000_files_pushes_a_list_that_the_receiver_accepts(
-    world: World,
+def test_b6_a_list_over_the_bundle_manifest_cap_is_written_and_accepted(
+    world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # B6: the signed list has its own cap, MAX_SIGNED_LIST_BYTES (16 MiB), not
+    # the bundle-manifest cap. Lowering MAX_MANIFEST_BYTES to 4 KiB shows that
+    # with 60 sessions, instead of the 5,000 that a real 1 MiB list needs (that
+    # took about 25 minutes on the Windows ARM64 VM).
     from backend import machines
 
+    monkeypatch.setattr(machines, "MAX_MANIFEST_BYTES", 4096)
+    assert machines.MAX_SIGNED_LIST_BYTES == 16 << 20
     b = world.b
     cwd = b.cwd("Source", "personal", "bulk")
-    ids = [f"d2b6b6b6-0000-4000-8000-{i:012d}" for i in range(5000)]
+    ids = [f"d2b6b6b6-0000-4000-8000-{i:012d}" for i in range(60)]
     for sid in ids:
         b.cc_session(sid, "bulkword", cwd=cwd)
     b.export_all()
@@ -1661,16 +1667,15 @@ def test_b6_a_folder_of_5000_files_pushes_a_list_that_the_receiver_accepts(
     machines.sync_shared_folder(b.settings(), "backstop", 60)
     signed = _b_folder(world) / SF_MANIFEST
     assert signed.is_file()
-    assert signed.stat().st_size > machines.MAX_MANIFEST_BYTES, "over the old 1 MiB cap"
+    assert signed.stat().st_size > machines.MAX_MANIFEST_BYTES, "over the bundle-manifest cap"
     outer_bytes = signed.read_bytes()
     _, inner_bytes, _ = read_signed(_b_folder(world))
     assert b"\n  " not in outer_bytes and b"\n  " not in inner_bytes, "compact JSON"
-    assert signed.stat().st_size <= machines.MAX_SIGNED_LIST_BYTES == 16 << 20
 
     report = machines.sync_shared_folder(world.a.settings(), "backstop", 60)
 
     assert report.warnings == []
-    assert len(fs_rglob(world.a.foreign(b.machine_id), "*.jsonl")) == 5000
+    assert len(fs_rglob(world.a.foreign(b.machine_id), "*.jsonl")) == 60
 
 
 def test_b6_a_list_over_the_cap_is_not_written_and_the_old_list_stays(
