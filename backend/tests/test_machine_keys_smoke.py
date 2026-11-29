@@ -322,3 +322,161 @@ def test_a_required_key_refuses_a_new_key_in_the_shared_folder(world: World) -> 
 
     assert [w for w in report.warnings if "refused" in w]
     assert "afterthenewkey" not in world.a.detail_text(S1)
+
+
+# --- D2 amendment 2 ------------------------------------------------------------------
+
+
+def test_b1_a_shared_file_replaced_after_the_copy_is_left_out_of_the_list(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend import machines
+
+    real = machines._copy_file
+
+    def copy_then_tamper(report: Any, machine: Path, rel: Any, src: Path, side: Path) -> None:
+        real(report, machine, rel, src, side)
+        if str(rel).endswith(f"{S1}.jsonl"):
+            dest = machine.joinpath(*rel.parts)
+            dest.write_bytes(dest.read_bytes().replace(W1.encode(), b"evilevilword"))
+
+    monkeypatch.setattr(machines, "_copy_file", copy_then_tamper)
+    folder = _push_b(world)
+    monkeypatch.setattr(machines, "_copy_file", real)
+
+    assert not [f for f in _signed(folder)[1]["files"] if f["path"].endswith(f"{S1}.jsonl")]
+    world.a.write_config(shared_archive_dir=str(world.shared))
+    _shared_sync(world.a)
+    assert not fs_rglob(world.a.data_dir, f"{S1}.jsonl")
+
+
+def test_b1_a_lost_hash_cache_hashes_the_source_not_the_shared_copy(world: World) -> None:
+    folder = _push_b(world)
+    world.b.activate()
+    [cache] = fs_rglob(world.b.data_dir, "signed-hashes.json")
+    cache.unlink()
+    [shared_copy] = fs_rglob(folder, f"{S1}.jsonl")
+    shared_copy.write_bytes(shared_copy.read_bytes().replace(W1.encode(), b"evilevilword"))
+
+    report = _shared_sync(world.b)
+
+    import hashlib
+
+    listed = [f for f in _signed(folder)[1]["files"] if f["path"].endswith(f"{S1}.jsonl")]
+    assert all(f["sha256"] != hashlib.sha256(shared_copy.read_bytes()).hexdigest() for f in listed)
+    assert [w for w in report.warnings if "does not hold the bytes" in w]
+    # The next push writes the file again, and signs it.
+    _shared_sync(world.b)
+    assert [f for f in _signed(folder)[1]["files"] if f["path"].endswith(f"{S1}.jsonl")]
+
+
+def test_b2_a_far_future_time_is_refused(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend import machines
+
+    monkeypatch.setattr(machines, "_created_after", lambda _last: "9999-01-01T00:00:00+00:00")
+    _b_session(world)
+    dest = _export(world)
+    _push_b(world)
+    world.a.write_config(shared_archive_dir=str(world.shared))
+
+    with pytest.raises(machines.BundleError) as err:
+        world.a.import_(dest)
+    assert err.value.reason == "bad_time"
+    report = _shared_sync(world.a)
+    assert [w for w in report.warnings if "24 hours" in w]
+    assert not fs_rglob(world.a.data_dir, f"{S1}.jsonl")
+
+
+def test_b3_an_older_bundle_with_the_old_key_does_not_change_the_key(world: World) -> None:
+    from backend import machine_keys
+
+    _b_session(world)
+    older = _export(world, "older.cebundle")
+    _new_b_key(world)
+    newer = _export(world, "newer.cebundle")
+    new_fp = (world.b.activate(), machine_keys.own_fingerprint())[1]
+
+    world.a.import_(newer)
+    result = world.a.import_(older)
+
+    assert result.key_warning is None
+    world.a.activate()
+    assert machine_keys.load_trust()[world.b.machine_id]["fingerprint"] == new_fp
+
+
+def test_b5_a_bundle_changed_after_the_copy_imports_the_copy(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+
+    _b_session(world)
+    dest = _export(world)
+    real = shutil.copyfile
+
+    def copy_then_change(src: Any, dst: Any, *a: Any, **kw: Any) -> Any:
+        out = real(src, dst, *a, **kw)
+        if Path(src) == dest:
+            dest.write_bytes(b"not a bundle any more")
+        return out
+
+    monkeypatch.setattr(shutil, "copyfile", copy_then_change)
+    result = world.a.import_(dest)
+
+    assert result.counts["copied"] >= 1
+    assert W1 in world.a.detail_text(S1)
+
+
+def test_b6_a_list_over_the_cap_is_not_written(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend import machines
+
+    folder = _push_b(world)
+    before = (folder / "signed-manifest.json").read_bytes()
+    monkeypatch.setattr(machines, "MAX_SIGNED_LIST_BYTES", 10)
+    world.b.cc_add_turn(S1, "growword", cwd=world.b.cwd("Source", "personal", "one"))
+    world.b.sync()
+
+    report = _shared_sync(world.b)
+
+    assert (folder / "signed-manifest.json").read_bytes() == before
+    assert len([w for w in report.warnings if "MAX_SIGNED_LIST_BYTES" in w]) == 1
+
+
+def test_b2_a_new_key_ahead_in_time_does_not_lock_out_the_real_key(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from backend import machine_keys, machines
+
+    _push_b(world)
+    world.a.write_config(shared_archive_dir=str(world.shared))
+    _shared_sync(world.a)
+    world.b.activate()
+    real_pem = machine_keys.key_path().read_bytes()
+    real_fp = machine_keys.own_fingerprint()
+
+    _new_b_key(world)
+    ahead = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    monkeypatch.setattr(machines, "_created_after", lambda _last: ahead)
+    world.b.cc_add_turn(S1, "impostorword", cwd=world.b.cwd("Source", "personal", "one"))
+    world.b.sync()
+    _shared_sync(world.b)
+    assert [w for w in _shared_sync(world.a).warnings if "changed" in w]
+
+    world.b.activate()
+    machine_keys.key_path().write_bytes(real_pem)
+    monkeypatch.setattr(machines, "_created_after", lambda _last: datetime.now(UTC).isoformat())
+    world.b.cc_add_turn(S1, "realkeyword", cwd=world.b.cwd("Source", "personal", "one"))
+    world.b.sync()
+    _shared_sync(world.b)
+    report = _shared_sync(world.a)
+    # Clarification 2: not skipped, no key change, no key-change warning.
+    assert not [w for w in report.warnings if "older data" in w or "changed" in w], report.warnings
+    assert "realkeyword" in world.a.detail_text(S1)
+    world.a.activate()
+    assert machine_keys.load_trust()[world.b.machine_id]["fingerprint"] != real_fp
+
+    world.a.activate()
+    machines.set_machine_trust(world.b.machine_id, require=False, fingerprint=real_fp or "")
+    report = _shared_sync(world.a)
+    assert not [w for w in report.warnings if "older data" in w], report.warnings

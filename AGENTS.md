@@ -51,9 +51,11 @@ and the MCP tools.
      - **Signed data (D2, `backend/machine_keys.py`):** each machine signs
        its bundles (`signature.json`) and its shared folder
        (one `signed-manifest.json`, which holds the list and its signature),
-       and unsigned or older signed data is refused; the times of the last
-       accepted data live in `~/.claude-explorer` (`shared-pull/`,
-       `bundle-imports.json`).
+       and unsigned or older signed data is refused. The rollback times (per
+       machine, kind, and key) live in `~/.claude-explorer/machine-times.json`.
+       A push signs `sha256(local source[:copied length])`, never the bytes
+       in the shared folder. `MAX_SIGNED_LIST_BYTES` (16 MiB) caps
+       `signed-manifest.json`; `MAX_MANIFEST_BYTES` stays for bundles.
        The private key is `~/.claude-explorer/machine-key.pem` (0600), and
        the keys of the other machines are in
        `~/.claude-explorer/machine-keys.json`. Neither file may go into

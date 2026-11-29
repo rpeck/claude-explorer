@@ -1121,14 +1121,37 @@ leaves each machine. Nothing leaves a machine by default.
     does not name is never copied. A file that leaves the list stays in the
     archive. Explorer hashes a file again only when its size or modified time
     changed.
+  - **What a push signs:** only the bytes that this machine copied from its
+    own session files, hashed from those files, never from the shared folder.
+    When the shared copy of a file does not hold those bytes (someone changed
+    it during the push), the file is left out of the signed list, with a
+    warning, and the next push writes it again.
+  - **Size:** the signed list may be at most 16 MiB (about 100,000 files).
+    A push whose list would be bigger writes no new list, keeps the old one,
+    and gives a warning that names `MAX_SIGNED_LIST_BYTES`.
   - **No rollback:** someone who can write the shared folder could put back
     an older signed list with its older files, or you could import an older
     bundle again. Each signed list and each bundle carries the time that the
     sending machine made it. Explorer only compares that time with earlier
     times from the same machine, so a wrong clock on one machine affects
     only that machine's own data.
+    - **A time from the future:** data whose time is more than 24 hours after
+      this machine's clock is refused, so that a false time cannot shut out
+      the real machine's later data. The shared folder copies nothing, with
+      this warning: "The shared folder holds data from <label> with a time
+      more than 24 hours after this machine's clock. Explorer skipped it." A
+      bundle import is refused ("This bundle was made more than 24 hours
+      after this machine's time: its clock is wrong, or someone else made
+      it."), and nothing is written.
+    - **Older data with another key** (older than the newest data of the
+      recorded key) still comes in, so a false time from another key cannot
+      shut out the real machine. It never changes the recorded key and gives
+      no key-change warning. Its session lines append, and a `.json` file
+      that differs goes into a revision file; the archive keeps its copy.
+    - **Pairing** (or an accepted key change) forgets the times of the other
+      keys.
     - **Shared folder:** a list older than the last one that Explorer
-      accepted from that machine copies nothing, with this warning: "The
+      accepted from that machine with the same key copies nothing, with this warning: "The
       shared folder holds older data from <label> than this archive already
       has. Explorer skipped it." The same list again is accepted.
     - **Bundles:** an older bundle than the newest one imported from that
@@ -1136,6 +1159,11 @@ leaves each machine. Nothing leaves a machine by default.
       (for example a session title or a Cowork sidecar) never replace the
       archive's newer copies: they go into revision files, and the import
       result says how many. Its label does not replace the newer one either.
+    - **Every `.json` copy keeps its history:** when a bundle or the shared
+      folder replaces a `.json` file, the old bytes go into a revision file
+      first.
+    - **A bundle is read once:** the import copies an unencrypted bundle into
+      its temp folder first, and checks and adds only that copy.
   - **The first signed data** from a machine records its key, in
     `~/.claude-explorer/machine-keys.json` (local to this machine).
   - **Another key** later, with "Require this key" off: Explorer accepts the

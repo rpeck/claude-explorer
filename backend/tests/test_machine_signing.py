@@ -859,13 +859,14 @@ def test_s3_a_folder_without_a_valid_signed_manifest_copies_nothing(
 def test_s3_a_signed_manifest_over_its_limit_copies_nothing(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A1: the limit applies to the whole signed file.
+    # A1: the limit applies to the whole signed file. B6 gives the signed list
+    # its own limit, MAX_SIGNED_LIST_BYTES (bundle manifests keep MAX_MANIFEST_BYTES).
     from backend import machines
 
     folder = _push_b(world)
     size = (folder / SF_MANIFEST).stat().st_size
     assert (folder / "machine.json").stat().st_size < size - 1
-    monkeypatch.setattr(machines, "MAX_MANIFEST_BYTES", size - 1)
+    monkeypatch.setattr(machines, "MAX_SIGNED_LIST_BYTES", size - 1)
 
     report = _pull_a(world)
 
@@ -1346,7 +1347,6 @@ def _pair_b(world: World, fingerprint: str, require: bool) -> None:
 # --- B1. Sign only the bytes that this machine meant to write ----------------
 
 
-@D2
 def test_b1_a_file_replaced_between_the_copy_and_the_signing_is_left_out(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1397,7 +1397,6 @@ def test_b1_a_file_replaced_between_the_copy_and_the_signing_is_left_out(
     assert all(TAMPER_W1 not in v for v in tree(world.a.data_dir).values())
 
 
-@D2
 def test_b1_a_lost_hash_cache_never_signs_the_shared_copy(world: World) -> None:
     folder = _push_b(world)
     _pull_a(world)
@@ -1425,7 +1424,6 @@ def test_b1_a_lost_hash_cache_never_signs_the_shared_copy(world: World) -> None:
     assert all(TAMPER_W1 not in v for v in tree(world.a.data_dir).values())
 
 
-@D2
 def test_b1_a_write_with_the_same_size_and_mtime_gets_a_fresh_hash(
     world: World,
 ) -> None:
@@ -1462,7 +1460,6 @@ def test_b1_a_write_with_the_same_size_and_mtime_gets_a_fresh_hash(
 # --- B2. A future created time cannot lock out the real machine ---------------
 
 
-@D2
 def test_b2_shared_data_more_than_24_hours_ahead_is_refused(world: World) -> None:
     _push_b(world)
     _pull_a(world)
@@ -1478,7 +1475,6 @@ def test_b2_shared_data_more_than_24_hours_ahead_is_refused(world: World) -> Non
     assert "24 hours" in report.warnings[0]
 
 
-@D2
 def test_b2_a_new_key_one_hour_ahead_does_not_lock_out_the_real_key(
     world: World,
 ) -> None:
@@ -1514,7 +1510,6 @@ def test_b2_a_new_key_one_hour_ahead_does_not_lock_out_the_real_key(
     assert report.warnings == []
 
 
-@D2
 def test_b2_a_bundle_more_than_24_hours_ahead_fails_with_bad_time(
     world: World,
 ) -> None:
@@ -1535,13 +1530,12 @@ def test_b2_a_bundle_more_than_24_hours_ahead_fails_with_bad_time(
 # --- B3. A bundle checks rollback before the key -------------------------------
 
 
-@D2
 def test_b3_an_older_bundle_with_the_old_key_never_changes_the_recorded_key(
     world: World,
 ) -> None:
     _b_two_sessions(world)
+    b1 = _export(world, "b1.cebundle")  # the first export makes B's key K1 (S1)
     k1 = private_key(world.b)
-    b1 = _export(world, "b1.cebundle")
     k2 = foreign_key()
     plant_key(world.b, k2)
     _b_third_session(world)
@@ -1564,7 +1558,6 @@ def test_b3_an_older_bundle_with_the_old_key_never_changes_the_recorded_key(
 # --- B4. The pull keeps a revision before it replaces a .json file -------------
 
 
-@D2
 def test_b4_an_older_shared_sidecar_never_loses_the_newer_bundle_copy(
     world: World,
 ) -> None:
@@ -1598,7 +1591,6 @@ def test_b4_an_older_shared_sidecar_never_loses_the_newer_bundle_copy(
 # --- B5. An unencrypted bundle is read once ------------------------------------
 
 
-@D2
 def test_b5_an_unencrypted_bundle_is_imported_from_its_own_copy(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1653,7 +1645,6 @@ def test_b5_an_unencrypted_bundle_is_imported_from_its_own_copy(
 # --- B6. A big machine folder keeps a readable signed list ----------------------
 
 
-@D2
 def test_b6_a_folder_of_5000_files_pushes_a_list_that_the_receiver_accepts(
     world: World,
 ) -> None:
@@ -1682,7 +1673,6 @@ def test_b6_a_folder_of_5000_files_pushes_a_list_that_the_receiver_accepts(
     assert len(fs_rglob(world.a.foreign(b.machine_id), "*.jsonl")) == 5000
 
 
-@D2
 def test_b6_a_list_over_the_cap_is_not_written_and_the_old_list_stays(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -24,9 +24,9 @@ import logging
 import os
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from backend.archive_sync import MACHINE_ID_RE, ArchiveLock, _read_meta
 from backend.config import canonical_home_dir
@@ -37,10 +37,16 @@ log = logging.getLogger(__name__)
 
 KEY_FILE = "machine-key.pem"
 TRUST_FILE = "machine-keys.json"
+#: The rollback times (A2, B2): per machine and kind, the fingerprint and ``created`` of the newest accepted data.
+TIMES_FILE = "machine-times.json"
 SIGNATURE_VERSION = 1
 ALGORITHM = "ed25519"
 PUBLIC_KEY_BYTES = 32
 SIGNATURE_BYTES = 64
+#: B2: signed data whose ``created`` is further ahead of this machine's clock is refused.
+MAX_AHEAD = timedelta(hours=24)
+#: The two kinds of signed data, each with its own rollback time (A2).
+TimeKind = Literal["shared", "bundle"]
 #: 16 groups of 4 hex characters.
 FINGERPRINT_RE = re.compile(r"[0-9a-f]{4}(?:-[0-9a-f]{4}){15}")
 
@@ -301,10 +307,116 @@ def check_key(mid: str, public_key: bytes, label: str) -> KeyCheck:
                 _save_trust(data)
             return KeyCheck(False, fp, refusal=refusal_text(label, entry["fingerprint"], fp))
         old = entry["fingerprint"]
+        # The old public key stays, so that pairing can go back to it (B2).
         entry.update(fingerprint=fp, public_key=b64(public_key),
-                     changed={"fingerprint": old, "seen": _now()})
+                     changed={"fingerprint": old, "seen": _now(), "public_key": entry["public_key"]})
         _save_trust(data)
+        _keep_times_of(mid, fp)
         return KeyCheck(True, fp, warning=change_warning(label, old, fp))
+
+
+def older_key_check(mid: str, public_key: bytes, label: str) -> KeyCheck:
+    """B3: the trust rule for data that is older than data already accepted; it changes no record.
+
+    The recorded key is accepted. Another key is refused with ``require``,
+    and else accepted without a warning: older data never changes the key.
+    """
+    fp = fingerprint(public_key)
+    entry = load_trust().get(mid)
+    if entry is None or entry["fingerprint"] == fp or not entry["require"]:
+        return KeyCheck(True, fp)
+    return KeyCheck(False, fp, refusal=refusal_text(label, entry["fingerprint"], fp))
+
+
+# --- A2, B2: the rollback times ------------------------------------------------------
+
+
+def _times_path() -> Path:
+    # Local to this machine, like the trust file.
+    return canonical_home_dir() / TIMES_FILE
+
+
+def _load_times() -> dict[str, dict[str, Any]]:
+    data = _read_meta(_times_path()) or {}
+    return {k: v for k, v in data.items() if MACHINE_ID_RE.fullmatch(k) and isinstance(v, dict)}
+
+
+def _save_times(data: dict[str, dict[str, Any]]) -> None:
+    path = _times_path()
+    fs_path(path.parent).mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(fs_path(path), (json.dumps(data, indent=2) + "\n").encode("utf-8"))
+
+
+def _times_by_key(times: object, kind: TimeKind) -> dict[str, datetime]:
+    """``{fingerprint: newest accepted created}`` of one kind; bad records are left out."""
+    recs = times.get(kind) if isinstance(times, dict) else None
+    out = {}
+    for fp, value in (recs.items() if isinstance(recs, dict) else []):
+        try:
+            when = datetime.fromisoformat(value) if isinstance(value, str) else None
+        except ValueError:
+            when = None
+        if isinstance(fp, str) and when is not None and when.tzinfo:
+            out[fp] = when
+    return out
+
+
+def _keep_times_of(mid: str, fp: str) -> None:
+    """B2: drop the rollback times of ``mid`` that another key signed (a key change, or a pairing).
+
+    The caller holds the trust lock.
+    """
+    data = _load_times()
+    times = data.get(mid)
+    if not times:
+        return
+    kept = {k: {f: t for f, t in v.items() if f == fp} for k, v in times.items() if isinstance(v, dict)}
+    if kept != times:
+        data[mid] = kept
+        _save_times(data)
+
+
+def time_check(mid: str, kind: TimeKind, public_key: bytes,
+               created: datetime) -> Literal["ok", "future", "older", "older_key"]:
+    """A2, B2, B3: the time rule for signed data of ``kind`` from ``mid``, before the trust rule.
+
+    - ``future``: ``created`` is over MAX_AHEAD past this machine's clock.
+    - ``older`` (B2, a rollback): before the newest accepted data that the same key signed.
+    - ``older_key`` (B3, clarification 2): another key than the recorded one, before the
+      newest accepted data of the recorded key. Such data is not skipped, but it never
+      changes the recorded key and follows the older-data rules.
+    - else ``ok``. The same ``created`` is ``ok``: the data has not changed.
+
+    A key change or a pairing drops the times of the other keys, so a time
+    that another key signed cannot lock the real machine out after you pair it.
+    """
+    if created > datetime.now(UTC) + MAX_AHEAD:
+        return "future"
+    fp = fingerprint(public_key)
+    times = _load_times().get(mid)
+    own = _times_by_key(times, kind).get(fp)
+    if own is not None and created < own:
+        return "older"
+    entry = load_trust().get(mid)
+    if entry is not None and entry["fingerprint"] != fp:
+        recorded = [t for k in ("shared", "bundle") if (t := _times_by_key(times, k).get(entry["fingerprint"]))]
+        if recorded and created < max(recorded):
+            return "older_key"
+    return "ok"
+
+
+def record_time(mid: str, kind: TimeKind, public_key: bytes, created: datetime) -> None:
+    """Record ``created`` for the key of accepted data of ``kind`` from ``mid`` (after :func:`check_key`)."""
+    fp = fingerprint(public_key)
+    with _TrustLock():
+        data = _load_times()
+        times = data.get(mid) if isinstance(data.get(mid), dict) else {}
+        last = _times_by_key(times, kind).get(fp)
+        if last is not None and created <= last:
+            return
+        recs = times.get(kind) if isinstance(times.get(kind), dict) else {}
+        data[mid] = {**times, kind: {**recs, fp: created.isoformat()}}
+        _save_times(data)
 
 
 class TrustConflict(Exception):
@@ -315,9 +427,10 @@ def set_trust(mid: str, *, require: bool, shown_fingerprint: str) -> dict[str, A
     """Pairing: save ``require`` for machine ``mid``, and clear ``changed``.
 
     ``shown_fingerprint`` is the fingerprint the user compared. It must be
-    the recorded key, or the refused key in ``changed`` (which pairing then
-    accepts); else :class:`TrustConflict`, so that a stale dialog cannot pair
-    a key the user did not see.
+    the recorded key, or the key in ``changed`` (the refused new key, or the
+    old key that an accepted change replaced), which pairing then accepts;
+    else :class:`TrustConflict`, so that a stale dialog cannot pair a key the
+    user did not see. The rollback times of other keys are dropped (B2).
     """
     if not MACHINE_ID_RE.fullmatch(mid or ""):
         raise ValueError("not a machine id")
@@ -329,7 +442,7 @@ def set_trust(mid: str, *, require: bool, shown_fingerprint: str) -> dict[str, A
         if entry is None:
             raise TrustConflict("No signed data from this machine yet, so there is no key to pair.")
         changed = entry.get("changed")
-        if changed and entry["require"] and changed.get("fingerprint") == shown_fingerprint:
+        if changed and changed.get("fingerprint") == shown_fingerprint:
             public = unb64(changed.get("public_key"), PUBLIC_KEY_BYTES)
             if public is None or fingerprint(public) != shown_fingerprint:
                 raise TrustConflict("The changed key is not on record; wait for its data and pair again.")
@@ -339,6 +452,7 @@ def set_trust(mid: str, *, require: bool, shown_fingerprint: str) -> dict[str, A
                                 "Open the Machines dialog again and compare the fingerprints.")
         entry.update(require=require, changed=None)
         _save_trust(data)
+        _keep_times_of(mid, shown_fingerprint)
         return entry
 
 
@@ -360,6 +474,9 @@ __all__ = [
     "KeyCheck",
     "TrustConflict",
     "check_key",
+    "older_key_check",
+    "record_time",
+    "time_check",
     "fingerprint",
     "key_path",
     "load_trust",
