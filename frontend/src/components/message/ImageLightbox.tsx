@@ -5,12 +5,16 @@ import { Download, ExternalLink, X, ChevronLeft, ChevronRight } from 'lucide-rea
 import { cn } from '@/lib/utils'
 import { imageAltText, previewSrc } from '@/lib/imageFiles'
 import type { ImageFile } from '@/lib/types'
+import { RemoteImagePlaceholder } from './SessionImage'
+import { decideSessionImage, type RemoteImageMode } from './remoteImages'
 
 interface ImageLightboxProps {
   files: ImageFile[]
   /** Index of the currently-shown image; null = closed. */
   index: number | null
   onIndexChange: (next: number | null) => void
+  /** D1: the remote-image rule of this conversation view (remoteImages.ts). */
+  remoteImages?: RemoteImageMode
 }
 
 /**
@@ -28,10 +32,14 @@ interface ImageLightboxProps {
  * the user clicks "Open original" and the browser's native viewer takes
  * over.
  */
-export function ImageLightbox({ files, index, onIndexChange }: ImageLightboxProps) {
+export function ImageLightbox({ files, index, onIndexChange, remoteImages = 'load' }: ImageLightboxProps) {
   const open = index !== null && files.length > 0 && index >= 0 && index < files.length
   const file = open ? files[index] : null
-  const url = file ? previewSrc(file) : null
+  // D1: a blocked remote image shows the placeholder. Download and "Open
+  // original" stay: the user asks for the URL then. A source that may not
+  // be an image (for example `javascript:`) gets no URL at all.
+  const decision = decideSessionImage(file ? previewSrc(file) : null, remoteImages)
+  const url = decision.kind === 'load' ? decision.src : decision.kind === 'blocked' ? decision.url : null
 
   const close = useCallback(() => onIndexChange(null), [onIndexChange])
   const next = useCallback(() => {
@@ -151,10 +159,13 @@ export function ImageLightbox({ files, index, onIndexChange }: ImageLightboxProp
               </div>
             </header>
             <div className="relative flex h-[calc(100vh-49px)] items-center justify-center">
-              {url ? (
+              {decision.kind === 'blocked' ? (
+                <RemoteImagePlaceholder url={decision.url} host={decision.host} className="text-sm" />
+              ) : decision.kind === 'load' ? (
                 <img
-                  src={url}
+                  src={decision.src}
                   alt={imageAltText(file)}
+                  referrerPolicy={decision.referrerPolicy}
                   className="max-h-full max-w-full object-contain"
                   draggable={false}
                 />
@@ -202,7 +213,7 @@ function triggerDownload(url: string | null, filename: string) {
   const a = document.createElement('a')
   a.href = url
   a.download = filename
-  a.rel = 'noopener'
+  a.rel = 'noopener noreferrer'
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)

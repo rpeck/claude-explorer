@@ -41,6 +41,7 @@ import { SessionPreludeAffordance } from '@/components/conversation/SessionPrelu
 import { renderBubbleRow } from '@/components/conversation/renderBubbleRow'
 import type { Message, ConversationDetail, CompactMarker as CompactMarkerType } from '@/lib/types'
 import type { FocusArea } from '@/contexts/KeyboardNavigationContext'
+import type { RemoteImageMode } from '@/components/message/remoteImages'
 
 interface ConversationMessageStreamProps {
   // Data
@@ -76,6 +77,9 @@ interface ConversationMessageStreamProps {
   showCodeMode: boolean
   expandAllTools: boolean
   setSelectedMessageIndex: (i: number) => void
+  /** D1: the remote-image rule of this conversation (remoteImages.ts).
+   *  Default `load` = a session from this machine. */
+  remoteImages?: RemoteImageMode
   // ScrollControls render slot (the absolute-positioned jump
   // buttons live inside the same `relative` wrapper as the
   // scroll-area, so they can pin to `bottom-6`).
@@ -110,6 +114,7 @@ export function ConversationMessageStream({
   showCodeMode,
   expandAllTools,
   setSelectedMessageIndex,
+  remoteImages = 'load',
   scrollControls,
 }: ConversationMessageStreamProps) {
   return (
@@ -131,7 +136,7 @@ export function ConversationMessageStream({
       )}
 
       {/* Messages */}
-      <ConversationLightboxProvider messages={conversation.messages}>
+      <ConversationLightboxProvider messages={conversation.messages} remoteImages={remoteImages}>
         <div className="relative flex-1 overflow-hidden">
           <div
             ref={scrollAreaRef}
@@ -186,6 +191,7 @@ export function ConversationMessageStream({
                       messages,
                       setSelectedMessageIndex,
                       markDemonstratedFocus,
+                      remoteImages,
                     }),
                   )}
                 </div>
@@ -254,6 +260,7 @@ export function ConversationMessageStream({
                           messages,
                           setSelectedMessageIndex,
                           markDemonstratedFocus,
+                          remoteImages,
                           unwrapped: true, // suppress the inner ref-wrapper div
                         })}
                       </div>

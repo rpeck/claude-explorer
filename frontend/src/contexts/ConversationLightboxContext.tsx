@@ -1,6 +1,7 @@
 import { createContext, use, useCallback, useMemo, useState, type ReactNode } from 'react'
 import { ImageLightbox } from '@/components/message/ImageLightbox'
 import { dedupeImageFiles } from '@/lib/imageFiles'
+import type { RemoteImageMode } from '@/components/message/remoteImages'
 import type { ImageFile, Message } from '@/lib/types'
 
 /**
@@ -44,9 +45,14 @@ const ConversationLightboxContext = createContext<ConversationLightboxContextVal
 
 export function ConversationLightboxProvider({
   messages,
+  remoteImages = 'load',
   children,
 }: {
   messages: Message[]
+  /** D1: the remote-image rule of this conversation (remoteImages.ts). A
+   *  prop of the lightbox only: the context value does not carry it, so a
+   *  change re-renders no bubble through this context. */
+  remoteImages?: RemoteImageMode
   children: ReactNode
 }) {
   const [openIdx, setOpenIdx] = useState<number | null>(null)
@@ -129,7 +135,7 @@ export function ConversationLightboxProvider({
       {children}
       {/* Mounted once per conversation. ImageLightbox renders nothing
           when index is null. */}
-      <ImageLightbox files={catalog.files} index={openIdx} onIndexChange={setOpenIdx} />
+      <ImageLightbox files={catalog.files} index={openIdx} onIndexChange={setOpenIdx} remoteImages={remoteImages} />
     </ConversationLightboxContext.Provider>
   )
 }

@@ -3,6 +3,7 @@ import { Scissors, ChevronDown, ChevronRight } from 'lucide-react'
 import { cn, formatMessageTimestamp } from '@/lib/utils'
 import { MarkdownRenderer } from '@/components/message/MarkdownRenderer'
 import type { CompactMarker as CompactMarkerType } from '@/lib/types'
+import type { RemoteImageMode } from '@/components/message/remoteImages'
 
 interface CompactMarkerProps {
   marker: CompactMarkerType
@@ -21,6 +22,9 @@ interface CompactMarkerProps {
    *  `<mark>` highlights (matches the behavior MessageBubble already
    *  has). Empty / undefined means "no highlighting". */
   searchQuery?: string
+  /** D1: the remote-image rule of this conversation view (remoteImages.ts),
+   *  for Markdown images in the summary. */
+  remoteImages?: RemoteImageMode
 }
 
 export function CompactMarker({
@@ -32,6 +36,7 @@ export function CompactMarker({
   onNext,
   forceOpen,
   searchQuery,
+  remoteImages = 'load',
 }: CompactMarkerProps) {
   const [isOpen, setIsOpen] = useState(forceOpen ?? false)
 
@@ -132,7 +137,7 @@ export function CompactMarker({
               Summary
             </div>
             <div className="prose prose-sm dark:prose-invert max-w-none text-sm text-zinc-800 dark:text-zinc-200">
-              <MarkdownRenderer content={marker.summary_text} query={searchQuery} />
+              <MarkdownRenderer content={marker.summary_text} query={searchQuery} remoteImages={remoteImages} />
             </div>
           </div>
 

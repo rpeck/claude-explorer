@@ -20,6 +20,7 @@ import type { ConversationSource, Message } from '@/lib/types'
 import { collectCcImages } from './blocks/imageCollection'
 import { ContentBlockList } from './blocks/ContentBlockRenderer'
 import { revealedToolBlockIndexes } from '@/components/search/toolReveal'
+import type { RemoteImageMode } from './remoteImages'
 
 interface MessageBubbleProps {
   message: Message
@@ -74,6 +75,11 @@ interface MessageBubbleProps {
    *  Work rule 1). */
   agentId?: string | null
   agentDescription?: string | null
+  /** D1: how this conversation view treats remote images (remoteImages.ts):
+   *  from the conversation's machine and the "Load remote images in sessions
+   *  from other machines" setting. PROP, not context (AGENTS.md, Performance
+   *  Work rule 1). Default `load` = a session from this machine. */
+  remoteImages?: RemoteImageMode
 }
 
 function MessageBubbleImpl({
@@ -87,6 +93,7 @@ function MessageBubbleImpl({
   searchQuery = '',
   agentId = null,
   agentDescription = null,
+  remoteImages = 'load',
 }: MessageBubbleProps) {
   // Render probe for e2e tests, in development builds only. An effect
   // without deps runs after each commit in which this bubble rendered,
@@ -366,12 +373,14 @@ function MessageBubbleImpl({
               ccImageEntries={ccImageEntries}
               onOpenCcImage={onOpenCcImage}
               searchQuery={searchQuery}
+              remoteImages={remoteImages}
             />
           ) : (
             <MarkdownRenderer
               content={message.text}
               showToolCalls={showToolCalls && !bubbleToolsCollapsed}
               query={searchQuery}
+              remoteImages={remoteImages}
             />
           )}
         </div>
@@ -381,7 +390,7 @@ function MessageBubbleImpl({
         )}
 
         {/* Image attachments — always rendered (never gated by tool toggle). */}
-        {hasImages && <MessageAttachments message={message} bubbleUuid={message.uuid} />}
+        {hasImages && <MessageAttachments message={message} bubbleUuid={message.uuid} remoteImages={remoteImages} />}
       </div>
     </div>
   )
@@ -423,6 +432,7 @@ export const MessageBubble = memo(MessageBubbleImpl, (prev, next) => {
     prev.expandAllTools === next.expandAllTools &&
     prev.searchQuery === next.searchQuery &&
     prev.agentId === next.agentId &&
-    prev.agentDescription === next.agentDescription
+    prev.agentDescription === next.agentDescription &&
+    prev.remoteImages === next.remoteImages
   )
 })

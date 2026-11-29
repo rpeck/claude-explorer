@@ -3,6 +3,7 @@ import type { CcImageEntries } from './imageCollection'
 import { ToolUseBlock, ToolResultBlock } from './ToolBlocks'
 import { CcImageMarkerText, InlineImageBlock } from './ImageBlocks'
 import { CodeRunBlock } from './CodeRunBlock'
+import type { RemoteImageMode } from '../remoteImages'
 
 interface ContentBlockListProps {
   content: ContentBlock[]
@@ -17,6 +18,8 @@ interface ContentBlockListProps {
   ccImageEntries: CcImageEntries
   onOpenCcImage: (index: number) => void
   searchQuery?: string
+  /** D1: the remote-image rule of this conversation view (remoteImages.ts). */
+  remoteImages?: RemoteImageMode
 }
 
 /**
@@ -33,6 +36,7 @@ export function ContentBlockList({
   ccImageEntries,
   onOpenCcImage,
   searchQuery,
+  remoteImages = 'load',
 }: ContentBlockListProps) {
   return (
     <>
@@ -48,6 +52,7 @@ export function ContentBlockList({
           ccImageEntries={ccImageEntries}
           onOpenCcImage={onOpenCcImage}
           searchQuery={searchQuery}
+          remoteImages={remoteImages}
         />
       ))}
     </>
@@ -65,6 +70,8 @@ interface ContentBlockRendererProps {
   ccImageEntries: CcImageEntries
   onOpenCcImage: (index: number) => void
   searchQuery?: string
+  /** D1: the remote-image rule of this conversation view (remoteImages.ts). */
+  remoteImages?: RemoteImageMode
 }
 
 /**
@@ -86,6 +93,7 @@ export function ContentBlockRenderer({
   ccImageEntries,
   onOpenCcImage,
   searchQuery,
+  remoteImages = 'load',
 }: ContentBlockRendererProps) {
   switch (block.type) {
     case 'text':
@@ -96,6 +104,7 @@ export function ContentBlockRenderer({
           startCcIndex={ccImageEntries.blockOffsets[blockIndex] ?? 0}
           onOpenCcImage={onOpenCcImage}
           searchQuery={searchQuery}
+          remoteImages={remoteImages}
         />
       )
     case 'tool_use':
@@ -111,7 +120,7 @@ export function ContentBlockRenderer({
         />
       ) : null
     case 'code_run':
-      return showCodeMode ? <CodeRunBlock block={block} searchQuery={searchQuery} /> : null
+      return showCodeMode ? <CodeRunBlock block={block} searchQuery={searchQuery} remoteImages={remoteImages} /> : null
     case 'tool_result':
       return showToolCalls || revealed ? (
         <ToolResultBlock
@@ -130,6 +139,7 @@ export function ContentBlockRenderer({
         <InlineImageBlock
           source={block.source}
           onOpen={() => onOpenCcImage(ccIndex)}
+          remoteImages={remoteImages}
         />
       )
     }

@@ -1109,6 +1109,49 @@ leaves each machine. Nothing leaves a machine by default.
   rule `pick_copies` in `backend/archive_sync.py`,
   `frontend/src/components/settings/MachinesSettings.tsx`.
 
+### Remote images in sessions from other machines
+
+A remote image loads when you view the session, so its server learns that
+someone opened the session, and when. In a session from your own machine,
+you (or your agent) put the image there. A session from another machine comes
+from a bundle or the shared folder, and whoever wrote it can put a tracking
+image there.
+
+- **Remote image:** an `http` or `https` URL whose origin is not this
+  server's. `data:` URLs, relative URLs, and this server's own routes (for
+  example `/api/cc-image?...`) are not remote.
+- **Session from another machine:** its `machine_id` is set and differs from
+  `this_machine_id` of `GET /api/machines`. A conversation with no
+  `machine_id` (Desktop, remote Cowork tasks, an archive with one machine) is
+  from this machine. Until `GET /api/machines` answers, a session with a
+  `machine_id` counts as from another machine (fails closed).
+- **The setting:** Settings → Remote Images → "Load remote images in sessions
+  from other machines". Default off. It persists in
+  `~/.claude-explorer/preferences.json` (key
+  `loadRemoteImagesFromOtherMachines`).
+- **Sessions from this machine:** remote images load. The setting has no
+  effect.
+- **Sessions from another machine, setting off:** no remote image goes into
+  the page. Each one shows a placeholder "Remote image not loaded (`<host>`)"
+  (the host name only) with a link "Open in a new tab" (`target="_blank"`,
+  `rel="noopener noreferrer"`, only for `http` and `https`).
+- **Sessions from another machine, setting on:** remote images load with
+  `referrerPolicy="no-referrer"`.
+- **Every image follows the rule, with no exception:** image blocks, Desktop
+  attachments, Markdown images (messages, compaction summaries), Code Mode
+  media in the bubble and the overlay, and the image lightbox. Its Download
+  and "Open original" buttons still work, because you ask for the URL then.
+- **Agent transcripts** have the machine of their session: the backend gives
+  an agent file the `machines/<id>` folder of the session's copy.
+- **Never an image:** a source with another scheme (for example
+  `javascript:`) renders no `<img>` and no link.
+- **Exports and MCP:** no change. The PDF export already refuses every
+  http(s) image; the Markdown exports keep the URL as text.
+- Code: `frontend/src/components/message/remoteImages.ts` (the rule),
+  `frontend/src/components/message/SessionImage.tsx` (the placeholder and the
+  `<img>`). `ConversationPage` computes one mode per view and passes it down
+  as a prop.
+
 ---
 
 ## 22. Tickets (issue #93)

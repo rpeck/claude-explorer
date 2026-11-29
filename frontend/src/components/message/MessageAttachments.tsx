@@ -4,12 +4,16 @@ import { cn } from '@/lib/utils'
 import { dedupeImageFiles, imageAltText, thumbnailSrc } from '@/lib/imageFiles'
 import { useConversationLightbox } from '@/contexts/ConversationLightboxContext'
 import type { ImageFile, Message } from '@/lib/types'
+import { RemoteImagePlaceholder } from './SessionImage'
+import { decideSessionImage, type RemoteImageMode } from './remoteImages'
 
 interface MessageAttachmentsProps {
   message: Pick<Message, 'files' | 'files_v2'> & { uuid?: string }
   /** Attached id used by parent (e.g. MessageBubble) so external code
    *  can route 'open first image' actions here. Not required. */
   bubbleUuid?: string
+  /** D1: the remote-image rule of this conversation view (remoteImages.ts). */
+  remoteImages?: RemoteImageMode
 }
 
 /**
@@ -23,7 +27,7 @@ interface MessageAttachmentsProps {
  * reader access. Lazy-load the inline thumbnails to avoid network
  * hammering on long conversations with many images.
  */
-export function MessageAttachments({ message, bubbleUuid }: MessageAttachmentsProps) {
+export function MessageAttachments({ message, bubbleUuid, remoteImages = 'load' }: MessageAttachmentsProps) {
   const files = dedupeImageFiles(message)
   // Manual finding 2026-05-04 follow-up: open the conversation-level
   // lightbox at the right global index so ←/→ walk all conversation
@@ -51,7 +55,7 @@ export function MessageAttachments({ message, bubbleUuid }: MessageAttachmentsPr
       data-bubble-uuid={bubbleUuid}
     >
       {isSingle ? (
-        <ImageTile file={files[0]} onOpen={() => open(0)} variant="single" />
+        <ImageTile file={files[0]} onOpen={() => open(0)} variant="single" remoteImages={remoteImages} />
       ) : (
         <div className="grid grid-cols-2 gap-2">
           {tilesShown.map((file, i) => (
@@ -59,6 +63,7 @@ export function MessageAttachments({ message, bubbleUuid }: MessageAttachmentsPr
               key={file.file_uuid}
               file={file}
               onOpen={() => open(i)}
+              remoteImages={remoteImages}
             />
           ))}
           {overflow && (
@@ -86,15 +91,29 @@ function ImageTile({
   file,
   onOpen,
   variant = 'multi',
+  remoteImages,
 }: {
   file: ImageFile
   onOpen: () => void
   variant?: 'single' | 'multi'
+  remoteImages: RemoteImageMode
 }) {
   const [loaded, setLoaded] = useState(false)
   const [errored, setErrored] = useState(false)
-  const src = thumbnailSrc(file)
+  const decision = decideSessionImage(thumbnailSrc(file), remoteImages)
+  const src = decision.kind === 'load' ? decision.src : null
   const bg = file.preview_asset?.primary_color ?? file.thumbnail_asset?.primary_color
+
+  // D1: not inside the tile button, because the placeholder holds a link.
+  if (decision.kind === 'blocked') {
+    return (
+      <RemoteImagePlaceholder
+        url={decision.url}
+        host={decision.host}
+        className={cn('my-0', variant === 'multi' && 'aspect-square')}
+      />
+    )
+  }
 
   if (errored || !src) {
     return (
@@ -132,6 +151,7 @@ function ImageTile({
       <img
         src={src}
         alt={imageAltText(file)}
+        referrerPolicy={decision.kind === 'load' ? decision.referrerPolicy : undefined}
         loading="lazy"
         decoding="async"
         draggable={false}

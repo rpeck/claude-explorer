@@ -26,6 +26,7 @@ import { MessageBubble } from '@/components/message/MessageBubble'
 import { CompactMarker } from '@/components/conversation/CompactMarker'
 import type { Message, ConversationDetail, CompactMarker as CompactMarkerType } from '@/lib/types'
 import type { FocusArea } from '@/contexts/KeyboardNavigationContext'
+import type { RemoteImageMode } from '@/components/message/remoteImages'
 
 export interface RenderBubbleRowDeps {
   getSetRef: ((uuid: string) => (el: HTMLDivElement | null) => void) | null
@@ -58,6 +59,9 @@ export interface RenderBubbleRowDeps {
    *  inside the callback dodges the React batching race the alternative
    *  state-based fix would have introduced. */
   markDemonstratedFocus: (uuid: string | null) => void
+  /** D1: the remote-image rule of this conversation (remoteImages.ts). A
+   *  string, so every bubble's memo comparator sees one stable value. */
+  remoteImages: RemoteImageMode
   unwrapped?: boolean
 }
 
@@ -80,6 +84,7 @@ export function renderBubbleRow(message: Message, deps: RenderBubbleRowDeps) {
     messages,
     setSelectedMessageIndex,
     markDemonstratedFocus,
+    remoteImages,
     unwrapped,
   } = deps
 
@@ -112,6 +117,7 @@ export function renderBubbleRow(message: Message, deps: RenderBubbleRowDeps) {
         searchQuery={
           marker.message_uuid === activeMatchUuid ? deferredSearchQuery : ''
         }
+        remoteImages={remoteImages}
       />
     )
     if (unwrapped) return child
@@ -133,6 +139,7 @@ export function renderBubbleRow(message: Message, deps: RenderBubbleRowDeps) {
       showToolCalls={showToolCalls}
       showCodeMode={showCodeMode}
       expandAllTools={expandAllTools}
+      remoteImages={remoteImages}
       // 2026-05-24 highlight-gate fix: pass the search query ONLY to
       // the active-match bubble (the one Cmd+G / card-click landed
       // on). Keyed on `activeMatchUuid` (the sidebar's currently-

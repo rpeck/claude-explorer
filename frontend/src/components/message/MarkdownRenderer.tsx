@@ -5,6 +5,8 @@ import remarkGfm from 'remark-gfm'
 import { AlertCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { HighlightedText } from '@/components/HighlightedText'
+import { SessionImage } from './SessionImage'
+import type { RemoteImageMode } from './remoteImages'
 
 // Import highlight.js styles
 import 'highlight.js/styles/github-dark.css'
@@ -97,6 +99,10 @@ interface MarkdownRendererProps {
    *  overlapping <mark> would break syntax token boundaries. Inline
    *  code's children are plain string leaves and compose safely. */
   query?: string
+  /** D1: how this conversation view treats remote images (remoteImages.ts).
+   *  The conversation owner passes it down as a prop; the default `load`
+   *  is "a session from this machine". */
+  remoteImages?: RemoteImageMode
 }
 
 /** Map a list of element children through HighlightedText for the
@@ -113,7 +119,7 @@ function wrapTextChildren(children: ReactNode, query: string): ReactNode {
   })
 }
 
-export function MarkdownRenderer({ content, className, query }: MarkdownRendererProps) {
+export function MarkdownRenderer({ content, className, query, remoteImages = 'load' }: MarkdownRendererProps) {
   const cleanedContent = stripToolPlaceholderText(content)
   const wrap = (children: ReactNode) =>
     query ? wrapTextChildren(children, query) : children
@@ -187,6 +193,12 @@ export function MarkdownRenderer({ content, className, query }: MarkdownRenderer
               {wrap(children)}
             </a>
           )
+        },
+        // D1: a Markdown image follows the remote-image rule of the
+        // session (SessionImage). react-markdown's URL transform already
+        // empties a `javascript:` source; SessionImage then renders nothing.
+        img({ src, alt, title, className }) {
+          return <SessionImage src={src} alt={alt ?? ''} title={title} className={className} remoteImages={remoteImages} />
         },
         // Paragraphs: wrap text leaves for search-hit highlighting.
         p({ children, ...props }) {

@@ -14,6 +14,8 @@ import { errorToast } from '@/lib/errorToast'
 import { cn } from '@/lib/utils'
 import type { CodeRun, CodeRunCall, ContentBlock } from '@/lib/types'
 import { imageSourceUrl } from './imageCollection'
+import { SessionImage } from '../SessionImage'
+import type { RemoteImageMode } from '../remoteImages'
 
 /** The bubble shows this many script lines; Show all and the overlay show the rest. */
 const CODE_RUN_CUT_LINES = 15
@@ -34,11 +36,12 @@ function codeRunMatches(run: CodeRun, query: string): boolean {
   return texts.some((t) => !!t && computeHighlightRanges(t, query, -1, -1).length > 0)
 }
 
-function Script({ code, language, maxLines, searchQuery }: {
+function Script({ code, language, maxLines, searchQuery, remoteImages }: {
   code: string
   language: string
   maxLines?: number
   searchQuery: string
+  remoteImages: RemoteImageMode
 }) {
   const lines = code.split('\n')
   const shown = maxLines ? lines.slice(0, maxLines) : lines
@@ -57,7 +60,14 @@ function Script({ code, language, maxLines, searchQuery }: {
         </pre>
       ) : (
         <div className="flex-1 [&_code]:!bg-transparent [&_code]:!p-0 [&_pre]:m-0 [&_pre]:px-3 [&_pre]:py-2">
-          <ReactMarkdown rehypePlugins={[[rehypeHighlight, { detect: false }]]}>
+          {/* D1: a script line of four backticks closes the fence, so the
+              rest can hold a Markdown image; it follows the session's rule. */}
+          <ReactMarkdown
+            rehypePlugins={[[rehypeHighlight, { detect: false }]]}
+            components={{
+              img: ({ src, alt }) => <SessionImage src={src} alt={alt ?? ''} remoteImages={remoteImages} />,
+            }}
+          >
             {`\`\`\`\`${language}\n${text}\n\`\`\`\``}
           </ReactMarkdown>
         </div>
@@ -102,7 +112,7 @@ function Calls({ calls, searchQuery }: { calls: CodeRunCall[]; searchQuery: stri
 }
 
 /** The images (shown) and documents (a download link) that went back with the run. */
-function Media({ media }: { media: ContentBlock[] }) {
+function Media({ media, remoteImages }: { media: ContentBlock[]; remoteImages: RemoteImageMode }) {
   if (media.length === 0) return null
   return (
     <div data-testid="code-run-media" className="border-t border-zinc-800 px-3 py-2 text-xs">
@@ -112,7 +122,15 @@ function Media({ media }: { media: ContentBlock[] }) {
           const src = m.source ? imageSourceUrl(m.source) : null
           if (!src) return null
           if (m.type === 'image') {
-            return <img key={i} src={src} alt={`Image ${i + 1} from the script`} className="max-h-60 max-w-full rounded border border-zinc-800" />
+            return (
+              <SessionImage
+                key={i}
+                src={src}
+                alt={`Image ${i + 1} from the script`}
+                remoteImages={remoteImages}
+                className="max-h-60 max-w-full rounded border border-zinc-800"
+              />
+            )
           }
           const n = media.filter((x, j) => j <= i && x.type !== 'image').length
           const mediaType = m.source?.media_type ?? 'unknown'
@@ -128,7 +146,11 @@ function Media({ media }: { media: ContentBlock[] }) {
   )
 }
 
-function Outputs({ run, searchQuery }: { run: CodeRun; searchQuery: string }) {
+function Outputs({ run, searchQuery, remoteImages }: {
+  run: CodeRun
+  searchQuery: string
+  remoteImages: RemoteImageMode
+}) {
   const parts: [string, string, string | null][] = [
     ['code-run-returned', 'Returned to the model', run.result],
     ['code-run-cut-note', 'Cut output', run.uncut_output_note ?? null],
@@ -149,7 +171,7 @@ function Outputs({ run, searchQuery }: { run: CodeRun; searchQuery: string }) {
           </div>
         ) : null,
       )}
-      <Media media={run.media ?? []} />
+      <Media media={run.media ?? []} remoteImages={remoteImages} />
       {run.status === 'running' && !run.result && (
         <div className="border-t border-zinc-800 px-3 py-2 text-xs text-zinc-400">
           Still running: the session has no result for this script.
@@ -171,10 +193,11 @@ function contextOf(run: CodeRun): string {
 
 const TABS = ['Script', 'Calls', 'Data flow', 'Returned'] as const
 
-function CodeRunDialog({ run, open, onOpenChange }: {
+function CodeRunDialog({ run, open, onOpenChange, remoteImages }: {
   run: CodeRun
   open: boolean
   onOpenChange: (open: boolean) => void
+  remoteImages: RemoteImageMode
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>('Script')
   const flow = flowOf(run)
@@ -203,7 +226,7 @@ function CodeRunDialog({ run, open, onOpenChange }: {
           ))}
         </div>
         <div role="tabpanel" className="rounded-md bg-zinc-950 text-zinc-100">
-          {tab === 'Script' && <Script code={run.code} language={run.language} searchQuery="" />}
+          {tab === 'Script' && <Script code={run.code} language={run.language} searchQuery="" remoteImages={remoteImages} />}
           {tab === 'Calls' && (run.inner_calls.length > 0
             ? <Calls calls={run.inner_calls} searchQuery="" />
             : <div className="p-3 text-xs text-zinc-400">This script made no tool calls.</div>)}
@@ -213,7 +236,7 @@ function CodeRunDialog({ run, open, onOpenChange }: {
               <SequenceDiagram lanes={flow.lanes} steps={flow.steps} />
             </div>
           )}
-          {tab === 'Returned' && <Outputs run={run} searchQuery="" />}
+          {tab === 'Returned' && <Outputs run={run} searchQuery="" remoteImages={remoteImages} />}
         </div>
       </DialogContent>
     </Dialog>
@@ -224,10 +247,13 @@ interface CodeRunBlockProps {
   block: ContentBlock
   /** The active search query. A run that holds the match shows in full, with the match marked. */
   searchQuery?: string
+  /** D1: the remote-image rule of this conversation view (remoteImages.ts),
+   *  for the run's media in the bubble and in the overlay. */
+  remoteImages?: RemoteImageMode
 }
 
 /** A Code Mode run as one dark terminal bubble (issue #90). */
-export function CodeRunBlock({ block, searchQuery = '' }: CodeRunBlockProps) {
+export function CodeRunBlock({ block, searchQuery = '', remoteImages = 'load' }: CodeRunBlockProps) {
   const [showAll, setShowAll] = useState(false)
   const [open, setOpen] = useState(false)
   const { copied, trigger } = useCopyFeedback()
@@ -270,7 +296,13 @@ export function CodeRunBlock({ block, searchQuery = '' }: CodeRunBlockProps) {
         </Button>
       </div>
       {run.description && <div className="border-b border-zinc-800 px-3 py-1 text-xs text-zinc-400">{run.description}</div>}
-      <Script code={run.code} language={run.language} maxLines={cut ? CODE_RUN_CUT_LINES : undefined} searchQuery={query} />
+      <Script
+        code={run.code}
+        language={run.language}
+        maxLines={cut ? CODE_RUN_CUT_LINES : undefined}
+        searchQuery={query}
+        remoteImages={remoteImages}
+      />
       {cut && (
         <button
           type="button"
@@ -281,8 +313,8 @@ export function CodeRunBlock({ block, searchQuery = '' }: CodeRunBlockProps) {
         </button>
       )}
       <Calls calls={run.inner_calls} searchQuery={query} />
-      <Outputs run={run} searchQuery={query} />
-      {open && <CodeRunDialog run={run} open={open} onOpenChange={setOpen} />}
+      <Outputs run={run} searchQuery={query} remoteImages={remoteImages} />
+      {open && <CodeRunDialog run={run} open={open} onOpenChange={setOpen} remoteImages={remoteImages} />}
     </div>
   )
 }
