@@ -3,12 +3,13 @@
  * (`/conversations/:uuid/agents/:agentId`) take the machine of their parent
  * session. Contract: _orchestration/D1-REMOTE-IMAGES.md, "Every place".
  *
- * The served transcript carries no `machine_id` of its own; the parent
- * session (its detail and its list row) does. So a transcript of a session
- * from another machine is from another machine too.
+ * The backend gives the transcript the `machine_id` of its session: the agent
+ * file lies in the session's `machines/<id>/` folder
+ * (`store.get_agent_conversation`; pinned by
+ * `test_an_agent_transcript_has_the_machine_of_its_session` in
+ * `backend/tests/test_machines_reading.py`). So a transcript of a session from
+ * another machine is from another machine too.
  *
- * Expected failures (`it.fails`, "D1 remote images") fail today because the
- * remote <img> is in the DOM and no placeholder exists.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -56,8 +57,7 @@ function serveAgent(origin: Origin, setting: boolean | undefined) {
 }
 
 describe('an agent transcript of a session from another machine', () => {
-  // D1 remote images
-  it.fails('with the setting at its default (off), loads no remote image and shows placeholders', async () => {
+  it('with the setting at its default (off), loads no remote image and shows placeholders', async () => {
     serveAgent(FROM_OTHER, undefined)
     watcher = watchImageLoads(REMOTE_HOST)
     renderSession(AGENT_PATH)
@@ -69,8 +69,7 @@ describe('an agent transcript of a session from another machine', () => {
     expectPlaceholder(b, REMOTE_HOST, REMOTE_HTTPS)
   })
 
-  // D1 remote images
-  it.fails('with the setting on, loads the images with referrerpolicy="no-referrer"', async () => {
+  it('with the setting on, loads the images with referrerpolicy="no-referrer"', async () => {
     serveAgent(FROM_OTHER, true)
     renderSession(AGENT_PATH)
     const b = await bubble('ag-1')

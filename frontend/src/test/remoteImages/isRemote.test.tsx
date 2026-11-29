@@ -10,8 +10,6 @@
  * through the page: in a session from another machine, with the setting
  * off, a remote URL gets the placeholder, and every other URL loads.
  *
- * Expected failures (`it.fails`, "D1 remote images") fail today because the
- * remote <img> is in the DOM and no placeholder exists.
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -47,8 +45,7 @@ describe('a remote URL, in a session from another machine with the setting off',
     ['an http Markdown image', 'x.example', 'http://x.example/a.png', [textBlock('![a](http://x.example/a.png)')]],
   ]
   for (const [name, host, url, content] of remote) {
-    // D1 remote images
-    it.fails(`is remote: ${name}`, async () => {
+    it(`is remote: ${name}`, async () => {
       serveOne(content)
       renderSession()
       const b = await bubble('rm-1')
@@ -62,7 +59,7 @@ describe('a remote URL, in a session from another machine with the setting off',
   // D1 remote images. A protocol-relative URL resolves to http(s) on
   // another host, so it is the same beacon (the contract's "scheme http or
   // https" holds after the browser resolves it).
-  it.fails('is remote: a protocol-relative Markdown image (//host/path)', async () => {
+  it('is remote: a protocol-relative Markdown image (//host/path)', async () => {
     serveOne([textBlock('![a](//x.example/a.png)')])
     renderSession()
     const b = await bubble('rm-1')

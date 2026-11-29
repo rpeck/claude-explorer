@@ -7,8 +7,6 @@
  * command output. Today tool output and command output show plain text,
  * so they load no image; those tests pass today and guard the rule.
  *
- * Expected failures (`it.fails`, "D1 remote images") fail today because the
- * remote <img> is in the DOM and no placeholder exists.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { fireEvent, screen } from '@testing-library/react'
@@ -62,8 +60,7 @@ function serveMd(origin: Origin, setting: boolean | undefined, key: keyof Return
 
 describe('a Markdown image in a session from another machine', () => {
   for (const [name, key, uuid] of SITES) {
-    // D1 remote images
-    it.fails(`in ${name}, with the setting at its default (off), never loads and shows a placeholder`, async () => {
+    it(`in ${name}, with the setting at its default (off), never loads and shows a placeholder`, async () => {
       serveMd(FROM_OTHER, undefined, key)
       watcher = watchImageLoads(REMOTE_HOST)
       renderSession()
@@ -77,8 +74,7 @@ describe('a Markdown image in a session from another machine', () => {
       expect(b).toHaveTextContent('and more text.')
     })
 
-    // D1 remote images
-    it.fails(`in ${name}, with the setting on, loads with referrerpolicy="no-referrer"`, async () => {
+    it(`in ${name}, with the setting on, loads with referrerpolicy="no-referrer"`, async () => {
       serveMd(FROM_OTHER, true, key)
       renderSession()
       const b = await bubble(uuid)

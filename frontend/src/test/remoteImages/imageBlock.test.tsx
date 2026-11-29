@@ -9,8 +9,6 @@
  * image loads with referrerpolicy="no-referrer". A session from this
  * machine (the same machine_id, or none) always loads it.
  *
- * Expected failures (`it.fails`, "D1 remote images") fail today because the
- * remote <img> is in the DOM and no placeholder exists.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -50,8 +48,7 @@ function serveImage(origin: Origin, setting: boolean | undefined, url = REMOTE_H
 }
 
 describe('an image block in a session from another machine', () => {
-  // D1 remote images
-  it.fails('with the setting at its default (off), never loads the image and shows a placeholder', async () => {
+  it('with the setting at its default (off), never loads the image and shows a placeholder', async () => {
     serveImage(FROM_OTHER, undefined)
     watcher = watchImageLoads(REMOTE_HOST)
     renderSession()
@@ -63,8 +60,7 @@ describe('an image block in a session from another machine', () => {
     expectPlaceholder(b, REMOTE_HOST, REMOTE_HTTPS)
   })
 
-  // D1 remote images
-  it.fails('with the setting off, blocks an http image too', async () => {
+  it('with the setting off, blocks an http image too', async () => {
     serveImage(FROM_OTHER, false, REMOTE_HTTP)
     watcher = watchImageLoads(REMOTE_HOST)
     renderSession()
@@ -75,8 +71,7 @@ describe('an image block in a session from another machine', () => {
     expectPlaceholder(b, REMOTE_HOST, REMOTE_HTTP)
   })
 
-  // D1 remote images
-  it.fails('names only the hostname: no port, user, path, or query', async () => {
+  it('names only the hostname: no port, user, path, or query', async () => {
     const url = 'https://user:secret@cdn.beacon.example:8443/a/b.png?who=d1'
     serveImage(FROM_OTHER, false, url)
     watcher = watchImageLoads('cdn.beacon.example')
@@ -93,8 +88,7 @@ describe('an image block in a session from another machine', () => {
     expect(text).not.toContain('who=d1')
   })
 
-  // D1 remote images
-  it.fails('shows one placeholder per remote image', async () => {
+  it('shows one placeholder per remote image', async () => {
     serveSession({
       origin: FROM_OTHER,
       setting: false,
@@ -117,8 +111,7 @@ describe('an image block in a session from another machine', () => {
     expectPlaceholder(b, 'two.beacon.example', 'https://two.beacon.example/2.png')
   })
 
-  // D1 remote images
-  it.fails('with the setting on, loads the image with referrerpolicy="no-referrer"', async () => {
+  it('with the setting on, loads the image with referrerpolicy="no-referrer"', async () => {
     serveImage(FROM_OTHER, true)
     renderSession()
     const b = await bubble('ib-1')

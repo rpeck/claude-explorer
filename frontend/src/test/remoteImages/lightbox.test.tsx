@@ -9,8 +9,6 @@
  * from another machine, with the setting off, the lightbox must not load
  * the remote URL, and shows the placeholder.
  *
- * Expected failures (`it.fails`, "D1 remote images") fail today because the
- * lightbox renders an <img> with the remote URL and no placeholder.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
@@ -81,8 +79,7 @@ async function stepToRemote(mayDrop = false): Promise<HTMLElement | null> {
 }
 
 describe('the lightbox in a session from another machine', () => {
-  // D1 remote images
-  it.fails('with the setting at its default (off), never loads the remote image and shows a placeholder', async () => {
+  it('with the setting at its default (off), never loads the remote image and shows a placeholder', async () => {
     serveTwo(FROM_OTHER, undefined)
     watcher = watchImageLoads(REMOTE_HOST)
     const box = await stepToRemote(true)
@@ -95,8 +92,7 @@ describe('the lightbox in a session from another machine', () => {
     expect(watcher.seen(), 'an <img> held the remote URL at some time').toEqual([])
   })
 
-  // D1 remote images
-  it.fails('with the setting on, loads the remote image with referrerpolicy="no-referrer"', async () => {
+  it('with the setting on, loads the remote image with referrerpolicy="no-referrer"', async () => {
     serveTwo(FROM_OTHER, true)
     const box = (await stepToRemote())!
 

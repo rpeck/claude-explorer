@@ -7,9 +7,6 @@
  * Sites: an image block with a `url` source, a Markdown image, and Code
  * Mode media.
  *
- * Expected failures (`it.fails`, "D1 remote images") fail today because
- * `InlineImageBlock` and the Code Mode media put the `javascript:` URL into
- * an <img> src (React only rewrites it to another `javascript:` URL).
  */
 import { describe, expect, it } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
@@ -65,8 +62,7 @@ async function renderAndSettle(uuid: string) {
 
 describe('a javascript: URL as an image source', () => {
   for (const c of CASES) {
-    // D1 remote images
-    it.fails(`in an image block is no <img> source and no link: ${c.name}`, async () => {
+    it(`in an image block is no <img> source and no link: ${c.name}`, async () => {
       serveSession({
         origin: c.origin,
         setting: c.setting,
@@ -86,8 +82,7 @@ describe('a javascript: URL as an image source', () => {
       expectNoJs(document.body)
     })
 
-    // D1 remote images
-    it.fails(`in Code Mode media is no <img> source and no link: ${c.name}`, async () => {
+    it(`in Code Mode media is no <img> source and no link: ${c.name}`, async () => {
       serveSession({
         origin: c.origin,
         setting: c.setting,

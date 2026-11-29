@@ -125,7 +125,7 @@ interface ServeOptions {
   messages: Message[]
   /** The value of the D1 setting on the server; omitted = not set (the default). */
   setting?: boolean
-  /** Serve an agent transcript (no machine_id of its own) at this agent id. */
+  /** Serve an agent transcript (with its session's machine_id) at this agent id. */
   agentId?: string
   agentMessages?: Message[]
 }
@@ -164,9 +164,11 @@ export function serveSession(opts: ServeOptions): void {
     ),
   )
   if (opts.agentId) {
-    // An agent transcript carries no machine of its own: it takes the
-    // machine of its parent session (contract, "Every place").
-    const agent = detail(FROM_NONE, opts.agentMessages ?? [], {
+    // An agent transcript has the machine of its parent session (contract,
+    // "Every place"). The backend sends it as the transcript's own
+    // `machine_id`: `store.get_agent_conversation` reads it from the agent
+    // file's `machines/<id>/` folder, which is the folder of its session.
+    const agent = detail(opts.origin, opts.agentMessages ?? [], {
       agent_id: opts.agentId,
       parent_uuid: SESSION,
       name: 'D1 agent transcript',

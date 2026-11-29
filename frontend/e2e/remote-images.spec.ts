@@ -58,10 +58,6 @@ async function watchHost(page: Page): Promise<{ count: () => number; referers: (
 }
 
 test('D1: a remote Markdown image in a session from another machine loads only after the setting is on', async ({ page, mockBackend }) => {
-  // D1 remote images: today the image loads at once, and there is no
-  // placeholder and no setting.
-  test.fail(true, 'D1 remote images')
-
   const summary = makeSummary({
     uuid: C,
     name: 'Imported session with a remote image',

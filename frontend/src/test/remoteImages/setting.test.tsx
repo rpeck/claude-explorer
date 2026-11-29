@@ -9,8 +9,6 @@
  *   - the Settings page shows the label "Load remote images in sessions from
  *     other machines" and the help text.
  *
- * Expected failures (`it.fails`, "D1 remote images") fail today because the
- * Settings page has no such control.
  */
 import { describe, expect, it } from 'vitest'
 import { http, HttpResponse } from 'msw'
@@ -58,8 +56,7 @@ function isOn(el: HTMLElement): boolean {
 }
 
 describe('the setting "Load remote images in sessions from other machines"', () => {
-  // D1 remote images
-  it.fails('shows on the Settings page with its label and help text', async () => {
+  it('shows on the Settings page with its label and help text', async () => {
     serveSettings({})
     render(<SettingsPage />)
 
@@ -68,8 +65,7 @@ describe('the setting "Load remote images in sessions from other machines"', () 
     await waitFor(() => expect(document.body.textContent ?? '').toContain(SETTING_HELP))
   })
 
-  // D1 remote images
-  it.fails('is off by default', async () => {
+  it('is off by default', async () => {
     serveSettings({})
     render(<SettingsPage />)
 
@@ -77,8 +73,7 @@ describe('the setting "Load remote images in sessions from other machines"', () 
     expect(isOn(el)).toBe(false)
   })
 
-  // D1 remote images
-  it.fails('turning it on persists through the preferences API', async () => {
+  it('turning it on persists through the preferences API', async () => {
     serveSettings({})
     const bodies = recordPatches({})
     render(<SettingsPage />)
@@ -89,8 +84,7 @@ describe('the setting "Load remote images in sessions from other machines"', () 
     await waitFor(() => expect(isOn(el)).toBe(true))
   })
 
-  // D1 remote images
-  it.fails('shows the saved value from the preferences API', async () => {
+  it('shows the saved value from the preferences API', async () => {
     serveSettings({ [SETTING_KEY]: true })
     render(<SettingsPage />)
 
@@ -98,8 +92,7 @@ describe('the setting "Load remote images in sessions from other machines"', () 
     await waitFor(() => expect(isOn(el)).toBe(true))
   })
 
-  // D1 remote images
-  it.fails('turning it off again persists false', async () => {
+  it('turning it off again persists false', async () => {
     serveSettings({ [SETTING_KEY]: true })
     const bodies = recordPatches({ [SETTING_KEY]: true })
     render(<SettingsPage />)

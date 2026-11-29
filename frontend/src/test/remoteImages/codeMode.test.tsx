@@ -7,8 +7,6 @@
  * another machine, with the setting off, neither the bubble nor the overlay
  * may load it.
  *
- * Expected failures (`it.fails`, "D1 remote images") fail today because the
- * remote <img> is in the DOM and no placeholder exists.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
@@ -70,8 +68,7 @@ async function openOverlay(): Promise<HTMLElement> {
 }
 
 describe('Code Mode media in a session from another machine', () => {
-  // D1 remote images
-  it.fails('with the setting at its default (off), the bubble never loads the image and shows a placeholder', async () => {
+  it('with the setting at its default (off), the bubble never loads the image and shows a placeholder', async () => {
     serveRun(FROM_OTHER, undefined)
     watcher = watchImageLoads(REMOTE_HOST)
     const media = await openRun()
@@ -82,8 +79,7 @@ describe('Code Mode media in a session from another machine', () => {
     expectPlaceholder(media, REMOTE_HOST, REMOTE_HTTPS)
   })
 
-  // D1 remote images
-  it.fails('with the setting off, the run overlay never loads the image and shows a placeholder', async () => {
+  it('with the setting off, the run overlay never loads the image and shows a placeholder', async () => {
     serveRun(FROM_OTHER, false)
     watcher = watchImageLoads(REMOTE_HOST)
     await openRun()
@@ -95,8 +91,7 @@ describe('Code Mode media in a session from another machine', () => {
     expectPlaceholder(media, REMOTE_HOST, REMOTE_HTTPS)
   })
 
-  // D1 remote images
-  it.fails('with the setting on, the bubble and the overlay load it with referrerpolicy="no-referrer"', async () => {
+  it('with the setting on, the bubble and the overlay load it with referrerpolicy="no-referrer"', async () => {
     serveRun(FROM_OTHER, true)
     const media = await openRun()
     await settled(media, 'img', REMOTE_HTTPS)

@@ -298,3 +298,25 @@ def test_sessions_of_three_machines_all_show_in_one_list(world: World) -> None:
         c.machine_id,
     }
     assert a.hits("cword") == {S_ONLY_C}
+
+
+def test_an_agent_transcript_has_the_machine_of_its_session(world: World) -> None:
+    """D1: the viewer decides on remote images by the transcript's ``machine_id``."""
+    a, b = world.a, world.b
+    agent = "a0d1e2f3a4b5c6d7e"
+    cwd = b.cwd("Source", "personal", "app")
+    b.cc_session(S_ONLY_B, "bword", cwd=cwd)
+    b.cc_agent(S_ONLY_B, agent, "bagentword", cwd=cwd)
+    b.sync()
+    _bundle_into_a(world, b, "b.cebundle")
+    a.cc_session(S, "aword")
+    a.cc_agent(S, agent, "aagentword", cwd=a.cwd("Source", "personal", "app"))
+    a.sync()
+
+    a.activate()
+    store = a.store()
+    foreign = store.get_agent_conversation(S_ONLY_B, agent)
+    own = store.get_agent_conversation(S, agent)
+
+    assert foreign is not None and foreign.machine_id == b.machine_id
+    assert own is not None and own.machine_id == a.machine_id
