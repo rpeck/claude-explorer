@@ -11,9 +11,14 @@ routes and the CLI are in ``test_machine_trust_routes.py``).
   message is ``b"CEXB-SIG1\\n" + sha256(manifest.json) + sha256(machine.json)``.
   ``import_bundle`` refuses ``unsigned``, ``bad_signature``, ``key_refused``
   before any write. ``ImportResult`` gains ``fingerprint`` and ``key_warning``.
-- **S3:** each push writes ``signed-manifest.json`` and ``signed-manifest.sig``
-  (the base64 signature of ``b"CESF-SIG1\\n" + sha256(signed-manifest.json)``).
+- **S3 with amendment A1** (``D2-SIGNING-AMEND-1.md``): each push writes one
+  file, ``signed-manifest.json``: ``{"version": 2, "algorithm": "ed25519",
+  "public_key", "manifest": <base64 of the manifest bytes>, "signature"}``, the
+  signature of ``b"CESF-SIG2\\n" + sha256(manifest bytes)``. No ``.sig`` file.
   The pull copies only files that the manifest lists, with their size and hash.
+- **A2:** no rollback. An older shared manifest (by ``created``) copies nothing,
+  with one warning; an older bundle never replaces a ``.json`` file of the
+  archive (the older file goes to a revision), and its ``.jsonl`` still comes in.
 - **S4:** ``~/.claude-explorer/machine-keys.json`` records the first key of each
   machine; another key is accepted with a warning (``require`` false) or refused.
 
@@ -55,7 +60,7 @@ KEY_FILE = "machine-key.pem"
 TRUST_FILE = "machine-keys.json"
 SIG_FILE = "signature.json"
 SF_MANIFEST = "signed-manifest.json"
-SF_SIG = "signed-manifest.sig"
+SF_SIG = "signed-manifest.sig"  # A1: never written; the pull ignores one
 FP_RE = re.compile(r"[0-9a-f]{4}(?:-[0-9a-f]{4}){15}")
 B_LABEL = "Work laptop"
 
@@ -151,7 +156,7 @@ def bundle_message(members: dict[str, bytes], prefix: str) -> bytes:
 
 
 def shared_message(manifest_bytes: bytes) -> bytes:
-    return b"CESF-SIG1\n" + hashlib.sha256(manifest_bytes).digest()
+    return b"CESF-SIG2\n" + hashlib.sha256(manifest_bytes).digest()
 
 
 def rezip(path: Path, members: dict[str, bytes]) -> None:
@@ -633,12 +638,38 @@ def test_s2_a_tampered_bundle_is_refused_before_any_write(
 
 
 # ===========================================================================
-# S3. Shared-folder data is signed
+# S3 (with amendment A1). Shared-folder data is signed: one file
 # ===========================================================================
 
 
+def read_signed(folder: Path) -> tuple[dict[str, Any], bytes, dict[str, Any]]:
+    """``(the signed file, the exact manifest bytes, the manifest)`` (A1)."""
+    outer = json.loads((folder / SF_MANIFEST).read_bytes())
+    data = base64.b64decode(outer["manifest"])
+    return outer, data, json.loads(data)
+
+
+def write_signed(folder: Path, data: bytes, priv: Any) -> None:
+    """Write ``signed-manifest.json`` (version 2) for the manifest bytes ``data``."""
+    outer = {
+        "version": 2,
+        "algorithm": "ed25519",
+        "public_key": b64(raw_public(priv)),
+        "manifest": b64(data),
+        "signature": b64(priv.sign(shared_message(data))),
+    }
+    (folder / SF_MANIFEST).write_bytes(json.dumps(outer).encode("utf-8"))
+
+
+def resign_manifest(world: World, folder: Path, manifest: dict[str, Any]) -> bytes:
+    """Re-sign an edited manifest with B's own key, so the signature stays valid."""
+    data = json.dumps(manifest).encode("utf-8")
+    write_signed(folder, data, private_key(world.b))
+    return data
+
+
 def _listed(folder: Path, mid: str) -> dict[str, dict[str, Any]]:
-    manifest = json.loads((folder / SF_MANIFEST).read_bytes())
+    _, _, manifest = read_signed(folder)
     out = {}
     for f in manifest["files"]:
         path = f["path"].removeprefix(f"machines/{mid}/")
@@ -646,23 +677,41 @@ def _listed(folder: Path, mid: str) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _older(created: str, **delta: float) -> str:
+    """An ISO time before ``created``, in the same style."""
+    from datetime import timedelta
+
+    older = (datetime.fromisoformat(created) - timedelta(**delta)).isoformat()
+    return older.replace("+00:00", "Z") if created.endswith("Z") else older
+
+
 @D2
-def test_s3_a_push_writes_a_signed_manifest_of_every_pushed_file(world: World) -> None:
+def test_s3_a_push_writes_one_signed_manifest_of_every_pushed_file(
+    world: World,
+) -> None:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
     folder = _push_b(world)
     mid = world.b.machine_id
 
-    data = (folder / SF_MANIFEST).read_bytes()
-    manifest = json.loads(data)
-    assert manifest["version"] == 1
+    outer, data, manifest = read_signed(folder)
+    assert set(outer) == {"version", "algorithm", "public_key", "manifest", "signature"}
+    assert outer["version"] == 2
+    assert outer["algorithm"] == "ed25519"
+    public = base64.b64decode(outer["public_key"])
+    assert public == raw_public(private_key(world.b))
+    Ed25519PublicKey.from_public_bytes(public).verify(
+        base64.b64decode(outer["signature"]), shared_message(data)
+    )
+    assert not (folder / SF_SIG).exists(), "A1: no .sig file"
     assert manifest["machine_id"] == mid
-    assert base64.b64decode(manifest["public_key"]) == raw_public(private_key(world.b))
+    assert "version" in manifest
+    assert base64.b64decode(manifest["public_key"]) == public
     assert datetime.fromisoformat(manifest["created"])
     files = {
         k: v
         for k, v in tree(folder).items()
-        if k not in (SF_MANIFEST, SF_SIG, ".sync.lock", "machine.json")
+        if k not in (SF_MANIFEST, ".sync.lock", "machine.json")
     }
     assert any(k.endswith(f"/{S1}.jsonl") for k in files), sorted(files)
     listed = _listed(folder, mid)
@@ -670,10 +719,6 @@ def test_s3_a_push_writes_a_signed_manifest_of_every_pushed_file(world: World) -
     for path, body in files.items():
         assert listed[path]["bytes"] == len(body), path
         assert listed[path]["sha256"] == hashlib.sha256(body).hexdigest(), path
-    sig = base64.b64decode((folder / SF_SIG).read_bytes().strip())
-    Ed25519PublicKey.from_public_bytes(raw_public(private_key(world.b))).verify(
-        sig, shared_message(data)
-    )
 
 
 def _pull_a(world: World) -> Any:
@@ -692,6 +737,18 @@ def test_s3_the_pull_copies_a_file_that_matches_the_manifest(world: World) -> No
     assert copy.read_bytes() == shared.read_bytes()
     assert report.warnings == []
     assert trust(world.a)[world.b.machine_id]["fingerprint"] == fp_of(world.b)
+
+
+@D2
+def test_a1_a_sig_file_next_to_the_manifest_is_ignored(world: World) -> None:
+    folder = _push_b(world)
+    (folder / SF_SIG).write_bytes(base64.b64encode(b"\x00" * 64))
+
+    report = _pull_a(world)
+
+    assert len(_copies(world, S1)) == 1
+    assert len(_copies(world, S2)) == 1
+    assert report.warnings == []
 
 
 @D2
@@ -730,21 +787,27 @@ def test_s3_a_file_that_differs_is_skipped_and_copied_when_it_matches(
     assert copy.read_bytes() == good
 
 
+def _plant_session(world: World, folder: Path, session: str, word: str) -> Path:
+    """A valid session file in B's shared folder, next to S1's."""
+    [s1] = fs_rglob(folder, f"{S1}.jsonl")
+    planted = Path(str(s1.parent)) / f"{session}.jsonl"
+    planted.write_bytes(
+        b"".join(
+            line(e)
+            for e in cc_entries(
+                session, word, cwd=world.b.cwd("p"), ts="2026-11-20T10:00:00Z"
+            )
+        )
+    )
+    return planted
+
+
 @D2
 def test_s3_the_pull_never_copies_a_file_that_the_manifest_does_not_list(
     world: World,
 ) -> None:
     folder = _push_b(world)
-    [s1] = fs_rglob(folder, f"{S1}.jsonl")
-    planted = Path(str(s1.parent)) / f"{S3}.jsonl"
-    planted.write_bytes(
-        b"".join(
-            line(e)
-            for e in cc_entries(
-                S3, "plantedword", cwd=world.b.cwd("p"), ts="2026-11-20T10:00:00Z"
-            )
-        )
-    )
+    _plant_session(world, folder, S3, "plantedword")
     assert f"{S3}.jsonl" not in {
         Path(p).name for p in _listed(folder, world.b.machine_id)
     }
@@ -755,26 +818,49 @@ def test_s3_the_pull_never_copies_a_file_that_the_manifest_does_not_list(
     assert _copies(world, S3) == []
 
 
+def _flip_field(folder: Path, field: str) -> None:
+    outer = json.loads((folder / SF_MANIFEST).read_bytes())
+    raw = bytearray(base64.b64decode(outer[field]))
+    raw[len(raw) // 2] ^= 0x01
+    outer[field] = b64(bytes(raw))
+    (folder / SF_MANIFEST).write_bytes(json.dumps(outer).encode("utf-8"))
+
+
 def _damage_folder(world: World, folder: Path, kind: str) -> None:
     if kind == "no_manifest":
         (folder / SF_MANIFEST).unlink()
-    elif kind == "no_signature":
-        (folder / SF_SIG).unlink()
-    elif kind == "bad_signature":
-        raw = bytearray(base64.b64decode((folder / SF_SIG).read_bytes().strip()))
-        raw[0] ^= 0x01
-        (folder / SF_SIG).write_bytes(base64.b64encode(bytes(raw)))
+    elif kind == "no_signature_field":
+        outer = json.loads((folder / SF_MANIFEST).read_bytes())
+        del outer["signature"]
+        (folder / SF_MANIFEST).write_bytes(json.dumps(outer).encode("utf-8"))
+    elif kind == "version_1":
+        outer = json.loads((folder / SF_MANIFEST).read_bytes())
+        outer["version"] = 1
+        (folder / SF_MANIFEST).write_bytes(json.dumps(outer).encode("utf-8"))
+    elif kind == "flipped_manifest_byte":
+        _flip_field(folder, "manifest")
+    elif kind == "flipped_signature_byte":
+        _flip_field(folder, "signature")
     elif kind == "changed_manifest":
-        manifest = json.loads((folder / SF_MANIFEST).read_bytes())
+        outer, _, manifest = read_signed(folder)
         manifest["created"] = "2026-11-29T00:00:00+00:00"
-        (folder / SF_MANIFEST).write_bytes(json.dumps(manifest).encode())
+        outer["manifest"] = b64(json.dumps(manifest).encode("utf-8"))
+        (folder / SF_MANIFEST).write_bytes(json.dumps(outer).encode("utf-8"))
     else:  # pragma: no cover
         raise AssertionError(kind)
 
 
 @D2
 @pytest.mark.parametrize(
-    "kind", ["no_manifest", "no_signature", "bad_signature", "changed_manifest"]
+    "kind",
+    [
+        "no_manifest",
+        "no_signature_field",
+        "version_1",
+        "flipped_manifest_byte",
+        "flipped_signature_byte",
+        "changed_manifest",
+    ],
 )
 def test_s3_a_folder_without_a_valid_signed_manifest_copies_nothing(
     world: World, kind: str
@@ -790,9 +876,10 @@ def test_s3_a_folder_without_a_valid_signed_manifest_copies_nothing(
 
 
 @D2
-def test_s3_a_manifest_over_its_limit_copies_nothing(
+def test_s3_a_signed_manifest_over_its_limit_copies_nothing(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A1: the limit applies to the whole signed file.
     from backend import machines
 
     folder = _push_b(world)
@@ -830,15 +917,11 @@ def test_s3_a_file_that_left_the_manifest_is_not_deleted(world: World) -> None:
     [kept] = _copies(world, S2)
     before = kept.read_bytes()
     # B's next manifest no longer lists S2 (re-signed with B's real key).
-    manifest = json.loads((folder / SF_MANIFEST).read_bytes())
+    _, _, manifest = read_signed(folder)
     manifest["files"] = [
         f for f in manifest["files"] if not f["path"].endswith(f"/{S2}.jsonl")
     ]
-    data = json.dumps(manifest).encode("utf-8")
-    (folder / SF_MANIFEST).write_bytes(data)
-    (folder / SF_SIG).write_bytes(
-        base64.b64encode(private_key(world.b).sign(shared_message(data)))
-    )
+    resign_manifest(world, folder, manifest)
 
     _shared_sync(world.a)
 
@@ -885,6 +968,150 @@ def test_s3_an_unchanged_second_pull_hashes_no_file(
 
     assert not spy.saw(W1.encode())
     assert not spy.saw(W2.encode())
+
+
+# ===========================================================================
+# A2. No rollback from older signed data
+# ===========================================================================
+
+S4_PLANT = "d2d2d2d2-0000-4000-8000-000000000004"
+
+
+def rollback_text(label: str) -> str:
+    return (
+        f"The shared folder holds older data from {label} than this archive "
+        "already has. Explorer skipped it."
+    )
+
+
+def _a_has_m2(world: World) -> tuple[Path, bytes, dict[str, Any]]:
+    """B pushes M1, A takes it; B adds S3 and pushes M2, A takes it."""
+    folder = _push_b(world)
+    _pull_a(world)
+    _b_third_session(world)
+    _shared_sync(world.b)
+    report = _shared_sync(world.a)
+    assert len(_copies(world, S3)) == 1
+    assert report.warnings == []
+    m2 = (folder / SF_MANIFEST).read_bytes()
+    return folder, m2, read_signed(folder)[2]
+
+
+@D2
+def test_a2_an_older_shared_manifest_copies_nothing_and_warns(world: World) -> None:
+    folder, m2, manifest = _a_has_m2(world)
+    # An older, validly signed manifest that lists one more file.
+    planted = _plant_session(world, folder, S4_PLANT, "rollbackword")
+    body = planted.read_bytes()
+    rel = planted.relative_to(fs_path_of(folder)).as_posix()
+    manifest["files"].append(
+        {"path": rel, "bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
+    )
+    manifest["created"] = _older(manifest["created"], days=1)
+    resign_manifest(world, folder, manifest)
+
+    report = _shared_sync(world.a)
+
+    assert _copies(world, S4_PLANT) == []
+    assert len(report.warnings) == 1, report.warnings
+    assert rollback_text(B_LABEL) in report.warnings[0]
+
+    (folder / SF_MANIFEST).write_bytes(m2)  # M2 again: the same created
+    again = _shared_sync(world.a)
+
+    assert again.warnings == []
+
+
+@D2
+def test_a2_putting_back_the_older_manifest_with_its_files_copies_nothing(
+    world: World,
+) -> None:
+    folder = _push_b(world)
+    _pull_a(world)
+    snapshot = world.tmp / "m1-snapshot"
+    shutil.copytree(folder, snapshot)
+    _b_third_session(world)
+    _shared_sync(world.b)
+    _shared_sync(world.a)
+    assert len(_copies(world, S3)) == 1
+    before = _sessions_of_b(world)
+    m2 = (folder / SF_MANIFEST).read_bytes()
+    shutil.rmtree(folder)
+    shutil.copytree(snapshot, folder)
+
+    report = _shared_sync(world.a)
+
+    assert _sessions_of_b(world) == before
+    assert len(report.warnings) == 1, report.warnings
+    assert rollback_text(B_LABEL) in report.warnings[0]
+
+    (folder / SF_MANIFEST).write_bytes(m2)
+    assert _shared_sync(world.a).warnings == []
+
+
+def fs_path_of(path: Path) -> Path:
+    from backend.long_paths import fs_path
+
+    return fs_path(path)
+
+
+SID_SIDE = "d2c0ffee-2222-3333-4444-555566667777"
+BASE_COUNTS = {"copied", "appended", "unchanged", "revisions", "skipped"}
+BASE_FIELDS = {
+    "machine_id",
+    "label",
+    "counts",
+    "warnings",
+    "fingerprint",
+    "key_warning",
+}
+
+
+@D2
+def test_a2_an_older_bundle_keeps_the_newer_json_and_still_appends_jsonl(
+    world: World,
+) -> None:
+    from backend.tests._machines_env import bundle_manifest as manifest_of
+
+    b = world.b
+    b.cc_session(S1, W1, cwd=b.cwd("Source", "personal", "one"))
+    b.cowork_session(SID_SIDE, "sidecarword", title="First synthetic title")
+    b.sync()
+    b.export_all()
+    _label_b(world)
+    b1 = _export(world, "b1.cebundle")
+    prefix, manifest = manifest_of(b1)
+    assert "created" in manifest, sorted(manifest)
+    # B1 is older: its created is a day before B2's (re-signed with B's own key).
+    members = bundle_members(b1)
+    manifest["created"] = _older(manifest["created"], days=1)
+    members[prefix + "manifest.json"] = json.dumps(manifest).encode("utf-8")
+    rezip(b1, members)
+    sign_bundle(b1, private_key(b))
+    b.cowork_session(SID_SIDE, "sidecarword", title="Second synthetic title")
+    b.cc_add_turn(S1, "laterturnword", cwd=b.cwd("Source", "personal", "one"))
+    b.sync()
+    b2 = _export(world, "b2.cebundle")
+
+    world.a.import_(b2)
+    assert _copies(world, S1) == [], "B2 holds only the new part of S1"
+    result = world.a.import_(b1)
+
+    copy = world.a.foreign(b.machine_id)
+    [current] = fs_rglob(copy, f"local_{SID_SIDE}.json")
+    assert b"Second synthetic title" in current.read_bytes()
+    revs = fs_rglob(copy, f"local_{SID_SIDE}.rev-*.json")
+    assert len(revs) == 1, revs
+    assert b"First synthetic title" in revs[0].read_bytes()
+    [s1] = _copies(world, S1)
+    assert W1 in s1.read_text(encoding="utf-8"), "B1's .jsonl still comes in"
+    extra = {k: v for k, v in result.counts.items() if k not in BASE_COUNTS}
+    extra |= {
+        k: v
+        for k, v in result.model_dump().items()
+        if k not in BASE_FIELDS and isinstance(v, int) and not isinstance(v, bool)
+    }
+    assert 1 in extra.values(), (result.counts, result.model_dump())
 
 
 # ===========================================================================
@@ -1021,8 +1248,8 @@ def _b_new_key_and_push(world: World) -> Any:
     plant_key(world.b, impostor)
     _b_third_session(world)
     _shared_sync(world.b)
-    manifest = json.loads((_b_folder(world) / SF_MANIFEST).read_bytes())
-    assert base64.b64decode(manifest["public_key"]) == raw_public(impostor)
+    outer, _, _ = read_signed(_b_folder(world))
+    assert base64.b64decode(outer["public_key"]) == raw_public(impostor)
     return impostor
 
 
