@@ -14,12 +14,13 @@ Contract: ``_orchestration/D2-SIGNING.md`` S4.
 - ``claude-explorer machine fingerprint`` and
   ``claude-explorer machine trust <id> --fingerprint <fp> [--require | --no-require]``.
 
-Every test that fails on the code before D2 is a strict xfail with the reason
-"D2 signing". Synthetic data and tmp homes only.
+Some tests failed on the code before D2 (they pin the new rules); the
+others pin what D2 must keep. Synthetic data and tmp homes only.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -46,8 +47,6 @@ from backend.tests.test_machine_signing import (
     raw_public,
     trust,
 )
-
-D2 = pytest.mark.xfail(strict=True, reason="D2 signing")
 
 H = {"X-Claude-Explorer-Action": "machines"}
 EVIL = {**H, "Origin": "https://evil.example.com"}
@@ -99,7 +98,6 @@ def _trust_bytes(m: Any) -> bytes | None:
 # ---------------------------------------------------------------------------
 
 
-@D2
 def test_get_machines_makes_the_key_and_shows_this_fingerprint(world: World) -> None:
     world.a.ensure_id()
     assert not key_path(world.a).exists()
@@ -112,7 +110,6 @@ def test_get_machines_makes_the_key_and_shows_this_fingerprint(world: World) -> 
     assert r.json()["this_fingerprint"] == fp_of(world.a)
 
 
-@D2
 def test_get_machines_shows_the_recorded_key_of_another_machine(world: World) -> None:
     fp = _a_knows_b(world)
 
@@ -124,7 +121,6 @@ def test_get_machines_shows_the_recorded_key_of_another_machine(world: World) ->
     assert row["key_changed"] is None
 
 
-@D2
 def test_a_machine_without_signed_data_has_no_fingerprint(world: World) -> None:
     from backend.archive_sync import write_machine_marker
 
@@ -141,7 +137,6 @@ def test_a_machine_without_signed_data_has_no_fingerprint(world: World) -> None:
     assert row["key_changed"] is None
 
 
-@D2
 def test_get_machines_shows_a_changed_key_until_the_user_pairs_again(
     world: World,
 ) -> None:
@@ -172,7 +167,6 @@ def test_get_machines_shows_a_changed_key_until_the_user_pairs_again(
 # ---------------------------------------------------------------------------
 
 
-@D2
 def test_put_trust_with_the_shown_fingerprint_saves_require(world: World) -> None:
     fp = _a_knows_b(world)
 
@@ -190,7 +184,6 @@ def test_put_trust_with_the_shown_fingerprint_saves_require(world: World) -> Non
     assert trust(world.a)[world.b.machine_id]["require"] is False
 
 
-@D2
 def test_put_trust_with_another_fingerprint_is_409(world: World) -> None:
     _a_knows_b(world)
     before = _trust_bytes(world.a)
@@ -203,7 +196,6 @@ def test_put_trust_with_another_fingerprint_is_409(world: World) -> None:
     assert _trust_bytes(world.a) == before
 
 
-@D2
 @pytest.mark.parametrize("case", ["no_header", "wrong_header", "foreign_origin"])
 def test_put_trust_is_refused_without_the_header_or_from_a_foreign_origin(
     world: World, case: str
@@ -222,7 +214,6 @@ def test_put_trust_is_refused_without_the_header_or_from_a_foreign_origin(
     assert tree(world.a.explorer_home) == before
 
 
-@D2
 def test_put_trust_is_503_while_the_config_is_corrupt(world: World) -> None:
     fp = _a_knows_b(world)
     world.a.write_corrupt_config()
@@ -234,7 +225,6 @@ def test_put_trust_is_503_while_the_config_is_corrupt(world: World) -> None:
     assert _trust_bytes(world.a) == before
 
 
-@D2
 def test_put_trust_works_while_the_data_folder_cloud_gate_is_closed(
     world: World,
 ) -> None:
@@ -247,14 +237,16 @@ def test_put_trust_works_while_the_data_folder_cloud_gate_is_closed(
     (d.home / "Dropbox").mkdir()
     d.data_dir = d.home / "Dropbox" / "explorer" / "conversations"
     d.data_dir.mkdir(parents=True)
-    fp = fingerprint_of(raw_public(foreign_key()))
+    raw = raw_public(foreign_key())
+    fp = fingerprint_of(raw)
     d.explorer_home.mkdir(parents=True, exist_ok=True)
     (d.explorer_home / TRUST_FILE).write_text(
         json.dumps(
             {
                 OTHER_ID: {
                     "fingerprint": fp,
-                    "public_key": "c3ludGhldGlj",
+                    # A real key: the reader treats a record with a bad key as no record.
+                    "public_key": base64.b64encode(raw).decode("ascii"),
                     "first_seen": "2026-11-29T10:00:00+00:00",
                     "require": False,
                     "changed": None,
@@ -274,7 +266,6 @@ def test_put_trust_works_while_the_data_folder_cloud_gate_is_closed(
     assert trust(d)[OTHER_ID]["require"] is True
 
 
-@D2
 def test_pairing_after_a_refused_key_accepts_the_new_key_and_clears_changed(
     world: World,
 ) -> None:
@@ -319,7 +310,6 @@ def _cli(m: Any, *args: str) -> Any:
     return CliRunner().invoke(main, ["machine", *args])
 
 
-@D2
 def test_cli_machine_fingerprint_prints_this_machines_fingerprint(world: World) -> None:
     _b_two_sessions(world)
     _export(world)
@@ -332,7 +322,6 @@ def test_cli_machine_fingerprint_prints_this_machines_fingerprint(world: World) 
     assert "PRIVATE KEY" not in result.output
 
 
-@D2
 def test_cli_machine_trust_sets_and_clears_require(world: World) -> None:
     fp = _a_knows_b(world)
     mid = world.b.machine_id
@@ -348,7 +337,6 @@ def test_cli_machine_trust_sets_and_clears_require(world: World) -> None:
     assert trust(world.a)[mid]["require"] is False
 
 
-@D2
 def test_cli_machine_trust_refuses_another_fingerprint(world: World) -> None:
     _a_knows_b(world)
     before = _trust_bytes(world.a)
@@ -363,7 +351,6 @@ def test_cli_machine_trust_refuses_another_fingerprint(world: World) -> None:
     assert _trust_bytes(world.a) == before
 
 
-@D2
 def test_cli_machine_trust_refuses_a_corrupt_config(world: World) -> None:
     fp = _a_knows_b(world)
     world.a.write_corrupt_config()

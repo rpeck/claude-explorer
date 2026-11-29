@@ -528,7 +528,11 @@ def test_a_member_whose_header_lies_about_its_size_is_refused(world: World) -> N
 
 
 def test_an_encrypted_bundle_from_before_round_2_still_decrypts(world: World) -> None:
+    import io
     import shutil
+    import zipfile
+
+    from backend import machines
 
     # backend/tests/fixtures/machines/README.md: made at 124fccaf, no scrypt
     # parameters in its header (A2 security round 2, S6).
@@ -536,13 +540,19 @@ def test_an_encrypted_bundle_from_before_round_2_still_decrypts(world: World) ->
     dest = world.tmp / "v1.cebundle"
     shutil.copyfile(fixture, dest)
 
-    result = world.a.import_(dest, passphrase="synthetic fixture pass")
+    # The old key parameters still decrypt the bundle.
+    plain = io.BytesIO()
+    with open(dest, "rb") as fh:
+        machines._decrypt(fh, plain, "synthetic fixture pass")
+    names = zipfile.ZipFile(plain).namelist()
+    assert "machines/46b6aaee-ff4b-4cb3-a561-8ee694d67501/manifest.json" in names
 
-    assert result.machine_id == "46b6aaee-ff4b-4cb3-a561-8ee694d67501"
-    assert "a2f6f6f6-0000-4000-8000-000000000006" in world.a.rows("CLAUDE_CODE")
-    assert "fixturevonekdfword" in world.a.detail_text(
-        "a2f6f6f6-0000-4000-8000-000000000006"
-    )
+    # It has no `created` time and no signature (D2), so the import refuses
+    # it after a good decrypt (not as a wrong passphrase) and writes nothing.
+    with pytest.raises(machines.BundleError) as err:
+        world.a.import_(dest, passphrase="synthetic fixture pass")
+    assert err.value.reason in ("not_a_bundle", "unsigned")
+    assert "a2f6f6f6-0000-4000-8000-000000000006" not in world.a.rows("CLAUDE_CODE")
 
 
 # ---------------------------------------------------------------------------

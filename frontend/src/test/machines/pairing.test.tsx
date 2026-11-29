@@ -10,7 +10,7 @@
  * `X-Claude-Explorer-Action: machines`. A machine with no recorded key shows
  * "No signed data yet" and no pairing controls.
  *
- * Every test here fails on the code before D2: `it.fails`, D2 signing.
+ * Every test here failed on the code before D2 (the pairing UI is new).
  * Synthetic data only.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -127,8 +127,7 @@ beforeEach(() => {
 })
 
 describe('pairing in the Machines dialog', () => {
-  // D2 signing
-  it.fails('shows this machine and the other machine fingerprints with the compare text', async () => {
+  it('shows this machine and the other machine fingerprints with the compare text', async () => {
     serve()
     const el = await section()
 
@@ -137,8 +136,7 @@ describe('pairing in the Machines dialog', () => {
     expect(el).toHaveTextContent(OTHER_FP)
   })
 
-  // D2 signing
-  it.fails('offers "Require this key", off by default, with its warning', async () => {
+  it('offers "Require this key", off by default, with its warning', async () => {
     serve()
     const el = await section()
 
@@ -147,8 +145,7 @@ describe('pairing in the Machines dialog', () => {
     expect(el).toHaveTextContent(WARNING)
   })
 
-  // D2 signing
-  it.fails('Pair sends the shown fingerprint and require off, with the action header', async () => {
+  it('Pair sends the shown fingerprint and require off, with the action header', async () => {
     serve()
     const user = userEvent.setup()
     const el = await section()
@@ -162,8 +159,7 @@ describe('pairing in the Machines dialog', () => {
     expect(req.body).toEqual({ require: false, fingerprint: OTHER_FP })
   })
 
-  // D2 signing
-  it.fails('Pair with the checkbox on sends require true', async () => {
+  it('Pair with the checkbox on sends require true', async () => {
     serve()
     const user = userEvent.setup()
     const el = await section()
@@ -175,8 +171,7 @@ describe('pairing in the Machines dialog', () => {
     expect(trustRequests()[0].body).toEqual({ require: true, fingerprint: OTHER_FP })
   })
 
-  // D2 signing
-  it.fails('a changed key shows the warning, and Pair accepts the new key', async () => {
+  it('a changed key shows the warning, and Pair accepts the new key', async () => {
     serve({ key_changed: { fingerprint: OLD_FP, seen: '2026-11-29T10:00:00+00:00' } })
     const user = userEvent.setup()
     const el = await section()
@@ -191,8 +186,7 @@ describe('pairing in the Machines dialog', () => {
     expect(trustRequests()[0].body).toEqual({ require: false, fingerprint: OTHER_FP })
   })
 
-  // D2 signing
-  it.fails('a machine with no recorded key shows "No signed data yet" and no pairing controls', async () => {
+  it('a machine with no recorded key shows "No signed data yet" and no pairing controls', async () => {
     serve()
     const el = await section()
 

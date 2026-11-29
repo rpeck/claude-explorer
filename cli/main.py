@@ -973,6 +973,9 @@ def archive_import(path: Path, passphrase: bool) -> None:
         raise click.ClickException(str(exc)) from exc
     counts = ", ".join(f"{n} {k}" for k, n in result.counts.items())
     click.echo(f"Imported from {result.label or 'Machine ' + result.machine_id[:8]}: {counts}")
+    click.echo(f"Signing key: {result.fingerprint}")
+    if result.key_warning:
+        click.echo(f"warning: {result.key_warning}", err=True)
     for warning in result.warnings:
         click.echo(f"warning: {warning}", err=True)
     _reindex_after_import()
@@ -1022,7 +1025,7 @@ def archive_remove_shared(yes: bool) -> None:
 
 @main.group()
 def machine() -> None:
-    """This machine's name in a shared archive (issue #92)."""
+    """This machine's name and signing key in a shared archive (issue #92)."""
 
 
 @machine.command("label")
@@ -1037,6 +1040,35 @@ def machine_label(text: str) -> None:
     except (ValueError, machines.WriteBlocked) as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(f"This machine: {info.label}")
+
+
+@machine.command("fingerprint")
+def machine_fingerprint() -> None:
+    """Print this machine's signing-key fingerprint (made on first need)."""
+    from backend import machine_keys
+
+    fp = machine_keys.own_fingerprint(create=True)
+    if fp is None:
+        raise click.ClickException("This machine has no signing key, and none can be made.")
+    click.echo(fp)
+
+
+@machine.command("trust")
+@click.argument("machine_id")
+@click.option("--fingerprint", "fp", required=True,
+              help="The fingerprint that the Machines dialog on that machine shows")
+@click.option("--require/--no-require", default=False,
+              help="Refuse data from that machine that has another key (default: accept it with a warning)")
+def machine_trust(machine_id: str, fp: str, require: bool) -> None:
+    """Pair another machine: check its key fingerprint, and require that key or not."""
+    from backend import machine_keys, machines
+
+    _archive_settings(writes=False)  # a corrupt config refuses, as for the route
+    try:
+        info = machines.set_machine_trust(machine_id, require=require, fingerprint=fp.strip().lower())
+    except (ValueError, machine_keys.TrustConflict) as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Paired {info.label}: {info.fingerprint}, require this key: {'on' if info.require_key else 'off'}")
 
 
 @main.command("install-watcher")

@@ -44,7 +44,98 @@ function ownLabelValue(info: MachineInfo | undefined): string {
   return info.label === `Machine ${info.machine_id.slice(0, 8)}` ? '' : info.label
 }
 
-function MachineRow({ info, onSaved }: { info: MachineInfo; onSaved: () => void }) {
+/**
+ * D2 pairing, one per other machine (UX.md → "Signed data and pairing").
+ * The user compares both fingerprints with the dialog on the other machine.
+ * "Pair" sends the fingerprint shown here; the server refuses (409) any
+ * other, so a stale dialog cannot pair a key that the user did not see.
+ */
+function MachinePairing({
+  info,
+  thisFingerprint,
+  onSaved,
+}: {
+  info: MachineInfo
+  thisFingerprint: string | null
+  onSaved: () => void
+}) {
+  const changed = info.key_changed ?? null
+  // With "Require" on, `changed` is the refused key: it is the one to compare and accept.
+  const refused = Boolean(changed && info.require_key)
+  const shown = refused ? changed?.fingerprint : info.fingerprint
+  const [requireKey, setRequireKey] = useState(Boolean(info.require_key))
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const id = info.machine_id
+  if (!shown) {
+    return (
+      <p data-testid={`machine-no-key-${id}`} className="basis-full text-xs text-zinc-500">
+        No signed data yet
+      </p>
+    )
+  }
+  const pair = async () => {
+    setError(null)
+    setBusy(true)
+    try {
+      await api.setMachineTrust(id, requireKey, shown)
+      onSaved()
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div data-testid={`machine-pairing-${id}`} className="basis-full space-y-1 pl-2 text-xs">
+      {changed && (
+        <p role="alert" data-testid={`machine-key-changed-${id}`} className="text-amber-700 dark:text-amber-400">
+          {refused
+            ? `Explorer refused data from ${info.label}: it has another signing key (${changed.fingerprint}) than the key you require (${info.fingerprint}). If you reinstalled Explorer on ${info.label}, compare the new key and pair again.`
+            : `The signing key of ${info.label} changed (old ${changed.fingerprint}, new ${info.fingerprint}). If you did not reinstall Explorer on that machine, someone else may have sent this data.`}
+        </p>
+      )}
+      <div className="grid grid-cols-[auto_1fr] gap-x-2">
+        <span className="text-zinc-500">This machine</span>
+        <code data-testid={`machine-this-fingerprint-${id}`} className="break-all font-mono">
+          {thisFingerprint ?? '…'}
+        </code>
+        <span className="text-zinc-500">{info.label}</span>
+        <code data-testid={`machine-fingerprint-${id}`} className="break-all font-mono">
+          {shown}
+        </code>
+      </div>
+      <p>Compare these with the Machines dialog on {info.label}. They must match.</p>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          data-testid={`machine-require-key-${id}`}
+          checked={requireKey}
+          onChange={(e) => setRequireKey(e.target.checked)}
+        />
+        Require this key for {info.label}
+      </label>
+      <p className="text-zinc-500">
+        When this is on, Explorer refuses data from {info.label} that has another key. If you reinstall Explorer on{' '}
+        {info.label}, or its key file is lost, pair again here before its data can come in.
+      </p>
+      <Button size="sm" data-testid={`machine-pair-${id}`} disabled={busy} onClick={() => void pair()}>
+        Pair
+      </Button>
+      {error && <span role="alert" className="text-red-600">{error}</span>}
+    </div>
+  )
+}
+
+function MachineRow({
+  info,
+  thisFingerprint,
+  onSaved,
+}: {
+  info: MachineInfo
+  thisFingerprint: string | null
+  onSaved: () => void
+}) {
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(info.label)
   const [error, setError] = useState<string | null>(null)
@@ -102,6 +193,23 @@ function MachineRow({ info, onSaved }: { info: MachineInfo; onSaved: () => void 
         </Button>
       )}
       {error && <span role="alert" className="text-xs text-red-600">{error}</span>}
+      {info.is_this_machine ? (
+        info.fingerprint && (
+          <p className="basis-full text-xs text-zinc-500">
+            Signing key{' '}
+            <code data-testid="this-machine-fingerprint" className="break-all font-mono">
+              {info.fingerprint}
+            </code>
+          </p>
+        )
+      ) : (
+        <MachinePairing
+          key={`${info.fingerprint}:${info.require_key}:${info.key_changed?.fingerprint}`}
+          info={info}
+          thisFingerprint={thisFingerprint}
+          onSaved={onSaved}
+        />
+      )}
     </li>
   )
 }
@@ -253,7 +361,9 @@ export function MachinesSettings() {
       const result = await api.importBundle(importFile, importPassphrase || null)
       const counts = Object.entries(result.counts).map(([k, n]) => `${n} ${k}`).join(', ')
       const from = result.label || `Machine ${result.machine_id.slice(0, 8)}`
-      setImportResult([`Imported from ${from}: ${counts}`, ...result.warnings].join('\n'))
+      const key = result.fingerprint ? [`Signing key: ${result.fingerprint}`] : []
+      const keyWarning = result.key_warning ? [result.key_warning] : []
+      setImportResult([`Imported from ${from}: ${counts}`, ...key, ...keyWarning, ...result.warnings].join('\n'))
       refresh()
     } catch (e) {
       setImportResult(`Import refused: ${errorText(e)}`)
@@ -294,7 +404,12 @@ export function MachinesSettings() {
         </label>
         <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
           {machines.data?.machines.map((m) => (
-            <MachineRow key={`${m.machine_id}:${m.label}`} info={m} onSaved={refresh} />
+            <MachineRow
+              key={`${m.machine_id}:${m.label}`}
+              info={m}
+              thisFingerprint={machines.data?.this_fingerprint ?? null}
+              onSaved={refresh}
+            />
           ))}
         </ul>
       </div>

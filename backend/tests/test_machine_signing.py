@@ -22,8 +22,8 @@ routes and the CLI are in ``test_machine_trust_routes.py``).
 - **S4:** ``~/.claude-explorer/machine-keys.json`` records the first key of each
   machine; another key is accepted with a warning (``require`` false) or refused.
 
-Every test that fails on the code before D2 is a strict xfail with the reason
-"D2 signing". Synthetic data and tmp homes only (``_machines_env``).
+Some tests failed on the code before D2 (they pin the new rules); the
+others pin what D2 must keep. Synthetic data and tmp homes only (``_machines_env``).
 """
 
 from __future__ import annotations
@@ -53,8 +53,6 @@ from backend.tests._machines_env import (
     member_of,
     tree,
 )
-
-D2 = pytest.mark.xfail(strict=True, reason="D2 signing")
 
 KEY_FILE = "machine-key.pem"
 TRUST_FILE = "machine-keys.json"
@@ -340,7 +338,6 @@ class HashSpy:
 # ===========================================================================
 
 
-@D2
 def test_s1_the_first_export_makes_the_key_once_outside_the_data_folder(
     world: World,
 ) -> None:
@@ -360,7 +357,6 @@ def test_s1_the_first_export_makes_the_key_once_outside_the_data_folder(
     assert not fs_rglob(world.b.data_dir, "*.pem")
 
 
-@D2
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
 def test_s1_the_key_file_has_mode_0600(world: World) -> None:
     _b_two_sessions(world)
@@ -370,7 +366,6 @@ def test_s1_the_key_file_has_mode_0600(world: World) -> None:
     assert stat.S_IMODE(key_path(world.b).stat().st_mode) == 0o600
 
 
-@D2
 def test_s1_the_first_push_makes_the_key(world: World) -> None:
     _push_b(world)
 
@@ -389,7 +384,6 @@ def test_s1_a_shared_folder_pass_in_mode_off_makes_no_key(world: World) -> None:
     assert not key_path(world.a).exists()
 
 
-@D2
 def test_s1_the_fingerprint_is_16_groups_of_4_hex_of_the_raw_public_key(
     world: World,
 ) -> None:
@@ -403,7 +397,6 @@ def test_s1_the_fingerprint_is_16_groups_of_4_hex_of_the_raw_public_key(
     assert len(raw_public(private_key(world.b))) == 32
 
 
-@D2
 @pytest.mark.parametrize("damage", ["missing", "unreadable"])
 def test_s1_a_lost_key_file_makes_a_new_key_with_another_fingerprint(
     world: World, damage: str
@@ -426,7 +419,6 @@ def test_s1_a_lost_key_file_makes_a_new_key_with_another_fingerprint(
     assert base64.b64decode(sig["public_key"]) == raw_public(private_key(world.b))
 
 
-@D2
 def test_s1_no_bundle_shared_file_route_or_log_line_holds_the_private_key(
     world: World, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -487,7 +479,6 @@ def test_s1_no_bundle_shared_file_route_or_log_line_holds_the_private_key(
 # ===========================================================================
 
 
-@D2
 def test_s2_a_bundle_carries_a_valid_signature_over_manifest_and_machine_json(
     world: World,
 ) -> None:
@@ -510,7 +501,6 @@ def test_s2_a_bundle_carries_a_valid_signature_over_manifest_and_machine_json(
     )
 
 
-@D2
 def test_s2_a_signed_bundle_imports_and_the_result_has_the_fingerprint(
     world: World,
 ) -> None:
@@ -525,7 +515,6 @@ def test_s2_a_signed_bundle_imports_and_the_result_has_the_fingerprint(
     assert W1 in world.a.detail_text(S1)
 
 
-@D2
 def test_s2_an_encrypted_bundle_is_signed_too(world: World) -> None:
     _b_two_sessions(world)
     dest = _export(world, "enc.cebundle", passphrase=PASS)
@@ -537,7 +526,6 @@ def test_s2_an_encrypted_bundle_is_signed_too(world: World) -> None:
     assert len(_copies(world, S1)) == 1
 
 
-@D2
 def test_s2_a_bundle_resigned_with_the_contract_message_imports(world: World) -> None:
     # The positive control of the tamper tests: a changed manifest with a fresh,
     # valid signature of the same key passes, so the refusals below come from
@@ -618,7 +606,6 @@ TAMPER = {
 }
 
 
-@D2
 @pytest.mark.parametrize("kind", sorted(TAMPER))
 def test_s2_a_tampered_bundle_is_refused_before_any_write(
     world: World, kind: str
@@ -685,7 +672,6 @@ def _older(created: str, **delta: float) -> str:
     return older.replace("+00:00", "Z") if created.endswith("Z") else older
 
 
-@D2
 def test_s3_a_push_writes_one_signed_manifest_of_every_pushed_file(
     world: World,
 ) -> None:
@@ -726,7 +712,6 @@ def _pull_a(world: World) -> Any:
     return _shared_sync(world.a)
 
 
-@D2
 def test_s3_the_pull_copies_a_file_that_matches_the_manifest(world: World) -> None:
     folder = _push_b(world)
 
@@ -739,7 +724,6 @@ def test_s3_the_pull_copies_a_file_that_matches_the_manifest(world: World) -> No
     assert trust(world.a)[world.b.machine_id]["fingerprint"] == fp_of(world.b)
 
 
-@D2
 def test_a1_a_sig_file_next_to_the_manifest_is_ignored(world: World) -> None:
     folder = _push_b(world)
     (folder / SF_SIG).write_bytes(base64.b64encode(b"\x00" * 64))
@@ -751,7 +735,6 @@ def test_a1_a_sig_file_next_to_the_manifest_is_ignored(world: World) -> None:
     assert report.warnings == []
 
 
-@D2
 def test_s3_a_file_that_differs_is_skipped_and_copied_when_it_matches(
     world: World,
 ) -> None:
@@ -802,7 +785,6 @@ def _plant_session(world: World, folder: Path, session: str, word: str) -> Path:
     return planted
 
 
-@D2
 def test_s3_the_pull_never_copies_a_file_that_the_manifest_does_not_list(
     world: World,
 ) -> None:
@@ -850,7 +832,6 @@ def _damage_folder(world: World, folder: Path, kind: str) -> None:
         raise AssertionError(kind)
 
 
-@D2
 @pytest.mark.parametrize(
     "kind",
     [
@@ -875,7 +856,6 @@ def test_s3_a_folder_without_a_valid_signed_manifest_copies_nothing(
     assert world.b.machine_id not in trust(world.a)
 
 
-@D2
 def test_s3_a_signed_manifest_over_its_limit_copies_nothing(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -893,7 +873,6 @@ def test_s3_a_signed_manifest_over_its_limit_copies_nothing(
     assert len(report.warnings) == 1, report.warnings
 
 
-@D2
 def test_s3_a_folder_whose_manifest_names_another_machine_copies_nothing(
     world: World,
 ) -> None:
@@ -910,7 +889,6 @@ def test_s3_a_folder_whose_manifest_names_another_machine_copies_nothing(
     assert fake not in trust(world.a)
 
 
-@D2
 def test_s3_a_file_that_left_the_manifest_is_not_deleted(world: World) -> None:
     folder = _push_b(world)
     _pull_a(world)
@@ -929,7 +907,6 @@ def test_s3_a_file_that_left_the_manifest_is_not_deleted(world: World) -> None:
     assert S2 in world.a.rows("CLAUDE_CODE")
 
 
-@D2
 def test_s3_an_unchanged_second_push_hashes_no_file(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -950,7 +927,6 @@ def test_s3_an_unchanged_second_push_hashes_no_file(
     assert not spy.saw(W2.encode())
 
 
-@D2
 def test_s3_an_unchanged_second_pull_hashes_no_file(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -997,7 +973,6 @@ def _a_has_m2(world: World) -> tuple[Path, bytes, dict[str, Any]]:
     return folder, m2, read_signed(folder)[2]
 
 
-@D2
 def test_a2_an_older_shared_manifest_copies_nothing_and_warns(world: World) -> None:
     folder, m2, manifest = _a_has_m2(world)
     # An older, validly signed manifest that lists one more file.
@@ -1022,7 +997,6 @@ def test_a2_an_older_shared_manifest_copies_nothing_and_warns(world: World) -> N
     assert again.warnings == []
 
 
-@D2
 def test_a2_putting_back_the_older_manifest_with_its_files_copies_nothing(
     world: World,
 ) -> None:
@@ -1067,7 +1041,6 @@ BASE_FIELDS = {
 }
 
 
-@D2
 def test_a2_an_older_bundle_keeps_the_newer_json_and_still_appends_jsonl(
     world: World,
 ) -> None:
@@ -1130,7 +1103,6 @@ def _check_first_record(world: World) -> None:
     assert not fs_rglob(world.shared, TRUST_FILE)
 
 
-@D2
 def test_s4_a_first_bundle_records_the_key_with_require_off(world: World) -> None:
     _b_two_sessions(world)
 
@@ -1139,7 +1111,6 @@ def test_s4_a_first_bundle_records_the_key_with_require_off(world: World) -> Non
     _check_first_record(world)
 
 
-@D2
 def test_s4_first_shared_folder_data_records_the_key_with_require_off(
     world: World,
 ) -> None:
@@ -1150,7 +1121,6 @@ def test_s4_first_shared_folder_data_records_the_key_with_require_off(
     _check_first_record(world)
 
 
-@D2
 def test_s4_the_same_key_later_is_accepted_and_changes_nothing(world: World) -> None:
     _b_two_sessions(world)
     world.a.import_(_export(world, "b1.cebundle"))
@@ -1164,7 +1134,6 @@ def test_s4_the_same_key_later_is_accepted_and_changes_nothing(world: World) -> 
     assert len(_copies(world, S3)) == 1
 
 
-@D2
 def test_s4_a_bundle_with_another_key_and_require_off_is_accepted_with_a_warning(
     world: World,
 ) -> None:
@@ -1189,7 +1158,6 @@ def test_s4_a_bundle_with_another_key_and_require_off_is_accepted_with_a_warning
     assert rec["changed"]["seen"]
 
 
-@D2
 def test_s4_a_hand_signed_bundle_with_another_key_gives_the_warning(
     world: World,
 ) -> None:
@@ -1209,7 +1177,6 @@ def test_s4_a_hand_signed_bundle_with_another_key_gives_the_warning(
     assert trust(world.a)[world.b.machine_id]["changed"]["fingerprint"] == old
 
 
-@D2
 def test_s4_a_bundle_with_another_key_and_require_on_is_refused(world: World) -> None:
     from backend import machines
 
@@ -1253,7 +1220,6 @@ def _b_new_key_and_push(world: World) -> Any:
     return impostor
 
 
-@D2
 def test_s4_shared_folder_data_with_another_key_and_require_off_is_accepted_with_a_warning(
     world: World,
 ) -> None:
@@ -1275,7 +1241,6 @@ def test_s4_shared_folder_data_with_another_key_and_require_off_is_accepted_with
     assert rec["changed"]["fingerprint"] == old
 
 
-@D2
 def test_s4_shared_folder_data_with_another_key_and_require_on_is_refused(
     world: World,
 ) -> None:

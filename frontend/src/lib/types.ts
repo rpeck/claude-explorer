@@ -719,11 +719,21 @@ export class ApiError extends Error {
   }
 }
 // Issue #92: the Machines settings (backend/routers/machines.py).
+/** D2: the other key of a machine: the old one (an accepted change), or the refused one. */
+export interface KeyChanged {
+  fingerprint: string
+  seen?: string | null
+}
+
 export interface MachineInfo {
   machine_id: string
   label: string
   is_this_machine: boolean
   session_count: number
+  /** This machine: its own fingerprint. Another machine: the recorded key; null before signed data. */
+  fingerprint?: string | null
+  require_key?: boolean
+  key_changed?: KeyChanged | null
 }
 
 export interface CloudSyncBlock {
@@ -733,6 +743,8 @@ export interface CloudSyncBlock {
 
 export interface MachinesResponse {
   this_machine_id: string | null
+  /** D2: this machine's signing-key fingerprint. */
+  this_fingerprint?: string | null
   machines: MachineInfo[]
   shared_archive_dir: string | null
   shared_archive_block: CloudSyncBlock | null
@@ -765,6 +777,9 @@ export interface ImportResult {
   label?: string | null
   counts: Record<string, number>
   warnings: string[]
+  /** D2: the fingerprint of the key that signed the bundle. */
+  fingerprint?: string
+  key_warning?: string | null
 }
 
 export interface SharedFolderState {
