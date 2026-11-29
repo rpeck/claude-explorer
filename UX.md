@@ -1082,13 +1082,115 @@ leaves each machine. Nothing leaves a machine by default.
   - When a cloud client syncs the folder, Claude Explorer writes nothing there
     until you click "Allow writes in this <provider> folder". The copy from
     the other machines still runs.
-  - A file whose last line is not complete gets its complete lines now, and
-    the rest on a later pass.
+  - The push writes only complete lines. The pull copies a file only when it
+    equals its entry in the machine's signed list (see "Signed data and
+    pairing"), so a file that the cloud client is still delivering waits for
+    a later pass.
   - "Remove this machine's folder" (with a confirmation) deletes only
     `<shared>/machines/<own id>/`. What other machines copied stays with them.
     It removes nothing when that folder is a symbolic link, is outside the
     shared folder, or is inside the data folder.
     With the mode still "Export", the next pass sends the files again.
+- **Signed data and pairing (D2):** without a signature, a bundle or anyone
+  who can write the shared folder could claim the id of another of your
+  machines and change what Explorer shows for it. So every machine signs
+  what it sends, and Explorer refuses unsigned data.
+  - **The key:** each machine has its own signing key in
+    `~/.claude-explorer/machine-key.pem` (mode 0600). Explorer makes it on
+    first need: the first export, the first push, or the first time the
+    Machines dialog opens. The key never goes into the data folder, a
+    bundle, the shared folder, a log, the API, or MCP. If the file is lost,
+    Explorer makes a new key, and the other machines see a key change.
+  - **The fingerprint:** 16 groups of 4 hex characters, for example
+    `3f2a-…-91c0`. The Machines dialog shows this machine's fingerprint, and
+    `claude-explorer machine fingerprint` prints it.
+  - **Bundles:** each export signs the bundle. An import refuses, before it
+    writes anything: a bundle with no valid signature ("This bundle has no
+    valid signature. Claude Explorer imports only signed bundles."), a bundle
+    changed after the export (the signature does not match), and a bundle
+    with a key that the rule below refuses. The result shows the
+    fingerprint of the key that signed it.
+  - **Shared folder:** each push writes one file, `signed-manifest.json`. It
+    holds the list of every file of the machine's folder (with its size and
+    SHA-256) and the signature of that list, so a sync client can never
+    deliver the list without its signature. A pull copies nothing from a
+    folder with no signed list, a bad signature, or a list for another
+    machine, and gives one warning. It copies a file only when its bytes
+    equal the list. A file that differs waits: no warning on the first pass,
+    one warning when it still differs on the next pass. A file that the list
+    does not name is never copied. A file that leaves the list stays in the
+    archive. Explorer hashes a file again only when its size or modified time
+    changed.
+  - **What a push signs:** only the bytes that this machine copied from its
+    own session files, hashed from those files, never from the shared folder.
+    When the shared copy of a file does not hold those bytes (someone changed
+    it during the push), the file is left out of the signed list, with a
+    warning, and the next push writes it again.
+  - **Size:** the signed list may be at most 16 MiB (about 100,000 files).
+    A push whose list would be bigger writes no new list, keeps the old one,
+    and gives a warning that names `MAX_SIGNED_LIST_BYTES`.
+  - **No rollback:** someone who can write the shared folder could put back
+    an older signed list with its older files, or you could import an older
+    bundle again. Each signed list and each bundle carries the time that the
+    sending machine made it. Explorer only compares that time with earlier
+    times from the same machine, so a wrong clock on one machine affects
+    only that machine's own data.
+    - **A time from the future:** data whose time is more than 24 hours after
+      this machine's clock is refused, so that a false time cannot shut out
+      the real machine's later data. The shared folder copies nothing, with
+      this warning: "The shared folder holds data from <label> with a time
+      more than 24 hours after this machine's clock. Explorer skipped it." A
+      bundle import is refused ("This bundle was made more than 24 hours
+      after this machine's time: its clock is wrong, or someone else made
+      it."), and nothing is written.
+    - **Older data with another key** (older than the newest data of the
+      recorded key) still comes in, so a false time from another key cannot
+      shut out the real machine. It never changes the recorded key and gives
+      no key-change warning. Its session lines append, and a `.json` file
+      that differs goes into a revision file; the archive keeps its copy.
+    - **Pairing** (or an accepted key change) forgets the times of the other
+      keys.
+    - **Shared folder:** a list older than the last one that Explorer
+      accepted from that machine with the same key copies nothing, with this warning: "The
+      shared folder holds older data from <label> than this archive already
+      has. Explorer skipped it." The same list again is accepted.
+    - **Bundles:** an older bundle than the newest one imported from that
+      machine still adds its session lines (append-only). Its `.json` files
+      (for example a session title or a Cowork sidecar) never replace the
+      archive's newer copies: they go into revision files, and the import
+      result says how many. Its label does not replace the newer one either.
+    - **Every `.json` copy keeps its history:** when a bundle or the shared
+      folder replaces a `.json` file, the old bytes go into a revision file
+      first.
+    - **A bundle is read once:** the import copies an unencrypted bundle into
+      its temp folder first, and checks and adds only that copy.
+  - **The first signed data** from a machine records its key, in
+    `~/.claude-explorer/machine-keys.json` (local to this machine).
+  - **Another key** later, with "Require this key" off: Explorer accepts the
+    data with this warning (in the import result, in the shared-folder pass,
+    and in the Machines dialog until you pair again): "The signing key of
+    <label> changed (old <fp>, new <fp>). If you did not reinstall Explorer
+    on that machine, someone else may have sent this data."
+  - **Another key** with "Require this key" on: Explorer refuses the data and
+    shows the refused fingerprint in the Machines dialog.
+  - **This machine's own id** in incoming data is refused, whatever the key.
+  - **Pairing** (the Machines dialog, one row per other machine):
+    - The row shows this machine's fingerprint and the other machine's key,
+      with "Compare these with the Machines dialog on <label>. They must
+      match."
+    - The checkbox "Require this key for <label>" is off by default, with this
+      warning: "When this is on, Explorer refuses data from <label> that has
+      another key. If you reinstall Explorer on <label>, or its key file is
+      lost, pair again here before its data can come in."
+    - "Pair" saves the checkbox. When the row shows a changed or refused key,
+      "Pair" accepts the key that the row shows and clears the warning.
+    - The server pairs only the fingerprint that the row showed (HTTP 409 for
+      another), so a dialog that is out of date cannot pair a key that you
+      did not see.
+    - A machine with no signed data yet shows "No signed data yet", and no
+      pairing controls.
+    - CLI: `claude-explorer machine trust <id> --fingerprint <fp>
+      [--require | --no-require]`.
 - **One session on two machines:** one row.
   - This machine's copy (live, or in its own archive folder) always shows.
   - Among the copies of other machines: when one copy is a prefix of the
@@ -1105,7 +1207,8 @@ leaves each machine. Nothing leaves a machine by default.
   `machine_label`.
 - **Not yet:** links across machines (`bridge-session`). They wait for the
   recorded cross-machine test (TESTING.md §11).
-- Code: `backend/machines.py`, `backend/routers/machines.py`, the duplicate
+- Code: `backend/machines.py`, `backend/machine_keys.py` (the key and the
+  trust rule), `backend/routers/machines.py`, the duplicate
   rule `pick_copies` in `backend/archive_sync.py`,
   `frontend/src/components/settings/MachinesSettings.tsx`.
 

@@ -4,6 +4,9 @@ Every POST and PUT follows the ``POST /api/shutdown`` rules: the header
 ``X-Claude-Explorer-Action: machines`` (which needs a preflight that the
 server never answers) and an Origin check against the Host guard's
 allowlist. A corrupt config refuses them (503).
+
+Pairing (D2, ``PUT /machines/{id}/trust``) writes only the trust file in
+``~/.claude-explorer``, not ``data_dir``, so the cloud-sync gate does not apply.
 """
 
 from __future__ import annotations
@@ -26,10 +29,10 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from starlette.background import BackgroundTask
 
-from .. import machines
+from .. import machine_keys, machines
 from ..config import Settings, get_settings
 from ..deps import refuse_if_config_corrupt
 from ..long_paths import display_path, has_trailing_dot_or_space, real_path
@@ -72,8 +75,11 @@ async def get_machines() -> dict[str, Any]:
     infos = await asyncio.to_thread(machines.list_machines)
     get_settings.cache_clear()
     settings = get_settings()
+    own = next((i for i in infos if i.is_this_machine), None)
     return {
-        "this_machine_id": next((i.machine_id for i in infos if i.is_this_machine), None),
+        "this_machine_id": own.machine_id if own else None,
+        # S1: the public fingerprint only; the private key never leaves the key file.
+        "this_fingerprint": own.fingerprint if own else None,
         "machines": [i.model_dump() for i in infos],
         **_shared_state(settings),
     }
@@ -225,6 +231,29 @@ async def post_remove_shared(body: RemoveBody, settings: Settings = Depends(guar
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"removed": True}
+
+
+class TrustBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    require: StrictBool
+    #: The fingerprint that the dialog showed, which the user compared.
+    fingerprint: str = Field(pattern=f"^{machine_keys.FINGERPRINT_RE.pattern}$")
+
+
+@router.put("/machines/{machine_id}/trust", response_model=machines.MachineInfo,
+            summary="Pair another machine: require its signing key, or not",
+            responses={409: {"description": "The fingerprint is not a key that pairing would accept"},
+                       422: {"description": "A bad body, machine id, or this machine's own id"},
+                       503: {"description": "Config file is corrupt; refuse to write"}})
+async def put_trust(machine_id: str, body: TrustBody, _: Settings = Depends(guard)) -> machines.MachineInfo:
+    try:
+        return await asyncio.to_thread(machines.set_machine_trust, machine_id, require=body.require,
+                                       fingerprint=body.fingerprint)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except machine_keys.TrustConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 # Last: "/machines/{machine_id}/label" must not catch "/machines/self/label".

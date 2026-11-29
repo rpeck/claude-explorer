@@ -15,6 +15,11 @@ Nothing leaves a machine by default: the export rules
 (``~/.claude-explorer/export-rules.json``) start in mode "off". An import
 and a pull only add and append (CLAUDE.md principle 2).
 
+Both transports are signed (D2): a bundle carries ``signature.json``, and
+a push writes one signed ``signed-manifest.json``. Unsigned data is
+refused, and older signed data never rolls a newer copy back.
+``backend.machine_keys`` holds the key and the trust rule.
+
 The MCP closure imports this module through ``backend.write_gate``, so the
 heavy imports (``cryptography``, the store, the readers) stay inside the
 functions.
@@ -29,6 +34,7 @@ import logging
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import time
@@ -36,14 +42,14 @@ import unicodedata
 import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import IO, TYPE_CHECKING, Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend import archive_sync as _archive
-from backend import long_paths
+from backend import long_paths, machine_keys
 from backend.archive_sync import (
     LOCK_FILE_NAME,
     MACHINE_FILE,
@@ -89,6 +95,16 @@ RULES_FILE = "export-rules.json"
 STATE_FILE = "export-state.json"
 LABELS_FILE = "machine-labels.json"
 MANIFEST_FILE = "manifest.json"
+#: The signature of a bundle (S2), next to its manifest.json.
+SIGNATURE_FILE = "signature.json"
+#: The signed list of a machine folder in the shared folder (S3, amendment A1: one file,
+#: the list and its signature together, so a sync client cannot deliver one without the other).
+SHARED_MANIFEST = "signed-manifest.json"
+SHARED_MANIFEST_VERSION = 2
+_BUNDLE_SIG_PREFIX = b"CEXB-SIG1\n"
+_SHARED_SIG_PREFIX = b"CESF-SIG2\n"
+#: B6: the size limit of ``signed-manifest.json`` (MAX_MANIFEST_BYTES stays for bundle manifests).
+MAX_SIGNED_LIST_BYTES = 16 << 20
 #: An encrypted bundle starts with this. Then format 2: the marker b"\x00KDF", log2(N), r, p
 #: of scrypt, the salt, the nonce prefix, the frames. Format 1 (before the
 #: parameters were recorded, N=2^15, r=8, p=1): the salt right after the magic.
@@ -104,11 +120,16 @@ MAX_LABEL = 64
 PARTS = ("claude-code", "cowork", "codex")
 #: Under this machine's folder: the copy metadata of the push to the shared folder.
 PUSH_STATE_DIR = "shared-push"
+#: In PUSH_STATE_DIR: (size, mtime_ns, sha256) of each pushed file, and the last signed list.
+PUSH_HASHES_FILE = "signed-hashes.json"
+#: In ~/.claude-explorer: one file per other machine, the hashes that a pull checked.
+PULL_STATE_DIR = "shared-pull"
 
 Source = Literal["claude-code", "cowork", "codex"]
 BundleReason = Literal[
     "export_off", "not_a_bundle", "bad_hash", "passphrase_required",
     "bad_passphrase", "own_machine", "missing_base", "not_encrypted", "too_large", "bad_kdf",
+    "unsigned", "bad_signature", "key_refused", "no_key", "bad_time",
 ]
 
 _CHUNK = 1 << 20
@@ -139,6 +160,12 @@ class BundleError(Exception):
         "not_encrypted": "You gave a passphrase, but this bundle is not encrypted.",
         "too_large": "The bundle is over a size limit.",
         "bad_kdf": "The encryption parameters of this bundle are out of range.",
+        "unsigned": "This bundle has no valid signature. Claude Explorer imports only signed bundles.",
+        "bad_signature": "The signature of this bundle does not match its contents: it was changed after the export.",
+        "key_refused": "This bundle has another signing key than the one you require for its machine.",
+        "no_key": "This machine has no signing key, and none can be made.",
+        "bad_time": "This bundle was made more than 24 hours after this machine's time: its clock is wrong, "
+                    "or someone else made it.",
     }
 
     def __init__(self, reason: BundleReason, detail: str | None = None) -> None:
@@ -671,21 +698,33 @@ def _write_part(zf: zipfile.ZipFile, name: str, part: _Part) -> str:
     return h.hexdigest()
 
 
+def _bundle_message(manifest: bytes, machine: bytes) -> bytes:
+    """What a bundle signature signs (S2): manifest.json lists the hash of every file."""
+    return _BUNDLE_SIG_PREFIX + hashlib.sha256(manifest).digest() + hashlib.sha256(machine).digest()
+
+
 def export_bundle(dest: Path, *, passphrase: str | None = None, full: bool = False) -> ExportResult:
     """Write a bundle of this machine's allowed sessions to ``dest`` (a file or a folder).
 
     Incremental by default: a file that an earlier export carried gets only
     its new bytes (``export-state.json``). ``full`` carries everything.
+    The bundle is signed with this machine's key (S2), made on first need.
     """
     if load_export_rules().mode != "export":
         raise BundleError("export_off")
     mid, parts = _plan(full)
     if mid is None:
         raise BundleError("export_off", "This machine has no id yet.")
+    try:
+        machine_keys.signing_key(create=True)
+    except OSError as exc:
+        raise BundleError("no_key", f"Cannot make this machine's signing key: {error_text(exc)}") from exc
     dest = Path(dest)
     if dest.is_dir():
         dest = dest / default_bundle_name()
     label = read_identity()[1]
+    # A2: a later bundle always has a later "created", also after the clock was set back.
+    created = _created_after((_read_meta(_state_path()) or {}).get("created"))
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=".bundle-", dir=dest.parent)
     os.close(fd)
@@ -694,17 +733,24 @@ def export_bundle(dest: Path, *, passphrase: str | None = None, full: bool = Fal
         entries = []
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
             base = f"{MACHINES_DIR}/{mid}"
-            zf.writestr(f"{base}/{MACHINE_FILE}", json.dumps(
-                {"version": 1, "machine_id": mid, "label": label}, indent=2, ensure_ascii=False))
+            machine_bytes = json.dumps({"version": 1, "machine_id": mid, "label": label},
+                                       indent=2, ensure_ascii=False).encode("utf-8")
+            zf.writestr(f"{base}/{MACHINE_FILE}", machine_bytes)
             for part in parts:
                 sha = _write_part(zf, f"{base}/{part.path}", part)
                 entries.append({"path": part.path, "sha256": sha, "bytes": part.length, "offset": part.offset})
             manifest = {
                 "version": 1, "machine_id": mid, "label": label,
-                "exported_at": datetime.now(UTC).isoformat(),
+                "exported_at": created, "created": created,
                 "encrypted": bool(passphrase), "files": entries,
             }
-            zf.writestr(f"{base}/{MANIFEST_FILE}", json.dumps(manifest, indent=2, ensure_ascii=False))
+            manifest_bytes = json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8")
+            zf.writestr(f"{base}/{MANIFEST_FILE}", manifest_bytes)
+            public, signature = machine_keys.sign(_bundle_message(manifest_bytes, machine_bytes))
+            zf.writestr(f"{base}/{SIGNATURE_FILE}", json.dumps({
+                "version": machine_keys.SIGNATURE_VERSION, "algorithm": machine_keys.ALGORITHM,
+                "public_key": machine_keys.b64(public), "signature": machine_keys.b64(signature),
+            }, indent=2))
         if passphrase:
             enc = tmp.with_name(tmp.name + ".enc")
             try:
@@ -717,12 +763,12 @@ def export_bundle(dest: Path, *, passphrase: str | None = None, full: bool = Fal
             os.replace(tmp, dest)
     finally:
         tmp.unlink(missing_ok=True)
-    _save_state(mid, parts, full)
+    _save_state(mid, parts, full, created)
     return ExportResult(path=str(dest), file_count=len(parts), total_bytes=sum(p.length for p in parts),
                         encrypted=bool(passphrase))
 
 
-def _save_state(mid: str, parts: list[_Part], full: bool) -> None:
+def _save_state(mid: str, parts: list[_Part], full: bool, created: str) -> None:
     files = {} if full else _load_state(mid)
     for p in parts:
         if p.data is not None:
@@ -732,7 +778,8 @@ def _save_state(mid: str, parts: list[_Part], full: bool) -> None:
                              "size": p.size, "mtime_ns": p.mtime_ns}
     path = _state_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_bytes(path, json.dumps({"version": 1, "machine_id": mid, "files": files}).encode("utf-8"))
+    body = {"version": 1, "machine_id": mid, "created": created, "files": files}
+    atomic_write_bytes(path, json.dumps(body).encode("utf-8"))
 
 
 # --- Encryption: scrypt key, AES-GCM frames ---------------------------------------
@@ -849,6 +896,12 @@ class ImportResult(BaseModel):
     label: str | None = None
     counts: dict[str, int]
     warnings: list[str] = Field(default_factory=list)
+    #: The fingerprint of the key that signed the bundle (S2).
+    fingerprint: str
+    #: The key-change warning of the trust rule (S4), else None.
+    key_warning: str | None = None
+    #: A2: .json files of an older bundle that went to a revision; the archive kept its newer copy.
+    older_revisions: int = 0
 
 
 def valid_relpath(rel: str) -> bool:
@@ -904,8 +957,11 @@ def _clean_label(value: object) -> str | None:
         return None
 
 
-def _read_bundle(zf: zipfile.ZipFile) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
-    """``(machine id, manifest, entries)`` of a bundle, checked; else ``not_a_bundle``."""
+def _read_bundle(zf: zipfile.ZipFile) -> tuple[str, dict[str, Any], list[dict[str, Any]], bytes]:
+    """``(machine id, manifest, entries, signed message)`` of a bundle, checked; else ``not_a_bundle``.
+
+    The signed message (S2) comes from the very bytes that were parsed.
+    """
     found = [m for n in zf.namelist()
              if (m := re.fullmatch(rf"{MACHINES_DIR}/([0-9a-f-]{{36}})/{MANIFEST_FILE}", n))]
     if len(found) != 1 or not MACHINE_ID_RE.fullmatch(found[0].group(1)):
@@ -917,13 +973,16 @@ def _read_bundle(zf: zipfile.ZipFile) -> tuple[str, dict[str, Any], list[dict[st
             if zf.getinfo(name).file_size > MAX_MANIFEST_BYTES:
                 raise BundleError("too_large", f"{name.rsplit('/', 1)[-1]} is over MAX_MANIFEST_BYTES "
                                                f"({MAX_MANIFEST_BYTES} bytes).")
-        manifest = json.loads(_read_member(zf, names[0], MAX_MANIFEST_BYTES, "MAX_MANIFEST_BYTES"))
-        machine = json.loads(_read_member(zf, names[1], MAX_MANIFEST_BYTES, "MAX_MANIFEST_BYTES"))
+        manifest_bytes = _read_member(zf, names[0], MAX_MANIFEST_BYTES, "MAX_MANIFEST_BYTES")
+        machine_bytes = _read_member(zf, names[1], MAX_MANIFEST_BYTES, "MAX_MANIFEST_BYTES")
+        manifest = json.loads(manifest_bytes)
+        machine = json.loads(machine_bytes)
     except (KeyError, ValueError, zipfile.BadZipFile) as exc:
         raise BundleError("not_a_bundle") from exc
     if (not isinstance(manifest, dict) or not isinstance(machine, dict)
             or manifest.get("version") != 1 or manifest.get("machine_id") != mid
-            or machine.get("machine_id") != mid or not isinstance(manifest.get("files"), list)):
+            or machine.get("machine_id") != mid or not isinstance(manifest.get("files"), list)
+            or _parse_created(manifest.get("created")) is None):
         raise BundleError("not_a_bundle")
     entries, seen = [], set()
     for e in manifest["files"]:
@@ -937,7 +996,36 @@ def _read_bundle(zf: zipfile.ZipFile) -> tuple[str, dict[str, Any], list[dict[st
             raise BundleError("not_a_bundle")
         seen.add(e["path"])
         entries.append(e)
-    return mid, {**manifest, "label": _clean_label(machine.get("label"))}, entries
+    message = _bundle_message(manifest_bytes, machine_bytes)
+    return mid, {**manifest, "label": _clean_label(machine.get("label"))}, entries, message
+
+
+def _check_signature(zf: zipfile.ZipFile, mid: str, message: bytes) -> bytes:
+    """S2: the public key that signed the bundle; else ``unsigned`` or ``bad_signature``."""
+    name = f"{MACHINES_DIR}/{mid}/{SIGNATURE_FILE}"
+    try:
+        if zf.getinfo(name).file_size > MAX_MANIFEST_BYTES:
+            raise BundleError("unsigned", f"{SIGNATURE_FILE} is over MAX_MANIFEST_BYTES ({MAX_MANIFEST_BYTES} bytes).")
+        data = json.loads(_read_member(zf, name, MAX_MANIFEST_BYTES, "MAX_MANIFEST_BYTES"))
+    except BundleError as exc:
+        if exc.reason == "unsigned":
+            raise
+        raise BundleError("unsigned", str(exc)) from exc  # over the cap on the read
+    except (KeyError, ValueError, zipfile.BadZipFile, OSError, EOFError) as exc:
+        raise BundleError("unsigned") from exc
+    if (not isinstance(data, dict) or data.get("version") != machine_keys.SIGNATURE_VERSION
+            or data.get("algorithm") != machine_keys.ALGORITHM):
+        raise BundleError("unsigned")
+    public = machine_keys.unb64(data.get("public_key"), machine_keys.PUBLIC_KEY_BYTES)
+    signature = machine_keys.unb64(data.get("signature"), machine_keys.SIGNATURE_BYTES)
+    if public is None or signature is None or not machine_keys.verify(public, signature, message):
+        raise BundleError("bad_signature")
+    return public
+
+
+def _label_for(mid: str, claimed: object) -> str:
+    """The label of another machine in a message: the local name, its own label, or "Machine <id8>"."""
+    return _local_labels().get(mid) or _clean_label(claimed) or f"Machine {mid[:8]}"
 
 
 def _too_large(name: str, cap: int, limit: str) -> BundleError:
@@ -1048,14 +1136,17 @@ def _counts() -> dict[str, int]:
 
 
 def _apply(zf: zipfile.ZipFile, bundle: Path, data_dir: Path, mid: str,
-           manifest: dict[str, Any], entries: list[dict[str, Any]]) -> ImportResult:
+           manifest: dict[str, Any], entries: list[dict[str, Any]], fingerprint: str,
+           older: bool) -> ImportResult:
     machine = data_dir / MACHINES_DIR / mid
     lock = ArchiveLock(machine / LOCK_FILE_NAME)
     if not lock.acquire(60.0):
         raise TimeoutError("another copy of this machine's folder is running; try again")
     counts, warnings = _counts(), []
     report = SyncReport()
+    older_revisions = 0
     try:
+        # A2: a bundle older than the newest imported one never rolls a .json copy back.
         for e in entries:
             rel = PurePosixPath(e["path"])
             dest = machine.joinpath(*rel.parts)
@@ -1073,13 +1164,17 @@ def _apply(zf: zipfile.ZipFile, bundle: Path, data_dir: Path, mid: str,
                 if old == data:
                     counts["unchanged"] += 1
                     continue
-                fs_path(dest.parent).mkdir(parents=True, exist_ok=True)
-                if old is not None:  # S5: the old copy stays, as a revision
-                    _keep_json_revision(dest, _side_dir(machine, rel))
-                    counts["revisions"] += 1
-                else:
-                    counts["copied"] += 1
-                atomic_write_bytes(fs_path(dest), data)
+                if old is not None and older:
+                    # The archive keeps its newer copy; the older bytes go to a revision.
+                    if _add_json_revision(dest, _side_dir(machine, rel), data):
+                        counts["revisions"] += 1
+                        older_revisions += 1
+                    else:
+                        counts["unchanged"] += 1
+                    continue
+                # S5: the old copy stays, as a revision.
+                kept = _replace_json(dest, _side_dir(machine, rel), data, old)
+                counts["revisions" if kept else "copied"] += 1
             elif e["offset"] == 0:
                 before = dict(report.counts)
                 sync_stream(report, dest_dir=dest.parent, stem=rel.name[:-6], source_path=bundle,
@@ -1091,23 +1186,50 @@ def _apply(zf: zipfile.ZipFile, bundle: Path, data_dir: Path, mid: str,
                     counts["skipped"] += 1
             else:
                 _apply_part(zf, name, dest, e, counts, warnings)
-        write_machine_marker(machine, mid, manifest.get("label"))
-        atomic_write_bytes(fs_path(machine / MANIFEST_FILE), json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8"))
+        if not older:  # an older bundle does not roll the label or the manifest copy back either
+            write_machine_marker(machine, mid, manifest.get("label"))
+            atomic_write_bytes(fs_path(machine / MANIFEST_FILE),
+                               json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8"))
     finally:
         lock.release()
+    if older_revisions:
+        warnings.append(f"This bundle is older than one already imported from this machine: "
+                        f"{older_revisions} .json file(s) went to a revision, and the archive kept its newer copy.")
     warnings.extend(report.warnings)
-    return ImportResult(machine_id=mid, label=manifest.get("label"), counts=counts, warnings=warnings)
+    return ImportResult(machine_id=mid, label=manifest.get("label"), counts=counts, warnings=warnings,
+                        fingerprint=fingerprint, older_revisions=older_revisions)
 
 
-def _keep_json_revision(dest: Path, side: Path) -> Path:
-    """Move ``dest`` to ``<side>/<stem>.rev-<n>.json`` (the next free n)."""
+def _add_json_revision(dest: Path, side: Path, data: bytes) -> bool:
+    """Write ``data`` as the next ``<stem>.rev-<n>.json`` in ``side``; False when a revision holds it already."""
     stem = dest.name[:-5]
     fs_path(side).mkdir(parents=True, exist_ok=True)
-    taken = [int(m.group(1)) for n in os.listdir(fs_path(side))
-             if n.startswith(stem) and (m := re.fullmatch(r"\.rev-([0-9]+)\.json", n[len(stem):]))]
-    rev = side / f"{stem}.rev-{max(taken, default=0) + 1}.json"
-    os.replace(fs_path(dest), fs_path(rev))
-    return rev
+    taken = []
+    for n in os.listdir(fs_path(side)):
+        m = re.fullmatch(r"\.rev-([0-9]+)\.json", n[len(stem):]) if n.startswith(stem) else None
+        if m is None:
+            continue
+        taken.append(int(m.group(1)))
+        with contextlib.suppress(OSError):
+            if fs_path(side / n).read_bytes() == data:
+                return False
+    atomic_write_bytes(fs_path(side / f"{stem}.rev-{max(taken, default=0) + 1}.json"), data)
+    return True
+
+
+def _replace_json(dest: Path, side: Path, data: bytes, old: bytes | None) -> bool:
+    """Write ``data`` to ``dest``; the old bytes first go to a revision (S5, B4). True when one was kept.
+
+    The one helper of the bundle import and the pull: a ``.json`` copy is
+    never replaced without its old bytes in ``<side>/<stem>.rev-<n>.json``.
+    """
+    kept = False
+    if old is not None:
+        _add_json_revision(dest, side, old)
+        kept = True
+    fs_path(dest.parent).mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(fs_path(dest), data)
+    return kept
 
 
 def _apply_part(zf: zipfile.ZipFile, name: str, dest: Path, e: dict[str, Any],
@@ -1152,7 +1274,8 @@ def import_bundle(src: Path, *, passphrase: str | None = None) -> ImportResult:
     """Add the files of a bundle under ``machines/<its id>/``, append-only.
 
     Every check runs before the first write, so a refused bundle
-    (:class:`BundleError`) writes nothing.
+    (:class:`BundleError`) writes nothing. The last checks are the
+    signature (S2) and the trust rule (S4); the trust file records the key.
     """
     src = Path(src)
     data_dir = get_settings().data_dir
@@ -1182,7 +1305,19 @@ def import_bundle(src: Path, *, passphrase: str | None = None) -> ImportResult:
                 elif passphrase and zipfile.is_zipfile(src):
                     raise BundleError("not_encrypted")
                 else:
-                    zpath = src
+                    # B5: verify and apply one copy, so that a change of the file
+                    # during the import cannot get bytes past the signature.
+                    size = os.fstat(fh.fileno()).st_size
+                    if size > MAX_BUNDLE_BYTES + 2 * MAX_MANIFEST_BYTES:
+                        raise BundleError("too_large", f"The bundle is over MAX_BUNDLE_BYTES ({MAX_BUNDLE_BYTES} bytes).")
+                    _check_free(size, Path(tmp), "the temp folder")
+                    one_volume = _same_volume(Path(tmp), data_dir)
+                    if one_volume:
+                        data_free = _free_bytes(data_dir)
+                    zpath = Path(tmp) / "bundle.zip"
+                    shutil.copyfile(src, zpath)
+                    if one_volume:
+                        temp_bytes = os.stat(zpath).st_size
         except OSError as exc:
             raise BundleError("not_a_bundle", f"Cannot read the bundle: {error_text(exc)}") from exc
         try:
@@ -1190,15 +1325,39 @@ def import_bundle(src: Path, *, passphrase: str | None = None) -> ImportResult:
         except (zipfile.BadZipFile, OSError) as exc:
             raise BundleError("not_a_bundle") from exc
         with zf:
-            mid, manifest, entries = _read_bundle(zf)
+            mid, manifest, entries, message = _read_bundle(zf)
             if mid == own_machine_id():
                 raise BundleError("own_machine")
             _check_sizes(zf, mid, entries, data_dir, temp_bytes, data_free)
             _verify(zf, mid, entries)
-            return _apply(zf, src, data_dir, mid, manifest, entries)
+            public = _check_signature(zf, mid, message)
+            label = _label_for(mid, manifest.get("label"))
+            created = _parse_created(manifest["created"])
+            assert created is not None  # _read_bundle checked it
+            # B2, B3: the time rule first, so that an older bundle never changes the recorded key.
+            when = machine_keys.time_check(mid, "bundle", public, created)
+            if when == "future":
+                raise BundleError("bad_time")
+            older = when in ("older", "older_key")
+            check = (machine_keys.older_key_check if when == "older_key" else machine_keys.check_key)(
+                mid, public, label)
+            if not check.accepted:
+                raise BundleError("key_refused", check.refusal)
+            result = _apply(zf, src, data_dir, mid, manifest, entries, check.fingerprint, older)
+            if when != "older":  # a rollback records nothing; older data of another key advances that key
+                machine_keys.record_time(mid, "bundle", public, created)
+            result.key_warning = check.warning
+            return result
 
 
 # --- Labels -----------------------------------------------------------------------
+
+
+class KeyChanged(BaseModel):
+    """S4: the other key of a machine: the old one (accepted change) or the refused one."""
+
+    fingerprint: str
+    seen: str | None = None
 
 
 class MachineInfo(BaseModel):
@@ -1206,6 +1365,10 @@ class MachineInfo(BaseModel):
     label: str
     is_this_machine: bool
     session_count: int = 0
+    #: This machine: its own fingerprint. Another machine: the recorded key (S4), None before signed data.
+    fingerprint: str | None = None
+    require_key: bool = False
+    key_changed: KeyChanged | None = None
 
 
 def _sanitize_label(label: str | None) -> str | None:
@@ -1327,21 +1490,46 @@ def _session_counts() -> dict[str | None, int]:
     return counts
 
 
-def _info_of(mid: str, counts: dict[str | None, int] | None = None) -> MachineInfo:
+def _info_of(mid: str, counts: dict[str | None, int] | None = None,
+             trust: dict[str, dict[str, Any]] | None = None, own_fp: str | None = None) -> MachineInfo:
     data_dir = get_settings().data_dir
-    return MachineInfo(machine_id=mid, label=shown_label(data_dir, mid),
-                       is_this_machine=mid == own_machine_id(),
-                       session_count=(counts or {}).get(mid, 0))
+    is_own = mid == own_machine_id()
+    if is_own:
+        keys = {"fingerprint": own_fp or machine_keys.own_fingerprint(create=False)}
+    else:
+        keys = machine_keys.trust_view((machine_keys.load_trust() if trust is None else trust).get(mid))
+    return MachineInfo(machine_id=mid, label=shown_label(data_dir, mid), is_this_machine=is_own,
+                       session_count=(counts or {}).get(mid, 0), **keys)
 
 
 def list_machines() -> list[MachineInfo]:
-    """This machine first, then the others by label, then by id."""
+    """This machine first, then the others by label, then by id.
+
+    The first call makes this machine's id and signing key (S1).
+    """
     data_dir = get_settings().data_dir
     own = own_machine_id(create=True)
+    own_fp = machine_keys.own_fingerprint(create=True) if own else None
     ids = [m for m in _machine_ids(data_dir) if m != own]
     counts = _session_counts()
-    others = sorted((_info_of(m, counts) for m in ids), key=lambda i: (_fold(i.label), i.machine_id))
-    return [*([_info_of(own, counts)] if own else []), *others]
+    trust = machine_keys.load_trust()
+    others = sorted((_info_of(m, counts, trust) for m in ids), key=lambda i: (_fold(i.label), i.machine_id))
+    return [*([_info_of(own, counts, trust, own_fp)] if own else []), *others]
+
+
+def set_machine_trust(machine_id: str, *, require: bool, fingerprint: str) -> MachineInfo:
+    """Pairing (S4): save "Require this key" for another machine, for the fingerprint the user saw.
+
+    ``ValueError`` for a bad id, this machine's own id, or a bad
+    fingerprint (HTTP 422); :class:`machine_keys.TrustConflict` when the
+    fingerprint is not a key that pairing would accept (HTTP 409).
+    """
+    if not MACHINE_ID_RE.fullmatch(machine_id or ""):
+        raise ValueError("not a machine id")
+    if machine_id == own_machine_id():
+        raise ValueError("this machine needs no pairing with itself")
+    machine_keys.set_trust(machine_id, require=require, shown_fingerprint=fingerprint)
+    return _info_of(machine_id)
 
 
 # --- The shared sync folder ---------------------------------------------------------
@@ -1403,13 +1591,16 @@ def _push(settings: Settings, own: str, report: SyncReport, lock_timeout_s: floa
         report.skipped_reason = "busy" if lock_timeout_s <= 0 else "timeout"
         return
     try:
-        write_machine_marker(target, own, read_identity()[1])
+        label = read_identity()[1]
+        write_machine_marker(target, own, label)
         state = settings.data_dir / MACHINES_DIR / own / PUSH_STATE_DIR
         real_target = real_path(target)
         warned: set[Path] = set()
+        # B1: the files of this pass -> (their local source, True when this push wrote them).
+        handled: dict[str, tuple[Path, bool]] = {}
         for bpath, src, _session in _allowed_files(load_export_rules()):
             if deadline is not None and time.monotonic() >= deadline:
-                return
+                break  # the signed list still covers what the folder holds now
             rel = PurePosixPath(bpath)
             refusal = _push_refusal(target, real_target, rel)
             if refusal is not None:
@@ -1419,9 +1610,249 @@ def _push(settings: Settings, own: str, report: SyncReport, lock_timeout_s: floa
                     warned.add(path)
                     report.warn(f"shared folder: not written: {path.relative_to(shared).as_posix()} {why}")
                 continue
+            dest = target.joinpath(*rel.parts)
+            before = _stat_key(dest)
             _copy_file(report, target, rel, src, state.joinpath(*rel.parts[:-1]))
+            after = _stat_key(dest)
+            handled[bpath] = (src, after is not None and after != before)
+        _write_signed_manifest(own, label, shared, target, real_target, state, handled, report)
     finally:
         lock.release()
+
+
+def _stat_key(path: Path) -> tuple[int, int, int, int] | None:
+    """What changes when a file is written: size, mtime, inode, ctime (lstat; None when missing)."""
+    try:
+        st = os.lstat(fs_path(path))
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns, st.st_ino, st.st_ctime_ns
+
+
+def _regular_stat(path: Path) -> tuple[int, int] | None:
+    """``(size, mtime_ns)`` of a regular file that is not a symbolic link, else None."""
+    try:
+        st = os.lstat(fs_path(path))
+    except OSError:
+        return None
+    return (st.st_size, st.st_mtime_ns) if stat.S_ISREG(st.st_mode) else None
+
+
+def _sha256_file(path: Path) -> str:
+    """The SHA-256 of a file, read in chunks. S3 hashes a file only when its size or mtime changed."""
+    h = hashlib.sha256()
+    with open(fs_path(path), "rb") as fh:
+        while block := fh.read(_CHUNK):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _shared_message(manifest: bytes) -> bytes:
+    """What the signature of a signed list signs (S3, A1)."""
+    return _SHARED_SIG_PREFIX + hashlib.sha256(manifest).digest()
+
+
+def _parse_created(value: object) -> datetime | None:
+    """A ``created`` time (ISO 8601 with a zone) of signed data, else None (A2)."""
+    if not isinstance(value, str) or len(value) > 64:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else None
+
+
+def _created_after(last: object) -> str:
+    """Now, in UTC, but always after ``last`` (A2: a clock set back must not make new data look old)."""
+    now = datetime.now(UTC)
+    before = _parse_created(last)
+    # A time more than MAX_AHEAD ahead came from a wrong clock; following it would make
+    # every receiver refuse this machine's data (B2), so the clock wins then.
+    if before is not None and now <= before < now + machine_keys.MAX_AHEAD:
+        now = before + timedelta(microseconds=1)
+    return now.astimezone(UTC).isoformat()
+
+
+def _read_state(path: Path) -> dict[str, Any]:
+    data = _read_meta(path)
+    return data if data and data.get("version") == 1 else {"version": 1}
+
+
+def _write_state(path: Path, data: dict[str, Any]) -> None:
+    fs_path(path.parent).mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(fs_path(path), json.dumps(data, ensure_ascii=False).encode("utf-8"))
+
+
+def _sha256_prefix(path: Path, length: int) -> str | None:
+    """The SHA-256 of the first ``length`` bytes of a file; None when it is shorter."""
+    h, left = hashlib.sha256(), length
+    with open(fs_path(path), "rb") as fh:
+        while left > 0:
+            block = fh.read(min(left, _CHUNK))
+            if not block:
+                return None
+            h.update(block)
+            left -= len(block)
+    return h.hexdigest()
+
+
+def _copied_length(rel: PurePosixPath, src: Path, side: Path, size: int) -> int:
+    """B1: how many bytes of ``src`` the push copies: the whole ``.json`` file, or the
+    complete lines of a ``.jsonl`` file (the length that ``sync_stream`` recorded)."""
+    if rel.suffix != ".jsonl":
+        return size
+    meta = _read_meta(side / f"{rel.name[:-6]}.meta.json") or {}
+    copied = meta.get("copied_bytes")
+    if meta.get("source_path") == str(src) and isinstance(copied, int) and not isinstance(copied, bool):
+        return copied
+    return _complete_length(src, size)
+
+
+def _source_entry(rel: PurePosixPath, src: Path, side: Path, wrote: bool,
+                  old: dict[str, Any] | None) -> dict[str, Any] | None:
+    """B1: the signed record of one file, from this machine's own source; None for nothing to sign.
+
+    The hash is ``sha256(source[:length])``, read from the local source and
+    never from the shared folder. The cache entry counts only while the
+    source has the same stat, and never for a file that this push wrote.
+    """
+    try:
+        st = os.stat(fs_path(src))
+        length = _copied_length(rel, src, side, st.st_size)
+    except OSError:
+        return None
+    if length <= 0:
+        return None
+    key = [st.st_size, st.st_mtime_ns, st.st_ino, st.st_ctime_ns]
+    if (not wrote and old and old.get("source") == str(src) and old.get("length") == length
+            and old.get("src") == key and isinstance(old.get("sha256"), str)):
+        return old
+    try:
+        sha = _sha256_prefix(src, length)
+    except OSError:
+        return None
+    if sha is None:
+        return None
+    return {"source": str(src), "length": length, "src": key, "sha256": sha}
+
+
+def _shared_matches(dest: Path, entry: dict[str, Any]) -> bool:
+    """B1: True when the shared copy holds exactly the signed bytes. The check of a copy
+    whose stat (with inode and ctime) is unchanged since it last matched is not read again."""
+    key = _stat_key(dest)
+    if key is None or not _regular_stat(dest) or key[0] != entry["length"]:
+        return False
+    if entry.get("shared") == list(key):
+        return True
+    try:
+        if _sha256_prefix(dest, entry["length"]) != entry["sha256"]:
+            return False
+    except OSError:
+        return False
+    entry["shared"] = list(key)
+    return True
+
+
+def _signed_files(target: Path, real_target: str, state: Path, handled: dict[str, tuple[Path, bool]],
+                  old_files: dict[str, Any], report: SyncReport) -> dict[str, dict[str, Any]]:
+    """B1: the records of the files that the new signed list holds.
+
+    A file of this pass gets its record from its source. A file of an
+    earlier pass keeps its record only while its source still gives the
+    same bytes, or (its source gone) while its shared copy is unchanged.
+    A file whose shared copy differs is left out, with one warning, and
+    its copy metadata goes, so that the next push writes it again.
+    """
+    files: dict[str, dict[str, Any]] = {}
+    for rel_text in sorted({*handled, *old_files}):
+        if not valid_relpath(rel_text):
+            continue
+        rel = PurePosixPath(rel_text)
+        if rel_text not in handled and _push_refusal(target, real_target, rel):
+            continue
+        dest = target.joinpath(*rel.parts)
+        old = old_files.get(rel_text)
+        old = dict(old) if isinstance(old, dict) else None
+        side = state.joinpath(*rel.parts[:-1])
+        if rel_text in handled:
+            src, wrote = handled[rel_text]
+        else:
+            src, wrote = Path(old["source"]) if old and isinstance(old.get("source"), str) else None, False
+        entry = _source_entry(rel, src, side, wrote, old) if src is not None else None
+        if (entry is None and rel_text not in handled and old and isinstance(old.get("shared"), list)
+                and isinstance(old.get("length"), int) and isinstance(old.get("sha256"), str)):
+            entry = old  # the source is gone: the record stays while the shared copy is unchanged
+        if entry is None:
+            continue
+        entry = dict(entry)
+        if not _shared_matches(dest, entry):
+            if _stat_key(dest) is not None:
+                report.warn(f"shared folder: {rel_text} in the shared folder does not hold the bytes that this "
+                            f"machine wrote; it is left out of the signed list, and the next push writes it again")
+                if rel.suffix == ".jsonl":
+                    with contextlib.suppress(OSError):
+                        os.unlink(fs_path(side / f"{rel.name[:-6]}.meta.json"))
+            continue
+        files[rel_text] = entry
+    return files
+
+
+def _write_signed_manifest(own: str, label: str | None, shared: Path, target: Path, real_target: str,
+                           state: Path, handled: dict[str, tuple[Path, bool]], report: SyncReport) -> None:
+    """S3, A1, B1: write the one signed file ``signed-manifest.json`` for the files of the own folder.
+
+    Each hash comes from this machine's own source (:func:`_signed_files`),
+    cached in ``signed-hashes.json`` in the push state folder while the
+    source is unchanged. An unchanged list is not written again. The file
+    holds the exact list bytes (base64) and their signature, as compact
+    JSON (B6), and the list's ``created`` always grows (A2).
+    """
+    cache_path = state / PUSH_HASHES_FILE
+    cache = _read_state(cache_path)
+    old_files = cache.get("files") if isinstance(cache.get("files"), dict) else {}
+    files = _signed_files(target, real_target, state, handled, old_files, report)
+    listed = [{"path": rel, "bytes": e["length"], "sha256": e["sha256"]} for rel, e in sorted(files.items())]
+    try:
+        public = machine_keys.signing_key(create=True)[1]  # type: ignore[index]
+    except OSError as exc:
+        report.warn(f"shared folder: no signed list written: cannot make this machine's signing key: "
+                    f"{error_text(exc)}")
+        return
+    last = cache.get("manifest") if isinstance(cache.get("manifest"), dict) else {}
+    st = _regular_stat(target / SHARED_MANIFEST)
+    same = (last.get("files") == listed and last.get("public_key") == machine_keys.b64(public)
+            and last.get("label") == label and st is not None and last.get("stat") == list(st))
+    if not same:
+        refusal = _push_refusal(target, real_target, PurePosixPath(SHARED_MANIFEST))
+        if refusal is not None:
+            report.warn(f"shared folder: no signed list written: "
+                        f"{refusal[0].relative_to(shared).as_posix()} {refusal[1]}")
+            _write_state(cache_path, {**cache, "files": files})
+            return
+        created = _created_after(last.get("created"))
+        body = json.dumps({
+            "version": 1, "machine_id": own, "label": label, "public_key": machine_keys.b64(public),
+            "created": created, "files": listed,
+        }, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        signature = machine_keys.sign(_shared_message(body))[1]
+        signed = json.dumps({
+            "version": SHARED_MANIFEST_VERSION, "algorithm": machine_keys.ALGORITHM,
+            "public_key": machine_keys.b64(public), "manifest": machine_keys.b64(body),
+            "signature": machine_keys.b64(signature),
+        }, separators=(",", ":")).encode("ascii")
+        if len(signed) > MAX_SIGNED_LIST_BYTES:
+            # B6: a list that the receivers would refuse is not written; the old one stays.
+            report.warn(f"shared folder: no new signed list written: it would be {len(signed)} bytes, over "
+                        f"MAX_SIGNED_LIST_BYTES ({MAX_SIGNED_LIST_BYTES} bytes); the old list stays")
+            _write_state(cache_path, {**cache, "files": files})
+            return
+        atomic_write_bytes(fs_path(target / SHARED_MANIFEST), signed)
+        st = _regular_stat(target / SHARED_MANIFEST)
+        last = {"files": listed, "public_key": machine_keys.b64(public), "label": label,
+                "created": created, "stat": list(st) if st else None}
+    if not same or files != old_files:
+        _write_state(cache_path, {"version": 1, "files": files, "manifest": last})
 
 
 def _over_limit(path: Path, rel: str) -> str | None:
@@ -1495,21 +1926,259 @@ def _pull(settings: Settings, own: str | None, report: SyncReport, lock_timeout_
             report.warn(f"shared folder: machine {mid[:8]} is busy; the next pass copies it")
             continue
         try:
-            marker_path = folder / MACHINE_FILE
-            marker_fs = fs_path(marker_path)
-            if marker_fs.is_symlink():
-                report.warn(f"shared folder: skipped {marker_path}: a symbolic link")
-            ok = (not marker_fs.is_symlink() and marker_fs.is_file()
-                  and marker_fs.stat().st_size <= MAX_MANIFEST_BYTES)
-            marker = (_read_meta(marker_path) or {}) if ok else {}
-            if marker.get("machine_id") == mid:
-                write_machine_marker(machine, mid, _clean_label(marker.get("label")))
-            for rel, path in _shared_files(folder, real_shared, report):
-                if deadline is not None and time.monotonic() >= deadline:
-                    return
-                _copy_file(report, machine, rel, path, _side_dir(machine, rel))
+            # S3: nothing from a folder without a valid signed list, and S4: the trust rule.
+            signed = _read_signed_manifest(folder, mid, real_shared)
+            if isinstance(signed, str):
+                report.warn(f"shared folder: skipped {shown_label(settings.data_dir, mid)}: {signed}; "
+                            f"nothing is copied from it")
+                continue
+            listed, public, claimed, created = signed
+            if claimed is _NO_LABEL:  # a list without a label: the marker gives it, as before
+                claimed = _shared_marker_label(folder, mid, report)
+            label = _label_for(mid, claimed)
+            # A2, B2: an older signed list than the last one accepted is a rollback (the same one
+            # is not), and a time over 24 hours ahead is refused. Checked before the trust rule,
+            # so that old data cannot flip the recorded key back.
+            when = machine_keys.time_check(mid, "shared", public, created)
+            if when == "older":  # the same key: a rollback
+                report.warn(f"shared folder: The shared folder holds older data from {label} than this "
+                            f"archive already has. Explorer skipped it.")
+                continue
+            if when == "future":
+                report.warn(f"shared folder: The shared folder holds data from {label} with a time more than "
+                            f"24 hours after this machine's clock. Explorer skipped it.")
+                continue
+            # Clarification 2: older data of another key is not skipped; it never changes the key.
+            older = when == "older_key"
+            check = (machine_keys.older_key_check if older else machine_keys.check_key)(mid, public, label)
+            if not check.accepted:
+                report.warn(f"shared folder: {check.refusal} Nothing is copied from it.")
+                continue
+            machine_keys.record_time(mid, "shared", public, created)
+            if check.warning:
+                report.warn(f"shared folder: {check.warning}")
+            if claimed is not _NO_MARKER and not older:
+                write_machine_marker(machine, mid, _clean_label(claimed))
+            _pull_files(mid, label, folder, machine, real_shared, listed, report, deadline, older)
         finally:
             lock.release()
+
+
+#: A signed list without a "label" key, and a folder whose marker gives no label.
+_NO_LABEL = object()
+_NO_MARKER = object()
+
+
+def _shared_marker_label(folder: Path, mid: str, report: SyncReport) -> object:
+    """The label of the marker ``machine.json`` of a machine folder, else ``_NO_MARKER``."""
+    marker_path = folder / MACHINE_FILE
+    marker_fs = fs_path(marker_path)
+    if marker_fs.is_symlink():
+        report.warn(f"shared folder: skipped {marker_path}: a symbolic link")
+        return _NO_MARKER
+    try:
+        ok = marker_fs.is_file() and marker_fs.stat().st_size <= MAX_MANIFEST_BYTES
+    except OSError:
+        ok = False
+    marker = (_read_meta(marker_path) or {}) if ok else {}
+    return marker.get("label") if marker.get("machine_id") == mid else _NO_MARKER
+
+
+def _read_capped(path: Path, cap: int) -> bytes | None:
+    """At most ``cap`` bytes of a file; None when it holds more."""
+    with open(fs_path(path), "rb") as fh:
+        data = fh.read(cap + 1)
+    return data if len(data) <= cap else None
+
+
+def _read_signed_manifest(
+    folder: Path, mid: str, real_shared: str,
+) -> tuple[dict[str, dict[str, Any]], bytes, object, datetime] | str:
+    """S3, A1: ``(files by path, public key, label, created)`` of a folder's signed list, else why not.
+
+    The one file must be a regular file inside the shared folder (no
+    symbolic link) of at most MAX_SIGNED_LIST_BYTES (B6); its signature must verify
+    over the list bytes it holds, and the list must name the folder's
+    machine and carry a ``created`` time. A ``.sig`` file is ignored.
+    """
+    path = folder / SHARED_MANIFEST
+    if fs_path(path).is_symlink():
+        return f"{path.name} is a symbolic link"
+    if not fs_path(path).exists():
+        return f"no signed list ({SHARED_MANIFEST})"
+    if not fs_path(path).is_file() or not _inside(Path(real_shared), path):
+        return f"{path.name} is not a file inside the shared folder"
+    try:
+        raw = _read_capped(path, MAX_SIGNED_LIST_BYTES)
+    except OSError as exc:
+        return f"cannot read its signed list: {error_text(exc)}"
+    if raw is None:
+        return f"{SHARED_MANIFEST} is over MAX_SIGNED_LIST_BYTES ({MAX_SIGNED_LIST_BYTES} bytes)"
+    try:
+        outer = json.loads(raw)
+    except ValueError:
+        outer = None
+    bad = "its signed list has no valid signature"
+    if (not isinstance(outer, dict) or outer.get("version") != SHARED_MANIFEST_VERSION
+            or outer.get("algorithm") != machine_keys.ALGORITHM):
+        return bad
+    public = machine_keys.unb64(outer.get("public_key"), machine_keys.PUBLIC_KEY_BYTES)
+    signature = machine_keys.unb64(outer.get("signature"), machine_keys.SIGNATURE_BYTES)
+    body = machine_keys.unb64_max(outer.get("manifest"), MAX_SIGNED_LIST_BYTES)
+    if public is None or signature is None or body is None \
+            or not machine_keys.verify(public, signature, _shared_message(body)):
+        return bad
+    try:
+        manifest = json.loads(body)
+    except ValueError:
+        return "its signed list is not valid"
+    if not isinstance(manifest, dict) or manifest.get("version") != 1 \
+            or manifest.get("public_key") != outer.get("public_key"):
+        return "its signed list is not valid"
+    if manifest.get("machine_id") != mid:
+        return "its signed list names another machine"
+    created = _parse_created(manifest.get("created"))
+    if created is None:
+        return "its signed list has no valid created time"
+    files: dict[str, dict[str, Any]] = {}
+    for e in manifest.get("files") if isinstance(manifest.get("files"), list) else [None]:
+        ok = (isinstance(e, dict) and valid_relpath(e.get("path")) and e["path"] not in files
+              and isinstance(e.get("bytes"), int) and not isinstance(e.get("bytes"), bool) and e["bytes"] >= 0
+              and isinstance(e.get("sha256"), str) and _SHA_RE.fullmatch(e["sha256"]))
+        if not ok:
+            return "its signed list is not valid"
+        files[e["path"]] = e
+    return files, public, manifest.get("label", _NO_LABEL), created
+
+
+def _pull_state_path(mid: str) -> Path:
+    # This machine's own state: never in data_dir or the shared folder.
+    return canonical_home_dir() / PULL_STATE_DIR / f"{mid}.json"
+
+
+def _pull_files(mid: str, label: str, folder: Path, machine: Path, real_shared: str,
+                listed: dict[str, dict[str, Any]], report: SyncReport, deadline: float | None,
+                older: bool = False) -> None:
+    """S3: copy the files of a verified folder that equal their entry in the signed list.
+
+    A file is hashed only when its size or mtime changed since the last
+    check (``~/.claude-explorer/shared-pull/<id>.json``). A file that
+    differs waits; the second pass in a row that it still differs gives
+    one warning. A file that the list does not hold is never copied.
+    With ``older`` (older data of another key), a ``.json`` file that differs
+    goes to a revision, and the archive keeps its copy.
+    """
+    state_path = _pull_state_path(mid)
+    state = _read_state(state_path)
+    if state.get("shared") != real_shared:
+        state = {"version": 1, "shared": real_shared}
+    known = state.get("files") if isinstance(state.get("files"), dict) else {}
+    pending = state.get("pending") if isinstance(state.get("pending"), dict) else {}
+    seen: dict[str, dict[str, Any]] = {}
+    complete = False
+    try:
+        for rel, path in _shared_files(folder, real_shared, report):
+            if deadline is not None and time.monotonic() >= deadline:
+                return
+            entry = listed.get(rel.as_posix())
+            if entry is None:
+                continue
+            key = rel.as_posix()
+            if _matches(path, entry, known, seen, key):
+                pending.pop(key, None)
+                _copy_verified(report, machine, rel, path, entry, older)
+                continue
+            last = pending.get(key) if isinstance(pending.get(key), dict) else {}
+            passes = last.get("passes", 0) + 1 if last.get("sha256") == entry["sha256"] else 1
+            pending[key] = {"sha256": entry["sha256"], "passes": passes}
+            if passes == 2:
+                report.warn(f"shared folder: {label}: {key} still differs from its signed list; "
+                            f"it is copied when it matches")
+        complete = True
+    finally:
+        files = seen if complete else {**known, **seen}
+        pending = {k: v for k, v in pending.items() if k in listed}
+        if files != known or pending != state.get("pending", {}):
+            try:
+                _write_state(state_path, {**state, "files": files, "pending": pending})
+            except OSError as exc:
+                report.warn(f"shared folder: cannot write {state_path}: {error_text(exc)}")
+
+
+def _matches(path: Path, entry: dict[str, Any], known: dict[str, Any], seen: dict[str, Any], key: str) -> bool:
+    """True when a shared file has the size and SHA-256 of its entry; a hash only after a change."""
+    st = _regular_stat(path)
+    if st is None or st[0] != entry["bytes"]:
+        return False
+    old = known.get(key)
+    if isinstance(old, dict) and old.get("size") == st[0] and old.get("mtime_ns") == st[1]:
+        seen[key] = old
+    else:
+        try:
+            seen[key] = {"size": st[0], "mtime_ns": st[1], "sha256": _sha256_file(path)}
+        except OSError:
+            return False
+    return seen[key].get("sha256") == entry["sha256"]
+
+
+class _ChangedSinceCheck(ValueError):
+    """A shared file whose bytes changed between the check and the copy."""
+
+
+def _verified_chunks(path: Path, entry: dict[str, Any]) -> Iterator[bytes]:
+    """The bytes of a shared file; at the end, a file that no longer matches its entry raises.
+
+    ``sync_stream`` writes nothing until the decode is complete, so the
+    archive gets only the bytes that the signed list holds.
+    """
+    h, n = hashlib.sha256(), 0
+    for block in _plain(path):
+        n += len(block)
+        if n > entry["bytes"]:
+            raise _ChangedSinceCheck("it changed after the check against its signed list")
+        h.update(block)
+        yield block
+    if n != entry["bytes"] or h.hexdigest() != entry["sha256"]:
+        raise _ChangedSinceCheck("it changed after the check against its signed list")
+
+
+def _copy_verified(report: SyncReport, machine: Path, rel: PurePosixPath, src: Path, entry: dict[str, Any],
+                   older: bool = False) -> None:
+    """:func:`_copy_file` for a pull: only the bytes that equal the signed entry go in."""
+    dest = machine.joinpath(*rel.parts)
+    if rel.suffix == ".jsonl":
+        try:
+            sync_stream(report, dest_dir=dest.parent, stem=rel.name[:-6], source_path=src,
+                        decode=lambda p: _verified_chunks(p, entry), side_dir=_side_dir(machine, rel))
+        except ValueError as exc:
+            report.warn(f"shared folder: skipped {rel}: {error_text(exc)}")
+        return
+    # A small JSON file: the newest bytes replace the copy (as sync_small_file).
+    try:
+        data = _read_capped(src, MAX_JSON_BYTES)
+    except OSError:
+        return
+    if not data:
+        return
+    try:
+        old: bytes | None = fs_path(dest).read_bytes()
+    except OSError:
+        old = None
+    if old == data:
+        return
+    if len(data) != entry["bytes"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
+        return  # changed after the check; the next pass checks it again
+    try:
+        if older and old is not None:
+            # Older data never replaces the archive's copy; its bytes go to a revision.
+            if _add_json_revision(dest, _side_dir(machine, rel), data):
+                report.wrote_any = True
+            return
+        _replace_json(dest, _side_dir(machine, rel), data, old)  # B4: the old bytes go to a revision
+    except OSError as exc:
+        report.warn(f"cannot write the archive copy of {src.name}: {error_text(exc)}")
+        return
+    report.wrote_any = True
 
 
 def sync_shared_folder(settings: Settings, reason: SyncReason, lock_timeout_s: float) -> SyncReport | None:
@@ -1601,6 +2270,7 @@ __all__ = [
     "session_allowed",
     "set_local_label",
     "set_machine_label",
+    "set_machine_trust",
     "shown_label",
     "shown_labels",
     "sync_shared_folder",

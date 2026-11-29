@@ -247,33 +247,34 @@ def test_a_pulled_session_stays_when_its_machine_leaves_the_shared_folder(
 
 
 def test_a_pull_copies_only_complete_lines(world: World) -> None:
-    from backend.tests._machines_env import cc_entries, line
-
+    # D2: the shared copy must equal its signed manifest entry. A sync client
+    # that is still copying leaves a part of the new line; the pull skips the
+    # file until the rest arrives, so A never holds a part of a line.
     _push_b(world)
     _share(world, world.a)
+    _shared_sync(world.a)
     [shared_copy] = fs_rglob(_b_folder(world), f"{S_B}.jsonl")
+    [copy] = fs_rglob(world.a.foreign(world.b.machine_id), f"{S_B}.jsonl")
     full = shared_copy.read_bytes()
-    extra = line(
-        cc_entries(
-            S_B,
-            "partialword",
-            cwd=world.b.cwd("Source", "personal", "app"),
-            ts="2026-11-20T11:00:00Z",
-            prefix="p-",
-        )[0]
-    )
+    assert copy.read_bytes() == full
+
+    world.b.cc_add_turn(S_B, "partialword")
+    world.b.sync()
+    _shared_sync(world.b)
+    grown = shared_copy.read_bytes()
+    assert grown.startswith(full) and len(grown) > len(full)
+    extra = grown[len(full):]
     shared_copy.write_bytes(full + extra[: len(extra) // 2])
 
     _shared_sync(world.a)
 
-    [copy] = fs_rglob(world.a.foreign(world.b.machine_id), f"{S_B}.jsonl")
     assert copy.read_bytes() == full
     assert W_B in world.a.detail_text(S_B)
 
     # The cloud client delivers the rest of the line: the next pass appends it.
-    shared_copy.write_bytes(full + extra)
+    shared_copy.write_bytes(grown)
     _shared_sync(world.a)
-    assert copy.read_bytes() == full + extra
+    assert copy.read_bytes() == grown
     assert "partialword" in world.a.detail_text(S_B)
 
 

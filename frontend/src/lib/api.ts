@@ -185,6 +185,10 @@ export const api = {
   setMachineLocalLabel: (machineId: string, label: string | null): Promise<MachineInfo> =>
     machinesWrite<MachineInfo>('PUT', `/machines/${encodeURIComponent(machineId)}/label`, { label }),
 
+  // D2 pairing: the fingerprint is the one that the dialog showed; another one gives 409.
+  setMachineTrust: (machineId: string, require: boolean, fingerprint: string): Promise<MachineInfo> =>
+    machinesWrite<MachineInfo>('PUT', `/machines/${encodeURIComponent(machineId)}/trust`, { require, fingerprint }),
+
   getExportRules: (signal?: AbortSignal): Promise<ExportRules> =>
     fetchJson<ExportRules>('/machines/export-rules', signal),
 
