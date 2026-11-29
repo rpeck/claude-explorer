@@ -35,6 +35,7 @@ from typing import Any
 
 import pytest
 
+from backend.long_paths import display_path
 from backend.tests._machines_env import World, make_world, tree
 from backend.tests.test_export_pdf_images import (
     _FIXTURE_PIXELS,
@@ -338,7 +339,7 @@ def _permanent_copy(data_dir: Path, sess: str, n: str, payload: bytes) -> Path:
 
 
 @needs_pypdf
-def test_s3_a_normal_image_inside_the_root_is_still_embedded(
+def test_s3_pdf_a_normal_image_inside_the_root_is_still_embedded(
     pdf_env: dict[str, Path],
 ) -> None:
     image = pdf_env["root"] / "sess-r130" / "1.png"
@@ -349,7 +350,7 @@ def test_s3_a_normal_image_inside_the_root_is_still_embedded(
 
 
 @needs_pypdf
-def test_s3_an_image_found_through_the_permanent_cache_is_still_embedded(
+def test_s3_pdf_an_image_found_through_the_permanent_cache_is_still_embedded(
     pdf_env: dict[str, Path],
 ) -> None:
     gone = pdf_env["root"] / "sess-r130" / "4.png"
@@ -360,7 +361,7 @@ def test_s3_an_image_found_through_the_permanent_cache_is_still_embedded(
 
 
 @needs_pypdf
-def test_s3_a_code_mode_image_inside_the_root_is_still_embedded(
+def test_s3_pdf_a_code_mode_image_inside_the_root_is_still_embedded(
     pdf_env: dict[str, Path],
 ) -> None:
     image = pdf_env["root"] / "sess-r130" / "2.png"
@@ -371,7 +372,7 @@ def test_s3_a_code_mode_image_inside_the_root_is_still_embedded(
 
 
 @needs_pypdf
-def test_s3_an_image_outside_the_cache_root_is_not_embedded(
+def test_s3_pdf_an_image_outside_the_cache_root_is_not_embedded(
     pdf_env: dict[str, Path],
 ) -> None:
     image = pdf_env["outside"] / "secret.png"
@@ -381,7 +382,7 @@ def test_s3_an_image_outside_the_cache_root_is_not_embedded(
 
 
 @needs_pypdf
-def test_s3_a_file_inside_the_root_without_an_image_suffix_is_not_embedded(
+def test_s3_pdf_a_file_inside_the_root_without_an_image_suffix_is_not_embedded(
     pdf_env: dict[str, Path],
 ) -> None:
     # PNG bytes under a .txt name: only the suffix check keeps it out.
@@ -393,7 +394,7 @@ def test_s3_a_file_inside_the_root_without_an_image_suffix_is_not_embedded(
 
 
 @needs_pypdf
-def test_s3_a_dotdot_path_that_leaves_the_root_is_not_embedded(
+def test_s3_pdf_a_dotdot_path_that_leaves_the_root_is_not_embedded(
     pdf_env: dict[str, Path],
 ) -> None:
     (pdf_env["root"] / "sess-r130").mkdir()
@@ -405,7 +406,7 @@ def test_s3_a_dotdot_path_that_leaves_the_root_is_not_embedded(
 
 
 @needs_pypdf
-def test_s3_a_code_mode_image_outside_the_root_is_not_embedded(
+def test_s3_pdf_a_code_mode_image_outside_the_root_is_not_embedded(
     pdf_env: dict[str, Path],
 ) -> None:
     image = pdf_env["outside"] / "secret.png"
@@ -415,7 +416,7 @@ def test_s3_a_code_mode_image_outside_the_root_is_not_embedded(
 
 
 @needs_pypdf
-def test_s3_an_outside_path_never_falls_back_to_the_permanent_cache(
+def test_s3_pdf_an_outside_path_never_falls_back_to_the_permanent_cache(
     pdf_env: dict[str, Path],
 ) -> None:
     # The route refuses this path before its fallback; the PDF must too.
@@ -424,6 +425,28 @@ def test_s3_an_outside_path_never_falls_back_to_the_permanent_cache(
     assert not gone.exists()
 
     assert not _embedded(_pdf_of_marker(str(gone)), _FIXTURE_PIXELS_2)
+
+
+def test_s3_the_export_image_lookup_refuses_paths_outside_the_cache(
+    pdf_env: dict[str, Path],
+) -> None:
+    # The lookup itself needs no WeasyPrint, so this part of S3 also runs on
+    # a runner without it (the PDF tests above skip there). Keep "pdf" out of
+    # this test's name: the conftest auto-skip matches it in the node id.
+    from backend.exporters.pdf import _resolve_cc_image_path
+
+    image = pdf_env["root"] / "sess-r130" / "1.png"
+    image.parent.mkdir()
+    image.write_bytes(_FIXTURE_PNG)
+    note = image.with_name("notes.txt")
+    note.write_bytes(_FIXTURE_PNG)
+    outside = pdf_env["outside"] / "secret.png"
+    outside.write_bytes(_FIXTURE_PNG)
+
+    assert _resolve_cc_image_path(str(image)) is not None
+    assert _resolve_cc_image_path(str(note)) is None
+    assert _resolve_cc_image_path(str(outside)) is None
+    assert _resolve_cc_image_path(str(image.parent / ".." / ".." / ".." / "outside" / "secret.png")) is None
 
 
 def test_s3_the_route_still_refuses_an_outside_path_and_a_bad_suffix(
@@ -514,14 +537,15 @@ class _Space:
     """Fake free space: one value for the temp folder, one for every other path."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, temp: Path) -> None:
-        self.temp = os.path.realpath(temp)
+        self.temp = os.path.realpath(display_path(os.fspath(temp)))
         self.temp_free = PLENTY
         self.other_free = PLENTY
         real = shutil.disk_usage
 
         def fake(path: Any) -> Any:
             u = real(path)
-            p = os.path.realpath(os.fspath(path))
+            # The code passes the \\?\ form on Windows (long_paths.fs_path).
+            p = os.path.realpath(display_path(os.fspath(path)))
             free = (
                 self.temp_free
                 if (p == self.temp or p.startswith(self.temp + os.sep))
