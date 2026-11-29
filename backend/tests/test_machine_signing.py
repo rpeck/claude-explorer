@@ -1277,3 +1277,424 @@ def test_s4_this_machines_own_id_in_a_bundle_is_refused_whatever_the_key(
 
     assert err.value.reason == "own_machine"
     assert tree(world.b.data_dir) == before
+
+
+# ===========================================================================
+# Amendment 2 (D2-SIGNING-AMEND-2.md), B1 to B6
+# ===========================================================================
+
+S5 = "d2d2d2d2-0000-4000-8000-000000000005"
+S6 = "d2d2d2d2-0000-4000-8000-000000000006"
+TAMPER_W1 = b"tamperedword1"  # as long as W1, so a size check cannot see it
+FAR_FUTURE = "9999-12-31T00:00:00+00:00"
+
+
+def _now_plus(**delta: float) -> str:
+    from datetime import UTC, timedelta
+
+    return (datetime.now(UTC) + timedelta(**delta)).isoformat()
+
+
+def _b_share_ready(world: World) -> None:
+    """B has two sessions and the export rules, and shares, but has not pushed."""
+    _b_two_sessions(world)
+    _share(world, world.b)
+
+
+def _live(world: World, session: str) -> bytes:
+    cwd = {S1: ("one",), S2: ("two",), S3: ("three",)}[session]
+    return world.b.cc_file(
+        session, world.b.cwd("Source", "personal", *cwd)
+    ).read_bytes()
+
+
+def _listed_by_name(folder: Path, mid: str) -> dict[str, dict[str, Any]]:
+    return {Path(p).name: f for p, f in _listed(folder, mid).items()}
+
+
+def _resign_created(world: World, folder: Path, created: str) -> None:
+    """Edit ``created`` of B's shared manifest and re-sign it with B's current key."""
+    _, _, manifest = read_signed(folder)
+    manifest["created"] = created
+    resign_manifest(world, folder, manifest)
+
+
+def _resign_bundle_created(world: World, dest: Path, created: str, priv: Any) -> None:
+    prefix, manifest = bundle_manifest(dest)
+    assert "created" in manifest, sorted(manifest)
+    members = bundle_members(dest)
+    manifest["created"] = created
+    members[prefix + "manifest.json"] = json.dumps(manifest).encode("utf-8")
+    rezip(dest, members)
+    sign_bundle(dest, priv)
+
+
+def _pair_b(world: World, fingerprint: str, require: bool) -> None:
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+
+    world.a.activate()
+    r = TestClient(app).put(
+        f"/api/machines/{world.b.machine_id}/trust",
+        json={"require": require, "fingerprint": fingerprint},
+        headers=H,
+    )
+    assert r.status_code == 200, r.text
+
+
+# --- B1. Sign only the bytes that this machine meant to write ----------------
+
+
+@D2
+def test_b1_a_file_replaced_between_the_copy_and_the_signing_is_left_out(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The hook is the copy helper of the push (backend.machines.sync_stream):
+    # right after it writes S1 into the shared folder, someone replaces it.
+    import os
+
+    from backend import machines
+    from backend.long_paths import fs_path
+
+    _b_share_ready(world)
+    real = machines.sync_stream
+    shared_root = os.path.realpath(world.shared)
+    fired: list[Path] = []
+
+    def hooked(report: Any, **kw: Any) -> None:
+        real(report, **kw)
+        target = Path(kw["dest_dir"]) / f"{kw['stem']}.jsonl"
+        if (
+            kw["stem"] == S1
+            and os.path.realpath(kw["dest_dir"]).startswith(shared_root)
+            and fs_path(target).is_file()
+        ):
+            data = fs_path(target).read_bytes()
+            fs_path(target).write_bytes(data.replace(W1.encode(), TAMPER_W1))
+            fired.append(target)
+
+    monkeypatch.setattr(machines, "sync_stream", hooked)
+
+    report = _shared_sync(world.b)
+
+    assert fired, "the push copies S1 through sync_stream"
+    folder = _b_folder(world)
+    assert (folder / SF_MANIFEST).is_file()
+    listed = _listed_by_name(folder, world.b.machine_id)
+    assert f"{S1}.jsonl" not in listed, "the replaced file is left out"
+    assert len([w for w in report.warnings if S1 in w]) == 1, report.warnings
+    # Every listed session hash comes from B's own source.
+    assert (
+        listed[f"{S2}.jsonl"]["sha256"] == hashlib.sha256(_live(world, S2)).hexdigest()
+    )
+    monkeypatch.setattr(machines, "sync_stream", real)
+
+    _pull_a(world)
+
+    assert _copies(world, S1) == []
+    assert len(_copies(world, S2)) == 1
+    assert all(TAMPER_W1 not in v for v in tree(world.a.data_dir).values())
+
+
+@D2
+def test_b1_a_lost_hash_cache_never_signs_the_shared_copy(world: World) -> None:
+    folder = _push_b(world)
+    _pull_a(world)
+    good = _live(world, S1)
+    caches = [
+        *fs_rglob(world.b.data_dir, "signed-hashes.json"),
+        *fs_rglob(world.b.explorer_home, "signed-hashes.json"),
+    ]
+    assert caches, "the push keeps its hash cache in signed-hashes.json"
+    for p in caches:
+        p.unlink()
+    [shared] = fs_rglob(folder, f"{S1}.jsonl")
+    shared.write_bytes(shared.read_bytes().replace(W1.encode(), TAMPER_W1))
+
+    _shared_sync(world.b)
+
+    listed = _listed_by_name(folder, world.b.machine_id)
+    if f"{S1}.jsonl" in listed:
+        assert listed[f"{S1}.jsonl"]["sha256"] == hashlib.sha256(good).hexdigest()
+
+    _shared_sync(world.a)
+
+    [copy] = _copies(world, S1)
+    assert copy.read_bytes() == good
+    assert all(TAMPER_W1 not in v for v in tree(world.a.data_dir).values())
+
+
+@D2
+def test_b1_a_write_with_the_same_size_and_mtime_gets_a_fresh_hash(
+    world: World,
+) -> None:
+    import os
+
+    b = world.b
+    folder_c = b.cowork_session(
+        SID_SIDE, "freshhashword", title="First synthetic title"
+    )
+    sidecar = folder_c.with_suffix(".json")
+    b.export_all()
+    _label_b(world)
+    _share(world, b)
+    b.sync()
+    _shared_sync(b)
+    assert (_b_folder(world) / SF_MANIFEST).is_file()
+    st = os.stat(sidecar)
+    new = sidecar.read_bytes().replace(
+        b"First synthetic title", b"Other synthetic title"
+    )
+    assert len(new) == st.st_size
+    sidecar.write_bytes(new)
+    os.utime(sidecar, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+    _shared_sync(b)
+
+    listed = _listed_by_name(_b_folder(world), b.machine_id)
+    assert listed[sidecar.name]["sha256"] == hashlib.sha256(new).hexdigest()
+    _pull_a(world)
+    [copy] = fs_rglob(world.a.foreign(b.machine_id), sidecar.name)
+    assert b"Other synthetic title" in copy.read_bytes()
+
+
+# --- B2. A future created time cannot lock out the real machine ---------------
+
+
+@D2
+def test_b2_shared_data_more_than_24_hours_ahead_is_refused(world: World) -> None:
+    _push_b(world)
+    _pull_a(world)
+    plant_key(world.b, foreign_key())
+    _b_third_session(world)
+    _shared_sync(world.b)
+    _resign_created(world, _b_folder(world), FAR_FUTURE)
+
+    report = _shared_sync(world.a)
+
+    assert _copies(world, S3) == []
+    assert len(report.warnings) == 1, report.warnings
+    assert "24 hours" in report.warnings[0]
+
+
+@D2
+def test_b2_a_new_key_one_hour_ahead_does_not_lock_out_the_real_key(
+    world: World,
+) -> None:
+    folder = _push_b(world)
+    _pull_a(world)
+    k1 = private_key(world.b)
+    # An impostor key, with a created time 1 hour ahead: accepted (Require off).
+    plant_key(world.b, foreign_key())
+    _b_third_session(world)
+    _shared_sync(world.b)
+    _resign_created(world, folder, _now_plus(hours=1))
+    _shared_sync(world.a)
+    assert len(_copies(world, S3)) == 1
+    # The real machine comes back with its own key and the real time.
+    plant_key(world.b, k1)
+    world.b.cc_session(
+        S5, "realbackword", cwd=world.b.cwd("Source", "personal", "five")
+    )
+    _shared_sync(world.b)
+
+    _shared_sync(world.a)
+
+    assert len(_copies(world, S5)) == 1, "the real key's manifest is not 'older'"
+    _pair_b(world, fingerprint_of(raw_public(k1)), require=False)
+    world.b.cc_session(
+        S6, "afterpairword", cwd=world.b.cwd("Source", "personal", "six")
+    )
+    _shared_sync(world.b)
+
+    report = _shared_sync(world.a)
+
+    assert len(_copies(world, S6)) == 1
+    assert report.warnings == []
+
+
+@D2
+def test_b2_a_bundle_more_than_24_hours_ahead_fails_with_bad_time(
+    world: World,
+) -> None:
+    from backend import machines
+
+    _b_two_sessions(world)
+    dest = _export(world)
+    _resign_bundle_created(world, dest, FAR_FUTURE, private_key(world.b))
+
+    with pytest.raises(machines.BundleError) as err:
+        world.a.import_(dest)
+
+    assert err.value.reason == "bad_time"
+    assert tree(world.a.data_dir / "machines") == {}
+    assert world.b.machine_id not in trust(world.a)
+
+
+# --- B3. A bundle checks rollback before the key -------------------------------
+
+
+@D2
+def test_b3_an_older_bundle_with_the_old_key_never_changes_the_recorded_key(
+    world: World,
+) -> None:
+    _b_two_sessions(world)
+    k1 = private_key(world.b)
+    b1 = _export(world, "b1.cebundle")
+    k2 = foreign_key()
+    plant_key(world.b, k2)
+    _b_third_session(world)
+    b2 = _export(world, "b2.cebundle")
+    _, m2 = bundle_manifest(b2)
+    assert "created" in m2, sorted(m2)
+    _resign_bundle_created(world, b1, _older(m2["created"], days=1), k1)
+    first = world.a.import_(b2)
+    assert first.key_warning is None
+    fp2 = fingerprint_of(raw_public(k2))
+
+    second = world.a.import_(b1)
+
+    assert second.key_warning is None
+    rec = trust(world.a)[world.b.machine_id]
+    assert rec["fingerprint"] == fp2
+    assert rec["changed"] is None
+
+
+# --- B4. The pull keeps a revision before it replaces a .json file -------------
+
+
+@D2
+def test_b4_an_older_shared_sidecar_never_loses_the_newer_bundle_copy(
+    world: World,
+) -> None:
+    b = world.b
+    folder_c = b.cowork_session(
+        SID_SIDE, "revisionpullword", title="First synthetic title"
+    )
+    sidecar = folder_c.with_suffix(".json")
+    b.export_all()
+    _label_b(world)
+    _share(world, b)
+    b.sync()
+    _shared_sync(b)  # the shared folder holds the First title
+    assert (_b_folder(world) / SF_MANIFEST).is_file()
+    sidecar.write_bytes(
+        sidecar.read_bytes().replace(
+            b"First synthetic title", b"Second synthetic title"
+        )
+    )
+    world.a.import_(_export(world, "newer.cebundle", full=True))  # the Second title
+
+    _pull_a(world)
+
+    copies = [
+        p.read_bytes()
+        for p in fs_rglob(world.a.foreign(b.machine_id), f"local_{SID_SIDE}*.json")
+    ]
+    assert any(b"Second synthetic title" in c for c in copies), copies
+
+
+# --- B5. An unencrypted bundle is read once ------------------------------------
+
+
+@D2
+def test_b5_an_unencrypted_bundle_is_imported_from_its_own_copy(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # After the import copied the bundle, the source file changes in place: a
+    # member gets unsigned bytes. The import must use its copy only.
+    import os
+
+    _b_two_sessions(world)
+    dest = _export(world)
+    prefix, manifest = bundle_manifest(dest)
+    members = bundle_members(dest)
+    [f] = [f for f in manifest["files"] if f["path"].endswith(f"/{S1}.jsonl")]
+    name = member_of(prefix, f["path"])
+    members[name] = members[name].replace(W1.encode(), TAMPER_W1)
+    bad = world.tmp / "bad.cebundle"
+    rezip(bad, members)
+    bad_bytes = bad.read_bytes()
+    src = os.path.realpath(dest)
+    fired: list[str] = []
+
+    def after(path: Any) -> None:
+        if isinstance(path, (str, os.PathLike)) and os.path.realpath(path) == src:
+            dest.write_bytes(bad_bytes)
+            fired.append(str(path))
+
+    for fn in ("copyfile", "copy", "copy2"):
+        real_fn = getattr(shutil, fn)
+
+        def wrapped(s: Any, d: Any, *a: Any, _real: Any = real_fn, **kw: Any) -> Any:
+            out = _real(s, d, *a, **kw)
+            after(s)
+            return out
+
+        monkeypatch.setattr(shutil, fn, wrapped)
+    real_obj = shutil.copyfileobj
+
+    def wrapped_obj(fsrc: Any, fdst: Any, *a: Any, **kw: Any) -> Any:
+        out = real_obj(fsrc, fdst, *a, **kw)
+        after(getattr(fsrc, "name", None))
+        return out
+
+    monkeypatch.setattr(shutil, "copyfileobj", wrapped_obj)
+
+    world.a.import_(dest)
+
+    assert fired, "the import copies the plain bundle into its temp folder first"
+    [copy] = _copies(world, S1)
+    assert copy.read_bytes() == _live(world, S1)
+    assert all(TAMPER_W1 not in v for v in tree(world.a.data_dir).values())
+
+
+# --- B6. A big machine folder keeps a readable signed list ----------------------
+
+
+@D2
+def test_b6_a_folder_of_5000_files_pushes_a_list_that_the_receiver_accepts(
+    world: World,
+) -> None:
+    from backend import machines
+
+    b = world.b
+    cwd = b.cwd("Source", "personal", "bulk")
+    ids = [f"d2b6b6b6-0000-4000-8000-{i:012d}" for i in range(5000)]
+    for sid in ids:
+        b.cc_session(sid, "bulkword", cwd=cwd)
+    b.export_all()
+    _share(world, b, world.a)
+    b.sync(reason="backstop", timeout=60)
+    machines.sync_shared_folder(b.settings(), "backstop", 60)
+    signed = _b_folder(world) / SF_MANIFEST
+    assert signed.is_file()
+    assert signed.stat().st_size > machines.MAX_MANIFEST_BYTES, "over the old 1 MiB cap"
+    outer_bytes = signed.read_bytes()
+    _, inner_bytes, _ = read_signed(_b_folder(world))
+    assert b"\n  " not in outer_bytes and b"\n  " not in inner_bytes, "compact JSON"
+    assert signed.stat().st_size <= machines.MAX_SIGNED_LIST_BYTES == 16 << 20
+
+    report = machines.sync_shared_folder(world.a.settings(), "backstop", 60)
+
+    assert report.warnings == []
+    assert len(fs_rglob(world.a.foreign(b.machine_id), "*.jsonl")) == 5000
+
+
+@D2
+def test_b6_a_list_over_the_cap_is_not_written_and_the_old_list_stays(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend import machines
+
+    folder = _push_b(world)
+    old = (folder / SF_MANIFEST).read_bytes()
+    monkeypatch.setattr(machines, "MAX_SIGNED_LIST_BYTES", len(old), raising=False)
+    world.b.cc_session(S5, "overcapword", cwd=world.b.cwd("Source", "personal", "five"))
+
+    report = _shared_sync(world.b)
+
+    assert (folder / SF_MANIFEST).read_bytes() == old
+    named = [w for w in report.warnings if "MAX_SIGNED_LIST_BYTES" in w]
+    assert len(named) == 1, report.warnings
