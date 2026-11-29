@@ -485,23 +485,29 @@ def _resolve_cc_image_path(abs_path: str) -> Path | None:
          (``~/.claude-explorer/cc-images/*/<sess>--<N>.*.<ext>`` —
          pick newest mtime).
 
-    Returns None if neither exists.
+    Returns None if neither exists, and for a path that the route
+    ``GET /api/cc-image`` refuses (R130 S3): a transcript from another
+    machine can name any local file, so both run
+    :func:`backend.cc_image_cache.check_cc_image_path`. A refused path shows
+    as a missing image, and only a path that passes looks in the cache.
     """
     if not abs_path:
         return None
     try:
-        candidate = Path(abs_path).expanduser()
-    except (OSError, ValueError):
+        from ..cc_image_cache import CCImagePathRefused, check_cc_image_path, image_dirs
+    except ImportError:  # pragma: no cover — defensive: no check, no image
+        return None
+
+    try:
+        candidate = check_cc_image_path(abs_path)
+    except CCImagePathRefused as exc:
+        log.warning("PDF url_fetcher: cc-image refused (%s): %r", exc.detail, abs_path)
         return None
     if candidate.is_file():
         return candidate
 
     # Fallback to the permanent cache and the pending folder (plan D13).
     # Mirrors backend.routers.files.get_cc_image.
-    try:
-        from ..cc_image_cache import image_dirs
-    except ImportError:  # pragma: no cover — defensive
-        return None
     sess = candidate.parent.name
     n = candidate.stem
     ext = candidate.suffix.lstrip(".") or "png"

@@ -1,14 +1,17 @@
 /// <reference types="node" />
 /**
- * T1 security round 2 (issue #93): the start command in real shells.
- * The contract (_orchestration/T1-SECURITY.md, T1):
+ * T1 security round 2 (issue #93), changed by R130 S1: the start command in
+ * real shells. The contract (_orchestration/R130-SECURITY.md, S1):
  *
- *   - {title} and {cwd} each fill as one POSIX single-quoted word; each ' is
- *     written as '\''. A newline (\r\n, \n, \r) becomes a space first.
+ *   - {title} keeps only safe characters (Unicode letters and digits, space,
+ *     and - _ . , : / # @ + =); each other character becomes a space, runs of
+ *     spaces become one, and the ends are trimmed. It fills as ' + value + '.
  *   - A {title} that starts with "-" gets a leading space inside the quotes.
- *   - A {cwd} that is not an absolute path fills as ''.
+ *   - A {cwd} that is not an absolute path of safe characters (plus \ and ~)
+ *     fills as ''.
  *   - So a filled command, run in interactive bash (history expansion on) and
- *     zsh (BANG_HIST on), prints each hostile value as one argument.
+ *     zsh (BANG_HIST on), prints each hostile value as one argument, and runs
+ *     nothing.
  *
  * The shells run with an empty HOME and no rc files, in a new temp folder; a
  * shell that is not installed is skipped. The hostile values only touch files
@@ -50,10 +53,10 @@ const HOSTILE = [
   '{issue}',
 ]
 
-/** What the shell must print for a {title} value. */
+/** What the shell must print for a {title} value: only the safe characters (R130 S1). */
 function expected(value: string): string {
-  const flat = value.replace(/\r\n|\n|\r/g, ' ')
-  return flat.startsWith('-') ? ' ' + flat : flat
+  const kept = value.replace(/[^\p{L}\p{N} \-_.,:/#@+=]/gu, ' ').replace(/ +/g, ' ').trim()
+  return kept.startsWith('-') ? ' ' + kept : kept
 }
 
 const SHELLS = {
@@ -94,11 +97,11 @@ for (const shell of Object.keys(SHELLS) as (keyof typeof SHELLS)[]) {
       })
     }
 
-    it('prints a hostile cwd as one argument', async () => {
+    it('prints a hostile cwd as one empty argument', async () => {
       const f = await fill()
       const cwd = "/home/fixture/$(touch pwned) `touch pwned` !# 'q' \"d\""
       const { out, files } = run(shell, f("printf '%s\\n' {cwd}", { ...BASE, cwd }))
-      expect(out).toEqual([cwd])
+      expect(out).toEqual([''])
       expect(files).toEqual([])
     })
 
@@ -110,7 +113,7 @@ for (const shell of Object.keys(SHELLS) as (keyof typeof SHELLS)[]) {
         cwd: '/home/fixture/a b',
       })
       const { out, files } = run(shell, line)
-      expect(out).toEqual(['Fix fixture-org/alpha#84: !#; touch pwned #', '/home/fixture/a b'])
+      expect(out).toEqual(['Fix fixture-org/alpha#84: # touch pwned #', '/home/fixture/a b'])
       expect(files).toEqual([])
     })
   })
@@ -122,9 +125,9 @@ describe('fillStartCommand single-quotes the free text', () => {
     expect(f('{title}', { ...BASE, title: 'Fix search' })).toBe("'Fix search'")
   })
 
-  it("a ' in a value is written as '\\''", async () => {
+  it("a ' in a title becomes a space, so no quote can end the word", async () => {
     const f = await fill()
-    expect(f('{title}', { ...BASE, title: "it's" })).toBe("'it'\\''s'")
+    expect(f('{title}', { ...BASE, title: "it's" })).toBe("'it s'")
   })
 
   it('every newline form becomes a space', async () => {

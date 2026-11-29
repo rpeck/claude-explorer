@@ -332,6 +332,14 @@ export function SettingsPage() {
               <code>{'{title}'}</code>, <code>{'{cwd}'}</code>. Explorer quotes {'{title}'} and {'{cwd}'} itself, so
               put them outside quotes, for example <code>{'claude --bg "Fix {repo}#{issue}: "{title}'}</code>.
             </p>
+            {/* R130 S1: quotes alone do not stop cmd.exe or PowerShell, so the
+                help names the characters that Explorer keeps. */}
+            <p data-testid="start-session-safe-chars" className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+              Quotes alone do not make a value safe in every shell (cmd.exe and PowerShell read them differently).
+              So Explorer keeps only letters, digits, spaces, and <code>{'- _ . , : / # @ + ='}</code> in{' '}
+              {'{title}'} and {'{cwd}'}; {'{cwd}'} also keeps <code>{'\\'}</code> and <code>~</code>. It removes the
+              other characters from {'{title}'}, and leaves {'{cwd}'} empty when the path has one.
+            </p>
             {placeholdersInQuotes(startDraft ?? startSessionCommand) && (
               <p role="alert" data-testid="start-session-quote-warning" className="mt-2 text-xs text-amber-700 dark:text-amber-400">
                 Put {'{title}'} and {'{cwd}'} outside quotes: Explorer quotes them.

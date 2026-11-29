@@ -1209,15 +1209,26 @@ Jira API and assumes no launcher.
     name), `{cwd}` (the newest session's project folder).
   - `{repo}` and `{issue}` are checked (`owner/repo`, digits).
   - **Put `{title}` and `{cwd}` outside quotes.** Explorer fills each as
-    one single-quoted shell word, so no value can run a command. Double
-    quotes are not enough: interactive bash and zsh still run history
-    expansion (`!#`) inside them.
-    - A newline becomes a space. A title that starts with `-` gets a
-      leading space, so no program reads it as a flag.
-    - A `{cwd}` that is not an absolute path fills as `''`.
+    one single-quoted shell word. Double quotes are not enough: interactive
+    bash and zsh still run history expansion (`!#`) inside them.
     - When the template has `{title}` or `{cwd}` inside quotes, Settings
       shows "Put {title} and {cwd} outside quotes: Explorer quotes them.",
       and the ticket page shows no button.
+  - **Only safe characters fill in.** Quotes alone do not stop every
+    shell: cmd.exe does not treat `'` as a quote, and PowerShell ends a
+    command at `;`. Explorer cannot know which shell the user pastes into,
+    so one rule makes `{title}` and `{cwd}` inert in bash, zsh, cmd.exe,
+    and PowerShell. Settings names the characters that Explorer keeps.
+    - Safe characters: Unicode letters and digits, space, and
+      `- _ . , : / # @ + =`. `{cwd}` also keeps `\` and `~`.
+    - `{title}`: each other character (a newline too) becomes a space.
+      Runs of spaces become one, and the ends are trimmed. A title that
+      starts with `-` gets a leading space, so no program reads it as a
+      flag. An empty result fills as `''`.
+    - `{cwd}`: an absolute path (`/...` or a drive letter) of only safe
+      characters fills unchanged. Any other value fills as `''`. Explorer
+      never changes a path's characters, because a changed path names
+      another folder.
   - Examples:
     - `claude --bg "Fix {repo}#{issue}: "{title}`
     - `claude --cloud "Fix {repo}#{issue}"`

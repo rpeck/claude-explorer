@@ -44,10 +44,10 @@ describe('fillStartCommand', () => {
     expect(f('claude --cloud', VALUES)).toBe('claude --cloud')
   })
 
-  it('single-quotes the title, with no backslashes', async () => {
+  it('single-quotes the title, with only its safe characters (R130 S1)', async () => {
     const f = await fill()
     const title = 'A "q" $(touch x) `id` back\\slash'
-    expect(f('{title}', { ...VALUES, title })).toBe("'A \"q\" $(touch x) `id` back\\slash'")
+    expect(f('{title}', { ...VALUES, title })).toBe("'A q touch x id back slash'")
   })
 
   it('turns the newlines of the title into spaces', async () => {
@@ -55,9 +55,10 @@ describe('fillStartCommand', () => {
     expect(f('{title}', { ...VALUES, title: 'line one\nline two' })).toBe("'line one line two'")
   })
 
-  it('single-quotes the cwd', async () => {
+  it('single-quotes a safe cwd, and leaves a cwd with an unsafe character empty (R130 S1)', async () => {
     const f = await fill()
-    expect(f('{cwd}', { ...VALUES, cwd: '/home/fixture/$HOME "x"' })).toBe("'/home/fixture/$HOME \"x\"'")
+    expect(f('{cwd}', { ...VALUES, cwd: '/home/fixture/a b' })).toBe("'/home/fixture/a b'")
+    expect(f('{cwd}', { ...VALUES, cwd: '/home/fixture/$HOME "x"' })).toBe("''")
   })
 
   it('an unknown repo fills as an empty string', async () => {

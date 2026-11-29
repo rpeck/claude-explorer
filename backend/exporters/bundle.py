@@ -38,13 +38,16 @@ from .markdown import code_run_markdown, command_output_markdown
 
 def _image_marker_path_is_safe(path: Path, image_cache_root: Path) -> bool:
     """Refuse paths that resolve outside the user's Claude Code image
-    cache directory. Mirrors backend.routers.files.get_cc_image."""
+    cache directory, or that do not end in an image suffix. Mirrors
+    backend.cc_image_cache.check_cc_image_path (R130 S3)."""
+    from backend.cc_image_cache import ALLOWED_IMAGE_SUFFIXES
+
     try:
         resolved = path.expanduser().resolve(strict=True)
         resolved.relative_to(image_cache_root.resolve())
-    except (FileNotFoundError, OSError, ValueError):
+    except (FileNotFoundError, OSError, ValueError, RuntimeError):
         return False
-    return True
+    return resolved.suffix.lower() in ALLOWED_IMAGE_SUFFIXES
 
 
 def _markdown_image_ref(rel_path: str, alt: str, dialect: MarkdownDialect) -> str:
