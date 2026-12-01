@@ -66,6 +66,9 @@ export interface ConversationListItem {
   machine_labels?: string[]
   // Issue #91: Running, Open, Ended (backend/session_state.py). Null for Desktop.
   state?: SessionState | null
+  // Issue #46: see ConversationSummary.
+  subagent_count?: number
+  internal_run_count?: number
 }
 
 /** Issue #91 (backend/session_state.py). */
@@ -181,6 +184,11 @@ export interface ConversationSummary {
   machine_id?: string | null
   machine_label?: string | null
   machine_labels?: string[]
+  // Issue #46 (Claude Code and Codex). Absent = unknown; show "—", not 0.
+  // Agent transcripts and Codex subagent threads; internal runs never count here.
+  subagent_count?: number
+  // Claude Code acompact-* and aside_question-*, and Codex compact threads.
+  internal_run_count?: number
 }
 
 // cowork-multi-org C6: workspace selector source.
@@ -279,12 +287,12 @@ export interface ContentBlock {
   // to render it.
   // 'document': only in CodeRun.media (issue #90), rendered by CodeRunBlock.
   type: 'text' | 'tool_use' | 'tool_result' | 'image' | 'thinking' | 'code_run' | 'document'
-  text?: string
-  name?: string // tool_use, code_run
+  text?: string | null
+  name?: string | null // tool_use, code_run
   input?: unknown // tool_use
-  content?: ContentBlock[] // tool_result
-  id?: string // tool_use, code_run
-  tool_use_id?: string // tool_result
+  content?: ContentBlock[] | null // tool_result
+  id?: string | null // tool_use, code_run
+  tool_use_id?: string | null // tool_result
   // Issue #90 (backend/models.py CodeRun). Set on a 'code_run' block.
   code_run?: CodeRun
   // A tool call that a Code Mode script made but that has no exact link;
@@ -293,10 +301,12 @@ export interface ContentBlock {
   ambiguous_with?: string[]
   // Issue #91: a SendMessage call or a Codex agent message, and its other side.
   peer_ref?: PeerRef
+  // Issue #46: the agent, workflow, or Codex child that this call names.
+  subagent_ref?: SubagentRef
   // image content blocks (Claude Code embeds images inline as base64
   // here, alongside a sibling text block that carries the "[Image #N]"
   // marker).
-  source?: ImageBlockSource
+  source?: ImageBlockSource | null
 }
 
 /** One tool call that a Code Mode script made (backend CodeRunCall). */
@@ -418,6 +428,10 @@ export interface Message {
   notice_kind?: NoticeKind | null
   // Issue #91: a message from another session, or an idle notice.
   peer_ref?: PeerRef
+  // Issue #46: a known agent's task notification, and the assistant row's
+  // Anthropic message.id (parallel calls share it). Absent when null.
+  task_notification?: TaskNotification
+  message_id?: string
 }
 
 /** Issue #91: the other side of a message between sessions (backend PeerRef). */
@@ -484,6 +498,197 @@ export interface ConversationDetail extends ConversationSummary {
   agent_description?: string | null
   // Issue #91: the sessions that this one exchanged messages with.
   peers?: PeerSession[]
+  // Issue #46. Each is absent at its default (false, null, []).
+  is_internal?: boolean
+  internal_kind?: InternalKind
+  // Agent route: 'missing' for a ghost ("Transcript not on disk").
+  transcript_state?: TranscriptState
+  invocations?: Invocation[]
+  // "Forked from" and "Forks".
+  fork_of?: ConversationLink
+  forks?: ConversationLink[]
+  // Claude Code continued-in links: "Continued from" and "Continued in".
+  continued_from?: ConversationLink
+  continued_in?: ConversationLink
+}
+
+// ---------------------------------------------------------------------------
+// Issue #46 Phase 1 (backend/models.py; PLANS/contracts/46-phase1/models.md).
+// ---------------------------------------------------------------------------
+
+export type UsageSource = 'tool_result' | 'task_notification'
+/** A new raw status text passes through as itself. 'launched' shows as "launched; completion not observed". */
+export type InvocationOutcome =
+  | 'completed'
+  | 'failed'
+  | 'killed'
+  | 'interrupted'
+  | 'launched'
+  | 'unknown'
+  | (string & {})
+export type TranscriptState = 'present' | 'missing'
+/** 'compact': Claude Code acompact-* and Codex compact threads. */
+export type InternalKind = 'compact' | 'aside_question'
+export type SubagentNodeKind = 'agent' | 'workflow' | 'internal' | 'fork' | 'continued' | 'ghost'
+/** Topology: spawned, member. Drawn on top: messaged, forked, continued. */
+export type SubagentEdgeKind = 'spawned' | 'member' | 'messaged' | 'forked' | 'continued'
+
+/** null = unknown, never 0. */
+export interface InvocationUsage {
+  total_tokens: number | null
+  tool_uses: number | null
+  duration_ms: number | null
+  source: UsageSource | null
+}
+
+export interface Invocation {
+  tool_use_id: string
+  prompt_id: string | null
+  kind: 'spawn' | 'message'
+  outcome: InvocationOutcome
+  usage: InvocationUsage | null
+}
+
+export interface TaskNotification {
+  task_id: string
+  tool_use_id: string | null
+  status: string
+  summary: string | null
+  result: string | null
+  usage: InvocationUsage | null
+}
+
+/** agent_id null = the session itself; message_uuid null = the whole transcript. */
+export interface TranscriptLocator {
+  session_uuid: string
+  agent_id: string | null
+  message_uuid: string | null
+}
+
+/** The target fields are set only for a verified link. */
+export interface SubagentRef {
+  agent_type: string | null
+  description: string | null
+  invocation: Invocation | null
+  agent_id: string | null
+  run_id: string | null
+  /** Codex: the child thread. */
+  conversation_uuid: string | null
+}
+
+export interface ConversationLink {
+  uuid: string
+  title: string | null
+  /** The fork point, when it is known. */
+  message_uuid: string | null
+}
+
+export interface SubagentNode {
+  /** Edges and `focus` use it: the agent id, or a conversation uuid (Codex, fork, continued). */
+  id: string
+  kind: SubagentNodeKind
+  source: ConversationSource
+  locator: TranscriptLocator
+  title: string | null
+  agent_type: string | null
+  description: string | null
+  model: string | null
+  internal_kind: InternalKind | null
+  caller_kind: 'session' | 'agent' | 'workflow' | 'unknown'
+  caller_id: string | null
+  tool_use_id: string | null
+  link_quality: 'exact' | 'prompt_match' | 'ambiguous' | 'unresolved'
+  link_candidates: string[]
+  invocations: Invocation[]
+  started_at: string | null
+  last_write_at: string | null
+  evidence: 'complete' | 'partial'
+  transcript_state: TranscriptState
+  workflow_run_id: string | null
+  workflow_phase: string | null
+}
+
+export interface WorkflowNode {
+  run_id: string
+  name: string | null
+  summary: string | null
+  tool_use_id: string | null
+  agent_ids: string[]
+}
+
+export interface SubagentEdge {
+  kind: SubagentEdgeKind
+  /** A node id, a workflow run_id, or the graph's session_uuid (the root). */
+  source: string
+  target: string
+  tool_use_id: string | null
+  message_uuid: string | null
+}
+
+export interface SubagentDiagnostic {
+  code: string
+  detail: string | null
+  node_id: string | null
+}
+
+/** GET /api/conversations/{uuid}/subagents */
+export interface SubagentGraph {
+  session_uuid: string
+  source: ConversationSource
+  agents: SubagentNode[]
+  workflows: WorkflowNode[]
+  edges: SubagentEdge[]
+  diagnostics: SubagentDiagnostic[]
+}
+
+export interface Step {
+  locator: TranscriptLocator
+  tool_use_id: string
+  position: number
+  prompt_id: string | null
+  name: string
+  input_summary: string | null
+  target: string | null
+  parallel_group: string | null
+  result_state: 'present' | 'missing'
+  /** null = no flag in the file ("no error reported"). */
+  is_error: boolean | null
+  started_at: string | null
+  ended_at: string | null
+  elapsed_ms: number | null
+  turn_index: number | null
+  /** Set on the one summary item of a batch larger than a page. */
+  batch_size: number | null
+}
+
+export interface TokenTotals {
+  input_tokens: number | null
+  output_tokens: number | null
+  cache_creation_input_tokens: number | null
+  cache_read_input_tokens: number | null
+  total_tokens: number | null
+}
+
+export interface StepAggregates {
+  calls_by_tool: Record<string, number>
+  error_count: number
+  tokens: TokenTotals
+}
+
+export interface StepsCoverage {
+  records: number
+  records_with_usage: number
+}
+
+/** GET /api/conversations/{uuid}/steps */
+export interface StepsPage {
+  items: Step[]
+  cursor_before: string | null
+  cursor_after: string | null
+  total_count: number
+  aggregates: StepAggregates
+  coverage: StepsCoverage
+  diagnostics: SubagentDiagnostic[]
 }
 
 export interface SubagentFound {
