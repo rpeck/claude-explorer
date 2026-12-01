@@ -11,7 +11,7 @@ wire form: today's golden ConversationDetail, tree, and list rows validate and
 serialize byte-identical while the new fields are at their defaults.
 
 Each new name is imported inside the test body, so one missing name fails its
-own tests only. The tests that fail before the coder's change are strict xfail.
+own tests only. Some tests failed before P1-01 (the new models and fields).
 """
 
 from __future__ import annotations
@@ -26,8 +26,6 @@ import pytest
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from backend import models
-
-P1_01 = pytest.mark.xfail(strict=True, reason="46 P1-01")
 
 GOLDENS_API = Path(__file__).resolve().parent / "goldens" / "api"
 T0 = "2026-01-01T00:00:00Z"
@@ -91,13 +89,11 @@ def _canon(value: Any) -> str:
 # --- The new models ---------------------------------------------------------
 
 
-@P1_01
 @pytest.mark.parametrize("name", NEW_MODELS)
 def test_new_model_exists(name):
     _model(name)
 
 
-@P1_01
 def test_node_kinds_are_exactly_the_brief_set():
     ann = _field_type("SubagentNode", "kind")
     assert _allowed_values(ann) == NODE_KINDS
@@ -108,7 +104,6 @@ def test_node_kinds_are_exactly_the_brief_set():
         adapter.validate_python("bogus")
 
 
-@P1_01
 def test_edge_kinds_are_exactly_the_brief_set():
     ann = _field_type("SubagentEdge", "kind")
     assert _allowed_values(ann) == EDGE_KINDS
@@ -119,7 +114,6 @@ def test_edge_kinds_are_exactly_the_brief_set():
         adapter.validate_python("bogus")
 
 
-@P1_01
 def test_node_source_takes_claude_code_and_codex():
     adapter = TypeAdapter(_field_type("SubagentNode", "source"))
     for source in ("CLAUDE_CODE", "CODEX"):
@@ -128,7 +122,6 @@ def test_node_source_takes_claude_code_and_codex():
         adapter.validate_python("NOT_A_SOURCE")
 
 
-@P1_01
 @pytest.mark.parametrize(
     "locator",
     [
@@ -144,14 +137,12 @@ def test_node_locator_round_trips(locator):
     assert {k: dumped[k] for k in locator} == locator
 
 
-@P1_01
 def test_node_locator_needs_a_session():
     adapter = TypeAdapter(_field_type("SubagentNode", "locator"))
     with pytest.raises(ValidationError):
         adapter.validate_python({"agent_id": "a46c0de"})
 
 
-@P1_01
 def test_edge_example_validates():
     """The §4.4 edge fields of the old plan, the base of the models."""
     from backend.models import SubagentEdge
@@ -173,7 +164,6 @@ def test_edge_example_validates():
 # --- New optional fields on existing models ---------------------------------
 
 
-@P1_01
 @pytest.mark.parametrize(("model", "field"), NEW_OPTIONAL_FIELDS, ids=lambda v: v)
 def test_new_field_is_optional_with_a_default(model, field):
     info = _model(model).model_fields.get(field)

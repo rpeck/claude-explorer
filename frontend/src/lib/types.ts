@@ -558,11 +558,12 @@ export interface TaskNotification {
   usage: InvocationUsage | null
 }
 
-/** agent_id null = the session itself; message_uuid null = the whole transcript. */
+/** agent_id null = the session itself; message_uuid null or absent = the whole transcript. */
 export interface TranscriptLocator {
   session_uuid: string
   agent_id: string | null
-  message_uuid: string | null
+  // Optional, as in the backend model (default None).
+  message_uuid?: string | null
 }
 
 /** The target fields are set only for a verified link. */
