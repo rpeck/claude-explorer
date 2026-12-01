@@ -1,0 +1,461 @@
+[
+  {
+    "agents": {
+      "4600101": "legacy"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000001.jsonl",
+      "projects/-home-fixture-subagents/agent-4600101.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "legacy",
+    "notes": "Legacy layout <project>/agent-<id>.jsonl; sessionId names the owner (A1).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000001",
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "4600201": "legacy"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/agent-4600201.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "legacy_no_session_id",
+    "notes": "Legacy agent file with no sessionId on any row: unknown owner (A2). No session file.",
+    "project": "-home-fixture-subagents",
+    "session": null,
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "a4600030000000001": "current"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000003.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000003/subagents/agent-a4600030000000001.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000003/subagents/agent-a4600030000000001.meta.json"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "current_tool_use_id",
+    "notes": "Current layout; exact link by meta toolUseId and by the result's agentId (A1, A5).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000003",
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "a4600040000000001": "current"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000004.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000004/subagents/agent-a4600040000000001.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000004/subagents/agent-a4600040000000001.meta.json"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "current_prompt_match",
+    "notes": "No exact evidence: the first user message equals one call's input.prompt (A5 prompt_match).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000004",
+    "symlinks": []
+  },
+  {
+    "agents": {},
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000005.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "equal_prompt_other_session",
+    "notes": "Same prompt as current_prompt_match; this session owns no agent (A6).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000005",
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "a4600060000000001": "current",
+      "a4600060000000002": "current"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000006.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000006/subagents/agent-a4600060000000001.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000006/subagents/agent-a4600060000000001.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000006/subagents/agent-a4600060000000002.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000006/subagents/agent-a4600060000000002.meta.json"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "nested",
+    "notes": "Nested agent: the call is in the caller agent's transcript (A7, A14, D2).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000006",
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "a4600070000000001": "workflow",
+      "a4600070000000002": "workflow"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000007.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000007/subagents/workflows/wf_46000007-0a1/agent-a4600070000000001.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000007/subagents/workflows/wf_46000007-0a1/agent-a4600070000000001.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000007/subagents/workflows/wf_46000007-0a1/agent-a4600070000000002.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000007/subagents/workflows/wf_46000007-0a1/agent-a4600070000000002.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000007/subagents/workflows/wf_46000007-0a1/journal.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "workflow",
+    "notes": "Workflow layout subagents/workflows/<runId>/; members from journal started rows (A8, WS1).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000007",
+    "symlinks": [],
+    "workflow_runs": [
+      "wf_46000007-0a1"
+    ]
+  },
+  {
+    "agents": {
+      "a4600080000000001": "current"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000008.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000008/subagents/agent-a4600080000000001.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000008/subagents/agent-a4600080000000001.meta.json"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "send_message",
+    "notes": "SendMessage input.to an agent id: a continue invocation (A9, B4).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000008",
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "a4600090000000001": "current",
+      "a4600090000000002": "current"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000009.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000009/subagents/agent-a4600090000000001.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000009/subagents/agent-a4600090000000001.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000009/subagents/agent-a4600090000000002.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000009/subagents/agent-a4600090000000002.meta.json"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "same_prompt",
+    "notes": "Two calls with one prompt and two agents without exact evidence: ambiguous (A5).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000009",
+    "symlinks": []
+  },
+  {
+    "agents": {},
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000010.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000010/subagents/agent-acompact-460000000000000a.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000010/subagents/agent-aside_question-460000000000000a.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [
+      "acompact-460000000000000a",
+      "aside_question-460000000000000a"
+    ],
+    "malformed": [],
+    "name": "internal_only",
+    "notes": "Only acompact-* and aside_question-* runs (IR1, IR5; the folded group opens).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000010",
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "a46000b0000000001": "current"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000011.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000011/subagents/agent-a46000b0000000001.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000011/subagents/agent-a46000b0000000001.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000011/subagents/agent-acompact-460000000000000b.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000011/subagents/agent-aside_question-460000000000000b.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [
+      "acompact-460000000000000b",
+      "aside_question-460000000000000b"
+    ],
+    "malformed": [],
+    "name": "internal_mixed",
+    "notes": "subagent_count 1, internal_run_count 2 (A4, IR1).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000011",
+    "symlinks": []
+  },
+  {
+    "agents": {},
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000012.jsonl"
+    ],
+    "ghosts": [
+      "a46000c0000000001",
+      "a46000c0000000002"
+    ],
+    "internal": [],
+    "malformed": [],
+    "name": "ghost",
+    "notes": "agentId in a paired result, no transcript on disk; a ghost-only session (A11, C1).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000012",
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "a46000d0000000001": "current"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000013.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000013/subagents/agent-a46000d0000000001.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000013/subagents/agent-a46000d0000000001.meta.json"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "progress_2026_03",
+    "notes": "progress rows (data.type agent_progress) plus the transcript: no double count (A12, C2).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000013",
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "a46000e0000000001": "current"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000014.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000014/subagents/agent-a46000e0000000001.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000014/subagents/agent-a46000e0000000001.meta.json"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "meta_trailing_bytes",
+    "notes": "Meta with a second object after the first: first-object parsing keeps it (A10, C3).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000014",
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "a46000f0000000001": "current",
+      "a46000f0000000002": "current",
+      "a46000f0000000005": "current",
+      "a46000f0000000006": "current",
+      "a46000f0000000007": "current",
+      "a46000f000000000a": "current"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000015.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000015/subagents/agent-a46000f0000000001.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000015/subagents/agent-a46000f0000000001.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000015/subagents/agent-a46000f0000000002.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000015/subagents/agent-a46000f0000000002.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000015/subagents/agent-a46000f0000000005.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000015/subagents/agent-a46000f0000000005.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000015/subagents/agent-a46000f0000000006.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000015/subagents/agent-a46000f0000000006.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000015/subagents/agent-a46000f0000000007.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000015/subagents/agent-a46000f0000000007.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000015/subagents/agent-a46000f000000000a.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000015/subagents/agent-a46000f000000000a.meta.json"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "old_shapes",
+    "notes": "All five toolUseResult shapes under Task and Agent; the Agent background call gets a task-notification, the Task one none (launched) (B1, B5, E3).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000015",
+    "shapes": [
+      "older_finished",
+      "current_finished",
+      "oldest",
+      "oldest_interrupted",
+      "background"
+    ],
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "4601001": "legacy",
+      "a4600100000000002": "current"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000016.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000016/subagents/agent-a4600100000000002.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000016/subagents/agent-a4600100000000002.meta.json",
+      "projects/-home-fixture-subagents/agent-4601001.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "spanning",
+    "notes": "Legacy and current agents in one session: the union, once each (A1).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000016",
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "4601101": "current"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000017.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000017/subagents/agent-4601101.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000017/subagents/agent-4601101.meta.json",
+      "projects/-home-fixture-subagents/agent-4601101.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "both_layouts_same_id",
+    "notes": "The same agent id as a legacy file and a current file of one session (A3).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000017",
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "a4600120000000001": "current"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000018.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000018/subagents/agent-a4600120000000001.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000018/subagents/agent-a4600120000000001.meta.json"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "dangling_tool_use_id",
+    "notes": "Meta toolUseId names no call; a prompt match exists but must not win (A5, V3).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000018",
+    "symlinks": []
+  },
+  {
+    "agents": {},
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000019.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "chat_only",
+    "notes": "No tool calls and no agents.",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000019",
+    "symlinks": []
+  },
+  {
+    "agents": {},
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000020.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "tools_only",
+    "notes": "Tool calls, no agents.",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000020",
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "a4600150000000001": "current",
+      "a4600150000000002": "current",
+      "a4600150000000003": "unknown",
+      "a4600150000000004": "workflow"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000021.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000021/subagents/agent-a4600150000000001.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000021/subagents/agent-a4600150000000001.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000021/subagents/agent-a4600150000000002.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000021/subagents/agent-a4600150000000002.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000021/subagents/teams/t1/agent-a4600150000000003.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000021/subagents/workflows/wf_46000021-0b1/agent-a4600150000000004.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000021/subagents/workflows/wf_46000021-0b1/agent-a4600150000000004.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000021/subagents/workflows/wf_46000021-0b1/journal.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000021/subagents/agent-a4600150000000001.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000021/subagents/agent-a4600150000000002.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000021/subagents/workflows/wf_46000021-0b1/journal.jsonl"
+    ],
+    "name": "malformed",
+    "notes": "Bad meta, bad transcript, bad journal, and an unknown layout (subagents/teams/...) (A10).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000021",
+    "symlinks": [],
+    "unknown_layouts": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000021/subagents/teams/t1/agent-a4600150000000003.jsonl"
+    ],
+    "workflow_runs": [
+      "wf_46000021-0b1"
+    ]
+  },
+  {
+    "agents": {
+      "a4600640000000001": "current",
+      "a460064000000000a": "workflow",
+      "a460064000000000b": "workflow"
+    },
+    "escaped_agents": [],
+    "files": [
+      "projects/-home-fixture-live/46000000-0000-4000-8000-000000000100.jsonl",
+      "projects/-home-fixture-live/46000000-0000-4000-8000-000000000100/subagents/agent-a4600640000000001.jsonl",
+      "projects/-home-fixture-live/46000000-0000-4000-8000-000000000100/subagents/agent-a4600640000000001.meta.json",
+      "projects/-home-fixture-live/46000000-0000-4000-8000-000000000100/subagents/agent-acompact-4600000000000064.jsonl",
+      "projects/-home-fixture-live/46000000-0000-4000-8000-000000000100/subagents/agent-aside_question-4600000000000064.jsonl",
+      "projects/-home-fixture-live/46000000-0000-4000-8000-000000000100/subagents/workflows/wf_46000100-0c1/agent-a460064000000000a.jsonl",
+      "projects/-home-fixture-live/46000000-0000-4000-8000-000000000100/subagents/workflows/wf_46000100-0c1/agent-a460064000000000a.meta.json",
+      "projects/-home-fixture-live/46000000-0000-4000-8000-000000000100/subagents/workflows/wf_46000100-0c1/agent-a460064000000000b.jsonl",
+      "projects/-home-fixture-live/46000000-0000-4000-8000-000000000100/subagents/workflows/wf_46000100-0c1/agent-a460064000000000b.meta.json",
+      "projects/-home-fixture-live/46000000-0000-4000-8000-000000000100/subagents/workflows/wf_46000100-0c1/journal.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [
+      "acompact-4600000000000064",
+      "aside_question-4600000000000064"
+    ],
+    "malformed": [],
+    "name": "live",
+    "notes": "Live tree for the archive: current agent, workflow run and journal, internal runs; with links, a symlinked run folder, journal, and meta that resolve to outside/ (AR1-AR4, M7, L1).",
+    "project": "-home-fixture-live",
+    "session": "46000000-0000-4000-8000-000000000100",
+    "symlinks": [],
+    "workflow_runs": [
+      "wf_46000100-0c1"
+    ]
+  }
+]
