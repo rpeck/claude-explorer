@@ -1114,7 +1114,8 @@ def write(dest: Path, *, big: bool = True, symlinks: bool = True) -> bool:
         path = dest / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            path.symlink_to(target, target_is_directory=(path.parent / target).is_dir())
+            # Path() gives the OS's separators: a "/" target may not resolve on Windows.
+            path.symlink_to(Path(target), target_is_directory=(path.parent / target).is_dir())
         except (OSError, NotImplementedError):
             made = False  # e.g. Windows without the symlink privilege
     return made

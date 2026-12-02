@@ -630,6 +630,10 @@ export interface SubagentDiagnostic {
   code: string
   detail: string | null
   node_id: string | null
+  // Sent only for a file that stopped parsing and keeps its last valid copy.
+  stale?: boolean
+  kept_fingerprint?: string | null
+  current_fingerprint?: string | null
 }
 
 /** GET /api/conversations/{uuid}/subagents */

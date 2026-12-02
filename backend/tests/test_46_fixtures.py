@@ -144,13 +144,13 @@ def test_claude_code_sessions_read_with_todays_reader(full: tuple[Path, bool]) -
         assert conv["uuid"] == uuid
 
 
-def test_todays_discovery_lists_the_current_and_legacy_agents(full: tuple[Path, bool]) -> None:
-    """Workflow, unknown-layout, and internal agents are later work: not listed today."""
+def test_discovery_lists_the_current_legacy_and_workflow_agents(full: tuple[Path, bool]) -> None:
+    """P1-05 lists workflow agents too; unknown-layout files and internal runs stay out of ``discover_agents``."""
     root, _ = full
     project_root = root / "claude" / "projects"
     for case in _cases(root, "claude"):
         project = project_root / case["project"]
-        expected = {a for a, layout in case["agents"].items() if layout in ("current", "legacy")}
+        expected = {a for a, layout in case["agents"].items() if layout in ("current", "legacy", "workflow")}
         if case["session"] is None:
             # legacy_no_session_id: a file with no owner.
             assert [cc_subagents.legacy_session_id(project / f"agent-{a}.jsonl") for a in expected] == [None]

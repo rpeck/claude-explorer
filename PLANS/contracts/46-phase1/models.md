@@ -636,6 +636,9 @@ One workflow run (`subagents/workflows/<runId>/`).
 | `code` | `str` | For example `dangling_tool_use_id`, `invalid_topology`, `conflicting_evidence`, `parse_failure`, `trailing_bytes`, `unknown_layout`, `ghost_agent`, `unknown_owner`, `skipped_file` |
 | `detail` | `str \| null` | A short text; never an absolute path |
 | `node_id` | `str \| null` | The node it is about |
+| `stale` | `bool` | Sent only when true: a file that stopped parsing keeps its last valid copy (P1-05) |
+| `kept_fingerprint` | `str \| null` | Sent only with `stale`: the fingerprint of the kept copy |
+| `current_fingerprint` | `str \| null` | Sent only with `stale`: the fingerprint of the file now |
 
 <!-- example: SubagentDiagnostic -->
 ```json
