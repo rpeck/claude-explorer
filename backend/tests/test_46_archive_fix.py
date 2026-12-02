@@ -514,7 +514,7 @@ def test_the_archive_holds_the_same_files_with_the_toggle_on_and_off(env: Env) -
         for p in list(env.claude_dir.joinpath("projects").glob("*")):
             shutil.rmtree(p)
         if env.machines.exists():
-            shutil.rmtree(env.machines)
+            shutil.rmtree(_fs(env.machines))  # the archive paths pass MAX_PATH on Windows
         _install(env, LIVE)
         _set_toggle(env, toggle)
         env.sync()

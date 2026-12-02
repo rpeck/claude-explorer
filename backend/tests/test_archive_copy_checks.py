@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.tests.fixtures import subagents_gen as gen
-from backend.tests.test_cc_archive_copy import Env, env  # noqa: F401  (the fixture)
+from backend.tests.test_cc_archive_copy import Env, _fs, env  # noqa: F401  (the fixture)
 
 
 def _cases(e: Env) -> dict[str, dict[str, Any]]:
@@ -33,7 +33,7 @@ def test_every_subagent_file_kind_is_copied_once_and_grows(env: Env) -> None:  #
     for name in ("live", "is_fork_agent"):
         for rel in cases[name]["files"]:
             live = env.claude_dir / rel
-            assert (_mirror(env) / rel).read_bytes() == live.read_bytes(), rel
+            assert _fs(_mirror(env) / rel).read_bytes() == live.read_bytes(), rel
 
     before = env.archive_files()
     env.adapter_sync("CLAUDE_CODE")
@@ -43,7 +43,7 @@ def test_every_subagent_file_kind_is_copied_once_and_grows(env: Env) -> None:  #
     with open(env.claude_dir / journal, "ab") as fh:
         fh.write(b'{"type": "result", "agentId": "a460064000000000a"}\n')
     env.adapter_sync("CLAUDE_CODE")
-    assert (_mirror(env) / journal).read_bytes() == (env.claude_dir / journal).read_bytes()
+    assert _fs(_mirror(env) / journal).read_bytes() == (env.claude_dir / journal).read_bytes()
 
 
 def test_files_that_resolve_outside_their_project_are_not_copied(env: Env) -> None:  # noqa: F811
