@@ -1,7 +1,7 @@
 {
   "cliSessionId": "46c0e000-0000-4000-8000-000000000101",
   "createdAt": 1795165200000,
-  "cwd": "/home/fixture/cowork",
+  "cwd": "/w",
   "isArchived": false,
   "lastActivityAt": 1795165215000,
   "model": "claude-sonnet-5-5",

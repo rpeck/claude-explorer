@@ -2,8 +2,8 @@
   {
     "cli_session": "46c0e000-0000-4000-8000-000000000101",
     "files": [
-      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000001.json",
-      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000001/audit.jsonl"
+      "d_f/o_f/local_46c0e000-0000-4000-8000-000000000001.json",
+      "d_f/o_f/local_46c0e000-0000-4000-8000-000000000001/audit.jsonl"
     ],
     "name": "cw_inline_subagents",
     "notes": "Subagent rows inline in audit.jsonl: parent_tool_use_id names an Agent call and a Task call in the same file; the main agent's rows have null (CW1, CW2).",
@@ -16,12 +16,12 @@
   {
     "cli_session": "46c0e000-0000-4000-8000-000000000102",
     "files": [
-      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000002.json",
-      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000002/.claude/projects/-home-fixture-cowork/46c0e000-0000-4000-8000-000000000102.jsonl",
-      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000002/.claude/projects/-home-fixture-cowork/46c0e000-0000-4000-8000-000000000102/subagents/agent-a460c020000000001.jsonl",
-      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000002/.claude/projects/-home-fixture-cowork/46c0e000-0000-4000-8000-000000000102/subagents/agent-a460c020000000001.meta.json",
-      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000002/.claude/projects/-home-fixture-cowork/46c0e000-0000-4000-8000-000000000102/subagents/agent-acompact-46c0e00000000002.jsonl",
-      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000002/audit.jsonl"
+      "d_f/o_f/local_46c0e000-0000-4000-8000-000000000002.json",
+      "d_f/o_f/local_46c0e000-0000-4000-8000-000000000002/.claude/projects/-w/46c0e000-0000-4000-8000-000000000102.jsonl",
+      "d_f/o_f/local_46c0e000-0000-4000-8000-000000000002/.claude/projects/-w/46c0e000-0000-4000-8000-000000000102/subagents/agent-a460c020000000001.jsonl",
+      "d_f/o_f/local_46c0e000-0000-4000-8000-000000000002/.claude/projects/-w/46c0e000-0000-4000-8000-000000000102/subagents/agent-a460c020000000001.meta.json",
+      "d_f/o_f/local_46c0e000-0000-4000-8000-000000000002/.claude/projects/-w/46c0e000-0000-4000-8000-000000000102/subagents/agent-acompact-46c0e00000000002.jsonl",
+      "d_f/o_f/local_46c0e000-0000-4000-8000-000000000002/audit.jsonl"
     ],
     "inner_agents": {
       "a460c020000000001": "toolu_01FXCW000002000001"
