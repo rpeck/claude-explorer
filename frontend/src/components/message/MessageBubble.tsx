@@ -239,7 +239,12 @@ function MessageBubbleImpl({
   if (message.notice_kind) {
     return (
       <div data-message-uuid={message.uuid} tabIndex={-1} className="focus:outline-none">
-        <NoticeRow kind={message.notice_kind} text={message.text} />
+        <NoticeRow
+          kind={message.notice_kind}
+          text={message.text}
+          taskNotification={message.task_notification}
+          sessionUuid={conversationId}
+        />
       </div>
     )
   }
@@ -374,6 +379,7 @@ function MessageBubbleImpl({
               onOpenCcImage={onOpenCcImage}
               searchQuery={searchQuery}
               remoteImages={remoteImages}
+              sessionUuid={conversationId}
             />
           ) : (
             <MarkdownRenderer

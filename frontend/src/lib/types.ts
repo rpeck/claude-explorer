@@ -575,6 +575,9 @@ export interface SubagentRef {
   run_id: string | null
   /** Codex: the child thread. */
   conversation_uuid: string | null
+  /** U-m: the target agent's meta has `isFork: true` ("forked" badge). Not yet
+   *  in models.md §4.5 or backend SubagentRef; absent = false. */
+  is_fork?: boolean
 }
 
 export interface ConversationLink {
