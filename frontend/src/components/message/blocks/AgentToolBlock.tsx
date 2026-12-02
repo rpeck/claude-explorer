@@ -62,8 +62,9 @@ function AgentToolBlockImpl({ block, sessionUuid, forceExpanded = false, searchQ
       : null
   const threadHref = ref.conversation_uuid ? `/conversations/${encodeURIComponent(ref.conversation_uuid)}` : null
   const openHref = agentHref ?? threadHref
+  const ghost = ref.transcript_state === 'missing'
   const steps: { uuid: string; agentId: string | null } | null =
-    isWorkflow || isMessage
+    isWorkflow || isMessage || ghost
       ? null
       : agentHref
         ? { uuid: sessionUuid, agentId: ref.agent_id }
@@ -100,6 +101,7 @@ function AgentToolBlockImpl({ block, sessionUuid, forceExpanded = false, searchQ
           </span>
         )}
       </button>
+      {ghost && <div className="px-3 pb-2 text-xs text-zinc-500 dark:text-zinc-400">Transcript not on disk</div>}
       {(openHref || steps || workflowFocus) && (
         <div className="flex gap-3 px-3 pb-2">
           {openHref && (

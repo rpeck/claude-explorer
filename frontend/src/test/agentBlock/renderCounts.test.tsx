@@ -160,7 +160,7 @@ describe('G9: agent blocks do not re-render on a context flip', () => {
   })
 
   // 46 P1-16: fails on the skeleton, which renders no "Open agent" per row.
-  it.fails('flips of SettingsContext, SearchPanelContext, and BookmarksContext commit zero block renders', async () => {
+  it('flips of SettingsContext, SearchPanelContext, and BookmarksContext commit zero block renders', async () => {
     installHandlers()
     commits.clear()
     canary.renders = 0

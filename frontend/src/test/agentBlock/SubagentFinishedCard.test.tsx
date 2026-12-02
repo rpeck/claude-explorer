@@ -32,7 +32,7 @@ function noticeMessage(withNotification: boolean) {
 
 describe('Agent calls in the message stream', () => {
   // 46 P1-16
-  it.fails('a tool_use with subagent_ref renders the agent block, which links to the agent', () => {
+  it('a tool_use with subagent_ref renders the agent block, which links to the agent', () => {
     const msg = message({ uuid: 'm-0003', sender: 'assistant', content: [agentBlock()] })
     const { container } = renderInApp(<MessageBubble message={msg} conversationId={SESSION} conversationSource="CLAUDE_CODE" showToolCalls />)
     expect(textOf(container)).not.toContain('Tool: Agent')
@@ -52,7 +52,7 @@ describe('Agent calls in the message stream', () => {
 
 describe('"Subagent finished" card (H2 unit part)', () => {
   // 46 P1-16
-  it.fails('a row with task_notification shows the card: status, summary, usage, "Open agent"', () => {
+  it('a row with task_notification shows the card: status, summary, usage, "Open agent"', () => {
     const { container } = renderInApp(<MessageBubble message={noticeMessage(true)} conversationId={SESSION} conversationSource="CLAUDE_CODE" />)
     expect(screen.getByText('Subagent finished')).toBeInTheDocument()
     const text = textOf(container)
@@ -67,7 +67,7 @@ describe('"Subagent finished" card (H2 unit part)', () => {
   })
 
   // 46 P1-16
-  it.fails('"Raw" shows the source text, which stays hidden before', () => {
+  it('"Raw" shows the source text, which stays hidden before', () => {
     renderInApp(<MessageBubble message={noticeMessage(true)} conversationId={SESSION} conversationSource="CLAUDE_CODE" />)
     expect(screen.getByText('Subagent finished')).toBeInTheDocument()
     expect(screen.queryByText(/raw notice text/)).toBeNull()
@@ -76,7 +76,7 @@ describe('"Subagent finished" card (H2 unit part)', () => {
   })
 
   // 46 P1-16
-  it.fails('a killed agent with no usage shows "killed" and no 0 counters', () => {
+  it('a killed agent with no usage shows "killed" and no 0 counters', () => {
     const msg = message({
       text: RAW,
       content: [{ type: 'text', text: RAW }],

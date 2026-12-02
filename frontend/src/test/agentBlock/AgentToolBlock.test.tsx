@@ -1,15 +1,13 @@
 /**
  * Issue #46 P1-16: the agent block in the parent stream (plan §3 P1-16;
  * old test cases G1 block part, G11, H1 unit part). Words from
- * PLANS/contracts/46-phase1/ui-words.md. Every `it.fails` waits for P1-16:
- * the P1-14 skeleton renders nothing.
+ * PLANS/contracts/46-phase1/ui-words.md.
  */
-import type { ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { server } from '../mocks/server'
-import { AgentToolBlock, type AgentToolBlockProps } from '@/components/message/blocks/AgentToolBlock'
+import { AgentToolBlock } from '@/components/message/blocks/AgentToolBlock'
 import { mockStepsPage } from '@/mocks/subagents'
 import { parseActivityUrl } from '@/lib/activityUrl'
 import {
@@ -29,8 +27,8 @@ import {
   workflowBlock,
 } from './harness'
 
-// Assumed prop (harness.tsx): the paired tool result's text.
-const Block = AgentToolBlock as (props: AgentToolBlockProps & { result?: string | null }) => ReactNode
+// The paired tool_result renders as its own block (ToolBlocks.tsx), so the block has no result prop.
+const Block = AgentToolBlock
 
 function openAgent() {
   fireEvent.click(screen.getByText('Open agent'))
@@ -44,7 +42,7 @@ function unfold(name: RegExp) {
 
 describe('AgentToolBlock header (H1 unit part, G1)', () => {
   // 46 P1-16
-  it.fails('shows type, description, tool count, duration, tokens, and outcome', () => {
+  it('shows type, description, tool count, duration, tokens, and outcome', () => {
     const { container } = renderInApp(<Block block={agentBlock()} sessionUuid={SESSION} />)
     const text = textOf(container)
     for (const part of ['Agent', 'general-purpose', 'Research topic A and topic B', '36 tools', '3m 48s', '99.6k tokens', 'completed']) {
@@ -53,7 +51,7 @@ describe('AgentToolBlock header (H1 unit part, G1)', () => {
   })
 
   // 46 P1-16
-  it.fails('renders a Task call with the same facts as an Agent call', () => {
+  it('renders a Task call with the same facts as an Agent call', () => {
     const { container } = renderInApp(<Block block={agentBlock({ name: 'Task' })} sessionUuid={SESSION} />)
     const text = textOf(container)
     for (const part of ['general-purpose', 'Research topic A and topic B', '36 tools', '3m 48s', '99.6k tokens', 'completed']) {
@@ -63,7 +61,7 @@ describe('AgentToolBlock header (H1 unit part, G1)', () => {
   })
 
   // 46 P1-16
-  it.fails('shows an unknown counter as "—", never 0', () => {
+  it('shows an unknown counter as "—", never 0', () => {
     const block = agentBlock({
       ref: { invocation: invocation({ usage: usage({ total_tokens: null, tool_uses: null, duration_ms: null }) }) },
     })
@@ -76,7 +74,7 @@ describe('AgentToolBlock header (H1 unit part, G1)', () => {
   })
 
   // 46 P1-16
-  it.fails('shows a new raw outcome as its own text', () => {
+  it('shows a new raw outcome as its own text', () => {
     const block = agentBlock({ ref: { invocation: invocation({ outcome: 'future_state_x' }) } })
     const { container } = renderInApp(<Block block={block} sessionUuid={SESSION} />)
     expect(textOf(container)).toContain('future_state_x')
@@ -85,7 +83,7 @@ describe('AgentToolBlock header (H1 unit part, G1)', () => {
 
 describe('AgentToolBlock body (H1 unit part)', () => {
   // 46 P1-16
-  it.fails('shows the prompt as Markdown', () => {
+  it('shows the prompt as Markdown', () => {
     const { container } = renderInApp(<Block block={agentBlock()} sessionUuid={SESSION} />)
     unfold(/prompt/i)
     expect(container.querySelector('h2')).toHaveTextContent('Plan')
@@ -95,21 +93,14 @@ describe('AgentToolBlock body (H1 unit part)', () => {
   })
 
   // 46 P1-16
-  it.fails('shows the result', () => {
-    renderInApp(<Block block={agentBlock()} sessionUuid={SESSION} result="Topic A is done. Topic B needs a test." />)
-    unfold(/result/i)
-    expect(screen.getByText(/Topic A is done\. Topic B needs a test\./)).toBeInTheDocument()
-  })
-
-  // 46 P1-16
-  it.fails('"Open agent" opens the agent route', () => {
+  it('"Open agent" opens the agent route', () => {
     const { container } = renderInApp(<Block block={agentBlock()} sessionUuid={SESSION} />)
     openAgent()
     expect(currentPath(container)).toBe(agentPath(SESSION, AGENT))
   })
 
   // 46 P1-16
-  it.fails('"Show steps" sends exactly one steps request, only when clicked, for this agent', async () => {
+  it('"Show steps" sends exactly one steps request, only when clicked, for this agent', async () => {
     const requests: URL[] = []
     server.use(
       http.get('/api/conversations/:uuid/steps', ({ params, request }) => {
@@ -133,10 +124,10 @@ describe('AgentToolBlock body (H1 unit part)', () => {
 
 describe('Weak evidence (G11)', () => {
   // 46 P1-16
-  it.fails('an async call with no completion evidence shows the launch line', () => {
+  it('an async call with no completion evidence shows the launch line', () => {
     const block = agentBlock({ ref: { invocation: invocation({ outcome: 'launched', usage: null }) } })
     const { container } = renderInApp(
-      <Block block={block} sessionUuid={SESSION} result="Async agent launched successfully. agentId: a47f122549f03fce6" />,
+      <Block block={block} sessionUuid={SESSION} />,
     )
     const text = textOf(container)
     expect(text).toContain('launched; completion not observed')
@@ -145,7 +136,7 @@ describe('Weak evidence (G11)', () => {
   })
 
   // 46 P1-16
-  it.fails('a ghost shows "Transcript not on disk" and keeps its recorded outcome', () => {
+  it('a ghost shows "Transcript not on disk" and keeps its recorded outcome', () => {
     const block = agentBlock({ ref: { transcript_state: 'missing' } })
     const { container } = renderInApp(<Block block={block} sessionUuid={SESSION} />)
     const text = textOf(container)
@@ -155,11 +146,11 @@ describe('Weak evidence (G11)', () => {
   })
 
   // 46 P1-16
-  it.fails('a call with no target shows its facts and no "Open agent" or "Show steps"', () => {
+  it('a call with no target shows its facts and no "Open agent" or "Show steps"', () => {
     const block = agentBlock({
       ref: { agent_id: null, invocation: invocation({ usage: usage({ tool_uses: 2 }) }) },
     })
-    const { container } = renderInApp(<Block block={block} sessionUuid={SESSION} result="Old result text" />)
+    const { container } = renderInApp(<Block block={block} sessionUuid={SESSION} />)
     unfold(/prompt/i)
     const text = textOf(container)
     expect(text).toContain('Research topic A and topic B')
@@ -173,7 +164,7 @@ describe('Weak evidence (G11)', () => {
 
 describe('Other agent calls', () => {
   // 46 P1-16
-  it.fails('a SendMessage block names the call and opens the target agent', () => {
+  it('a SendMessage block names the call and opens the target agent', () => {
     const { container } = renderInApp(<Block block={sendMessageBlock()} sessionUuid={SESSION} />)
     expect(textOf(container)).toContain('SendMessage')
     expect(textOf(container)).toContain('launched; completion not observed')
@@ -182,7 +173,7 @@ describe('Other agent calls', () => {
   })
 
   // 46 P1-16
-  it.fails('a Workflow block links to its node in the Subagents tab, with no "Open agent"', () => {
+  it('a Workflow block links to its node in the Subagents tab, with no "Open agent"', () => {
     const { container } = renderInApp(<Block block={workflowBlock()} sessionUuid={SESSION} />)
     expect(textOf(container)).toContain('Workflow')
     expect(screen.queryByText('Open agent')).toBeNull()
@@ -193,7 +184,7 @@ describe('Other agent calls', () => {
   })
 
   // 46 P1-16
-  it.fails('a Codex spawn_agent block shows "launched", never "running", and opens the child thread', () => {
+  it('a Codex spawn_agent block shows "launched", never "running", and opens the child thread', () => {
     const { container } = renderInApp(<Block block={codexSpawnBlock()} sessionUuid={SESSION} />)
     unfold(/prompt/i)
     const text = textOf(container)
@@ -206,7 +197,7 @@ describe('Other agent calls', () => {
   })
 
   // 46 P1-16
-  it.fails('an isFork agent shows a "forked" badge', () => {
+  it('an isFork agent shows a "forked" badge', () => {
     const { container } = renderInApp(<Block block={agentBlock({ ref: { is_fork: true } })} sessionUuid={SESSION} />)
     expect(screen.getByText('forked')).toBeInTheDocument()
     expect(textOf(container)).toContain('Research topic A and topic B')

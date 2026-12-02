@@ -3,12 +3,8 @@
  * Synthetic data and render helpers for the P1-16 tests (issue #46): the
  * agent block and the "Subagent finished" card. The data follows the contract
  * types (PLANS/contracts/46-phase1/models.md §3.1, §3.2, §4.1 to §4.5).
- *
- * Assumed, not in models.md (the contract has no field for them yet):
- * - `subagent_ref.transcript_state: 'missing'` marks a ghost agent;
- * - `subagent_ref.is_fork: true` marks an `isFork` agent (plan §10 U-m);
- * - `AgentToolBlock` takes an optional `result` prop: the text of the paired
- *   tool result ("the agent's final report, if the files hold it").
+ * `subagent_ref.transcript_state: 'missing'` marks a ghost agent, and
+ * `subagent_ref.is_fork: true` an `isFork` agent (models.md §4.5).
  */
 import type { ReactElement, ReactNode } from 'react'
 import { render } from '@testing-library/react'
@@ -25,7 +21,6 @@ import type {
   Message,
   SubagentRef,
   TaskNotification,
-  TranscriptState,
 } from '@/lib/types'
 
 export const SESSION = MOCK_SESSION
@@ -34,8 +29,6 @@ export const CODEX_CHILD = '33333333-3333-4333-8333-333333333333'
 export const RUN_ID = 'wf_46000001-0a1'
 export const TOOL_USE_ID = 'toolu_01AAAAAAAAAAAAAAAAAAAAAA'
 
-/** The ref with the two assumed fields (see the file comment). */
-export type AssumedRef = SubagentRef & { transcript_state?: TranscriptState; is_fork?: boolean }
 
 export function usage(over: Partial<InvocationUsage> = {}): InvocationUsage {
   return { total_tokens: 99_612, tool_uses: 36, duration_ms: 228_000, source: 'tool_result', ...over }
@@ -49,9 +42,9 @@ export const PROMPT = '## Plan\n\n- read topic A\n- read topic B'
 
 /** An Agent call with a verified target: the old H1 example (synthetic description). */
 export function agentBlock(
-  opts: { name?: string; input?: Record<string, unknown>; ref?: Partial<AssumedRef>; id?: string } = {},
+  opts: { name?: string; input?: Record<string, unknown>; ref?: Partial<SubagentRef>; id?: string } = {},
 ): ContentBlock {
-  const ref: AssumedRef = {
+  const ref: SubagentRef = {
     agent_type: 'general-purpose',
     description: 'Research topic A and topic B',
     invocation: invocation(),
