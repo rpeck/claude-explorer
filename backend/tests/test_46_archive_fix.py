@@ -42,7 +42,6 @@ from backend.tests.test_cc_archive_copy import Env, _fs
 
 env = cc.env  # the archive test's isolated home, data dir, and Claude folder
 
-XFAIL = pytest.mark.xfail(strict=True, reason="46 P1-06")
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "subagents"
 CASES = {c["name"]: c for c in json.loads((FIXTURES / "cases.json").read_text(encoding="utf-8"))}
@@ -165,7 +164,6 @@ def fork(env: Env) -> Env:
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_one_pass_copies_workflow_files_journals_and_internal_runs(live: Env) -> None:
     live.sync()
 
@@ -173,7 +171,6 @@ def test_one_pass_copies_workflow_files_journals_and_internal_runs(live: Env) ->
         assert _copied(live, path) == path.read_bytes(), f"{path.name} is not in the archive at its relative path"
 
 
-@XFAIL
 def test_one_pass_copies_every_file_of_the_live_session(live: Env) -> None:
     live.sync()
 
@@ -184,7 +181,6 @@ def test_one_pass_copies_every_file_of_the_live_session(live: Env) -> None:
     assert got == want
 
 
-@XFAIL
 def test_a_second_pass_writes_zero_bytes(live: Env) -> None:
     live.sync()
     before = _projects_files(live)
@@ -196,7 +192,6 @@ def test_a_second_pass_writes_zero_bytes(live: Env) -> None:
     assert _projects_files(live) == before
 
 
-@XFAIL
 def test_appends_to_a_workflow_transcript_a_journal_and_an_internal_run_grow_the_copy(live: Env) -> None:
     live.sync()
     sub = _sub(live, LIVE)
@@ -228,7 +223,6 @@ def _archived_session(env: Env) -> Path:
     return paths[0]
 
 
-@XFAIL
 def test_after_the_live_folder_is_gone_the_archive_serves_the_workflow_agent_and_the_internal_run(live: Env) -> None:
     from backend.cc_subagents import discover_session_files, read_agent_conversation
 
@@ -299,7 +293,6 @@ def two_projects(live: Env) -> Env:
     return live
 
 
-@XFAIL
 def test_a_meta_linked_into_another_project_is_not_copied(two_projects: Env) -> None:
     env = two_projects
     agent = "a4600640000000001"
@@ -313,7 +306,6 @@ def test_a_meta_linked_into_another_project_is_not_copied(two_projects: Env) -> 
     assert _copied(env, _sub(env, LIVE) / "workflows" / RUN / "journal.jsonl") is not None
 
 
-@XFAIL
 def test_a_journal_linked_into_another_project_is_not_copied(two_projects: Env) -> None:
     env = two_projects
     run = _sub(env, LIVE) / "workflows" / RUN
@@ -326,7 +318,6 @@ def test_a_journal_linked_into_another_project_is_not_copied(two_projects: Env) 
     assert _copied(env, _sub(env, LIVE) / f"agent-{COMPACT}.jsonl") is not None
 
 
-@XFAIL
 def test_an_internal_run_linked_into_another_project_is_not_copied(two_projects: Env) -> None:
     env = two_projects
     linked = _sub(env, LIVE) / f"agent-{ASIDE}.jsonl"
@@ -338,7 +329,6 @@ def test_an_internal_run_linked_into_another_project_is_not_copied(two_projects:
     assert _copied(env, _sub(env, LIVE) / f"agent-{COMPACT}.jsonl") is not None
 
 
-@XFAIL
 def test_a_run_folder_linked_into_another_project_is_not_copied(two_projects: Env) -> None:
     env = two_projects
     linked = _sub(env, LIVE) / "workflows" / "wf_46000100-0c7"
@@ -351,7 +341,6 @@ def test_a_run_folder_linked_into_another_project_is_not_copied(two_projects: En
     assert _copied(env, _sub(env, LIVE) / "workflows" / RUN / "journal.jsonl") is not None
 
 
-@XFAIL
 def test_machine_sharing_leaves_out_files_linked_into_another_project(two_projects: Env) -> None:
     env = two_projects
     sub = _sub(env, LIVE)
@@ -381,7 +370,6 @@ def outside(env: Env) -> Env:
     return env
 
 
-@XFAIL
 def test_files_linked_outside_the_claude_folder_are_neither_copied_nor_shared(outside: Env) -> None:
     env = outside
     sub = _sub(env, LIVE)
@@ -410,7 +398,6 @@ def test_files_linked_outside_the_claude_folder_are_neither_copied_nor_shared(ou
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_machine_sharing_includes_every_file_of_the_live_session(live: Env) -> None:
     live.sync()  # this machine's id
 
@@ -422,7 +409,6 @@ def test_machine_sharing_includes_every_file_of_the_live_session(live: Env) -> N
         assert _under(shared[bpath], live.claude_dir), f"{bpath} is not read from the live file"
 
 
-@XFAIL
 def test_machine_sharing_includes_every_file_from_the_archive_after_the_live_folder_is_gone(live: Env) -> None:
     live.sync()
     shutil.rmtree(_live(live, LIVE))
@@ -447,7 +433,6 @@ def _side_files(env: Env) -> list[Path]:
     return [sub / f"agent-{agent}.{suffix}" for agent, suffixes in FORK["side_files"].items() for suffix in suffixes]
 
 
-@XFAIL
 def test_the_side_files_of_an_agent_are_copied_byte_for_byte(fork: Env) -> None:
     side = _side_files(fork)
     assert {p.name.split(".", 1)[1] for p in side} == {"forked-skill.json", "forked-skill.marker.json", "prefix.json"}
@@ -458,7 +443,6 @@ def test_the_side_files_of_an_agent_are_copied_byte_for_byte(fork: Env) -> None:
         assert _copied(fork, p) == p.read_bytes(), f"{p.name} is not in the archive"
 
 
-@XFAIL
 def test_a_changed_side_file_updates_its_copy_and_a_deleted_one_keeps_it(fork: Env) -> None:
     fork.sync()
     prefix = next(p for p in _side_files(fork) if p.name.endswith(".prefix.json"))
@@ -473,7 +457,6 @@ def test_a_changed_side_file_updates_its_copy_and_a_deleted_one_keeps_it(fork: E
     assert _copied(fork, marker) == kept
 
 
-@XFAIL
 def test_machine_sharing_includes_the_side_files_live_and_from_the_archive(fork: Env) -> None:
     fork.sync()
     side = _side_files(fork)
@@ -511,7 +494,6 @@ def _set_toggle(env: Env, value: bool | None) -> None:
     config.get_settings.cache_clear()
 
 
-@XFAIL
 @pytest.mark.parametrize("toggle", [None, False, True], ids=["no-setting", "off", "on"])
 def test_the_archive_copies_internal_runs_whatever_the_toggle_says(live: Env, toggle: bool | None) -> None:
     _set_toggle(live, toggle)

@@ -31,7 +31,8 @@ class ClaudeCodeAdapter:
         return DESCRIPTOR
 
     def watch_roots(self) -> list[WatchRoot]:
-        return [WatchRoot(self._store.claude_dir / "projects", ("*.jsonl",), create=True)]
+        # agent-*.json: the metas and the isFork side files, which the archive copies (P1-06).
+        return [WatchRoot(self._store.claude_dir / "projects", ("*.jsonl", "agent-*.json"), create=True)]
 
     def discover(self) -> list[Path]:
         # Issue #96: each agent transcript is its own indexed source.
