@@ -375,11 +375,13 @@ def _scan(session_file: Path, *, full: bool) -> SessionFiles:
             add(_agent(listed, real, agent_id, "current", project_dir, diags))
         for run_dir in _glob(sub / "workflows", "*"):
             run_id = run_dir.name
-            if not _RUN_ID_RE.fullmatch(run_id) or not fs_path(run_dir).is_dir():
+            if not _RUN_ID_RE.fullmatch(run_id):
                 continue
-            # A run folder that resolves outside the project is never listed.
+            # A run folder that resolves outside the project is never listed. A link
+            # (even a broken one) gets a diagnostic; a plain file is skipped silently.
             if _real_path_in(run_dir, project_dir, is_dir=True) is None:
-                diags.append(_skipped(run_dir, project_dir))
+                if fs_path(run_dir).is_symlink() or fs_path(run_dir).is_dir():
+                    diags.append(_skipped(run_dir, project_dir))
                 continue
             for listed, real, agent_id in _transcripts(run_dir, project_dir, diags):
                 add(_agent(listed, real, agent_id, "workflow", project_dir, diags, run_id))

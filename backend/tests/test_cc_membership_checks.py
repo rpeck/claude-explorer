@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from backend import cc_subagents as cs
+from backend.long_paths import display_path
 from backend.tests.fixtures import subagents_gen as gen
 
 
@@ -38,7 +39,7 @@ def read_spy(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     real = cs._first_object
 
     def spy(path: Path) -> Any:
-        seen.append(Path(path))
+        seen.append(Path(display_path(path)))  # Windows passes the ``\\?\`` form (fs_path)
         return real(path)
 
     monkeypatch.setattr(cs, "_first_object", spy)

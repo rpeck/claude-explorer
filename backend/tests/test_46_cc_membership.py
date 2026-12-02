@@ -53,6 +53,7 @@ from typing import Any
 import pytest
 
 from backend import cc_subagents
+from backend.long_paths import display_path
 from backend.tests.fixtures import subagents_gen as gen
 from backend.tests.test_subagent_discovery import SESSION, _small_agent
 from backend.tests.test_subagent_search import (  # noqa: F401  (corpus is a fixture)
@@ -190,7 +191,8 @@ def open_spy() -> Iterator[list[Path]]:
 
     def note(target: Any) -> None:
         if isinstance(target, (str, bytes, os.PathLike)):
-            seen.append(Path(os.path.realpath(os.fsdecode(target))))
+            # Windows opens through fs_path (``\\?\C:\...``): compare the normal form.
+            seen.append(Path(os.path.realpath(display_path(os.fsdecode(target)))))
 
     def spy_open(file: Any, *a: Any, **kw: Any) -> Any:
         note(file)
