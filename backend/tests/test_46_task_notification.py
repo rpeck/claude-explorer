@@ -29,8 +29,6 @@ from backend.claude_code_reader import read_claude_code_conversation
 from backend.models import InvocationUsage, TaskNotification
 from backend.tests.fixtures import subagents_gen as gen
 
-XFAIL = pytest.mark.xfail(strict=True, reason="46 P1-07")
-
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SESSION_015 = FIXTURES / "subagents" / "projects" / "-home-fixture-subagents" / "46000000-0000-4000-8000-000000000015.jsonl"
 CM_SAMPLE = FIXTURES / "claude" / "projects" / "-home-fixture-cm-sample" / "2339aab4-744c-4556-95b8-5ee5552c1b85.jsonl"
@@ -105,7 +103,6 @@ def test_76_notice_content_of_the_raw_row_stays_as_today() -> None:
 # --- E3: the parser part ----------------------------------------------------
 
 
-@XFAIL
 @pytest.mark.parametrize("known_id", [AGENT, GHOST], ids=["with_transcript", "ghost"])
 def test_well_formed_notification_for_a_known_agent_gives_every_field(known_id: str) -> None:
     raw = _raw_notification(SESSION_015) if known_id == AGENT else _note(GHOST)
@@ -120,7 +117,6 @@ def test_well_formed_notification_for_a_known_agent_gives_every_field(known_id: 
     )
 
 
-@XFAIL
 def test_multiline_result_and_note_tag_parse_from_the_raw_row() -> None:
     raw = _raw_notification(CM_SAMPLE)
     got = _parse(raw, frozenset({"a47f122549f03fce6"}))
@@ -137,7 +133,6 @@ def test_multiline_result_and_note_tag_parse_from_the_raw_row() -> None:
     assert "/tmp/claude/" not in got.model_dump_json()
 
 
-@XFAIL
 @pytest.mark.parametrize("status", ["killed", "failed", "some_new_status"])
 def test_minimal_notification_keeps_the_raw_status_and_null_optionals(status: str) -> None:
     raw = _bare(f"<task-id>{AGENT}</task-id>", f"<tool-use-id>{TOOL}</tool-use-id>", f"<status>{status}</status>")
@@ -146,14 +141,12 @@ def test_minimal_notification_keeps_the_raw_status_and_null_optionals(status: st
     assert got.summary is None and got.result is None and got.usage is None
 
 
-@XFAIL
 def test_leading_whitespace_is_still_a_notice_row() -> None:
     # #76's _notice_kind uses lstrip(), so this row is a notice today.
     got = _parse("\n  " + _note(), {AGENT})
     assert got is not None and got.task_id == AGENT
 
 
-@XFAIL
 def test_entities_stay_raw_text() -> None:
     got = _parse(_note(result="a &lt;b&gt; &amp; c &#65;"), {AGENT})
     assert got is not None and got.result == "a &lt;b&gt; &amp; c &#65;"
@@ -185,7 +178,6 @@ _NOT_PARSED = {
 }
 
 
-@XFAIL
 @pytest.mark.parametrize("case", sorted(_NOT_PARSED))
 def test_malformed_or_unknown_gives_none_and_never_raises(case: str) -> None:
     text, known = _NOT_PARSED[case]
@@ -195,7 +187,6 @@ def test_malformed_or_unknown_gives_none_and_never_raises(case: str) -> None:
 # --- E4: bounded ------------------------------------------------------------
 
 
-@XFAIL
 def test_the_size_cap_is_a_sane_number_and_a_longer_text_gives_none() -> None:
     cap = _cap()
     assert isinstance(cap, int) and 64 * 1024 <= cap <= 16 * 1024 * 1024
@@ -227,7 +218,6 @@ def _pathological(size: int) -> dict[str, str]:
     }
 
 
-@XFAIL
 def test_pathological_inputs_parse_in_linear_time_and_give_none() -> None:
     size = min(_cap(), _BIG)
     for name, text in _pathological(size).items():
@@ -239,7 +229,6 @@ def test_pathological_inputs_parse_in_linear_time_and_give_none() -> None:
         assert elapsed < BUDGET_S, f"{name}: {elapsed:.3f}s for {len(text)} chars"
 
 
-@XFAIL
 def test_a_multi_megabyte_input_is_refused_within_the_budget() -> None:
     text = _pathological(_BIG)["unclosed_results"] * 8
     start = time.perf_counter()

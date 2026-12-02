@@ -27,7 +27,7 @@ partial parse. Rules:
   at most once; ``<usage>`` numbers are ASCII digits.
 - Values are kept raw: no entity decoding, no XML parser.
 
-Bounded: input over ``MAX_CHARS`` gives ``None``, and the scan uses only
+Bounded: input over ``MAX_NOTIFICATION_CHARS`` gives ``None``, and the scan uses only
 ``str.find`` and slicing, so it is linear in the input. It never raises.
 """
 
@@ -38,7 +38,7 @@ from collections.abc import Collection
 from .models import InvocationUsage, TaskNotification
 
 #: Rows longer than this are not parsed (they stay plain notices).
-MAX_CHARS = 1_048_576
+MAX_NOTIFICATION_CHARS = 1_048_576
 
 _OPEN = "<task-notification>"
 _CLOSE = "</task-notification>"
@@ -95,12 +95,15 @@ def _usage(text: str) -> InvocationUsage | None | bool:
 
 def parse_task_notification(raw_text: object, known_agent_ids: Collection[str]) -> TaskNotification | None:
     """The ``TaskNotification`` of a raw row whose ``<task-id>`` is in ``known_agent_ids``, else None."""
-    if not isinstance(raw_text, str) or len(raw_text) > MAX_CHARS:
+    if not isinstance(raw_text, str) or len(raw_text) > MAX_NOTIFICATION_CHARS:
         return None
     text = raw_text.strip()
     if not (text.startswith(_OPEN) and text.endswith(_CLOSE)) or len(text) < len(_OPEN) + len(_CLOSE):
         return None
-    kids = _children(text[len(_OPEN) : len(text) - len(_CLOSE)])
+    body = text[len(_OPEN) : len(text) - len(_CLOSE)]
+    if _OPEN in body:  # a nested notification is malformed: which agent does it name?
+        return None
+    kids = _children(body)
     if kids is None:
         return None
     task_id = kids.get("task-id")

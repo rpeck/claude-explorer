@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from backend.cc_task_notification import MAX_CHARS, parse_task_notification
+from backend.cc_task_notification import MAX_NOTIFICATION_CHARS, parse_task_notification
 from backend.models import InvocationUsage
 
 AID = "a46000f000000000a"
@@ -54,7 +54,7 @@ def test_minimal_row_has_no_usage():
         (ROW.replace("<summary>", "stray <summary>"), {AID}),  # text between children
         (ROW.replace("<note>", "<status>dup</status><note>"), {AID}),  # repeated child
         (ROW.replace("</result>", ""), {AID}),  # unclosed child
-        (ROW + " " * MAX_CHARS, {AID}),  # over the size cap
+        (ROW + " " * MAX_NOTIFICATION_CHARS, {AID}),  # over the size cap
         (None, {AID}),
         (b"<task-notification>", {AID}),
         ("", {AID}),
@@ -71,7 +71,7 @@ def test_bounded_on_many_near_matches():
         "<task-notification>" + "<a>" * 300_000 + "</task-notification>",  # no child closes
         "<task-notification><a>" + "</a" * 300_000 + "</task-notification>",
     ]
-    assert all(len(t) < MAX_CHARS for t in inputs)
+    assert all(len(t) < MAX_NOTIFICATION_CHARS for t in inputs)
     start = time.perf_counter()
     assert all(parse_task_notification(t, {AID}) is None for t in inputs)
     # About 0.1 s here; backtracking would take minutes. The wide budget absorbs a loaded CI box.
