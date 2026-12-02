@@ -41,6 +41,7 @@ from typing import Any
 
 import pytest
 
+from backend.long_paths import display_path
 from backend.tests import codex_fake as cf
 from backend.tests._platform_home import patch_home
 from backend.tests.fixtures import subagents_gen as sg
@@ -617,7 +618,8 @@ def test_cx4_codex_rows_carry_both_counts_and_the_warm_list_opens_no_rollout(
     real_open = builtins.open
 
     def spy_open(file: Any, *args: Any, **kwargs: Any) -> Any:
-        path = Path(file) if isinstance(file, str | Path) else None
+        # Windows opens through fs_path (``\\?\C:\...``): compare the normal form.
+        path = Path(display_path(file)) if isinstance(file, str | Path) else None
         if (
             path is not None
             and path.suffix in (".jsonl", ".zst")
