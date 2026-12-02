@@ -37,6 +37,7 @@ function AgentToolBlockImpl({ block, sessionUuid, forceExpanded = false, searchQ
   // Open by default: the prompt is the block's body (old plan step 1.4); Raw input stays folded.
   const [isExpanded, setIsExpanded] = useState(true)
   const [rawOpen, setRawOpen] = useState(false)
+  const [resultOpen, setResultOpen] = useState(false)
   const [stepsOpen, setStepsOpen] = useState(false)
   const ref = block.subagent_ref
   if (!ref) return null
@@ -64,7 +65,7 @@ function AgentToolBlockImpl({ block, sessionUuid, forceExpanded = false, searchQ
   const openHref = agentHref ?? threadHref
   const ghost = ref.transcript_state === 'missing'
   const steps: { uuid: string; agentId: string | null } | null =
-    isWorkflow || isMessage || ghost
+    isWorkflow || isMessage
       ? null
       : agentHref
         ? { uuid: sessionUuid, agentId: ref.agent_id }
@@ -137,6 +138,23 @@ function AgentToolBlockImpl({ block, sessionUuid, forceExpanded = false, searchQ
             <pre data-testid="agent-raw-input" className="overflow-x-auto text-xs text-zinc-800 dark:text-zinc-200">
               <HighlightedText text={JSON.stringify(input, null, 2)} query={searchQuery} />
             </pre>
+          )}
+          {ref.result && (
+            <>
+              <button
+                type="button"
+                aria-expanded={resultOpen}
+                onClick={() => setResultOpen((v) => !v)}
+                className="self-start text-xs text-zinc-500 hover:underline dark:text-zinc-400"
+              >
+                Result
+              </button>
+              {resultOpen && (
+                <div data-testid="agent-result">
+                  <MarkdownRenderer content={ref.result} query={searchQuery} />
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

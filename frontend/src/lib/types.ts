@@ -579,6 +579,8 @@ export interface SubagentRef {
   is_fork?: boolean
   /** 'missing' for a ghost ("Transcript not on disk"); absent = present. */
   transcript_state?: TranscriptState
+  /** The agent's final report (the paired tool result's text), when the files hold it. */
+  result?: string | null
 }
 
 export interface ConversationLink {

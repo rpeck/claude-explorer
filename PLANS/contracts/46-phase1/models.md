@@ -413,6 +413,7 @@ One locator for every place that names a transcript or a message (old plan §4.5
 | `conversation_uuid` | `str \| null` | Target of a Codex `spawn_agent` call: the child thread |
 | `is_fork` | `bool \| null` | `true` when the target agent's meta has `isFork: true` (the "forked" badge). Omitted when `null` |
 | `transcript_state` | `TranscriptState \| null` | `missing` for a ghost target ("Transcript not on disk"). Omitted when `null` |
+| `result` | `str \| null` | The agent's final report: the text of the paired tool result, when the files hold it. Omitted when `null` |
 
 A block without a target shows the invocation facts and no "Open agent" or "Show steps" action. The backend never makes a target from a description or a prompt.
 

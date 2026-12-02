@@ -27,7 +27,6 @@ import {
   workflowBlock,
 } from './harness'
 
-// The paired tool_result renders as its own block (ToolBlocks.tsx), so the block has no result prop.
 const Block = AgentToolBlock
 
 function openAgent() {
@@ -93,6 +92,13 @@ describe('AgentToolBlock body (H1 unit part)', () => {
   })
 
   // 46 P1-16
+  it('shows the result', () => {
+    renderInApp(<Block block={agentBlock({ ref: { result: 'Topic A is done. Topic B needs a test.' } })} sessionUuid={SESSION} />)
+    unfold(/result/i)
+    expect(screen.getByText(/Topic A is done\. Topic B needs a test\./)).toBeInTheDocument()
+  })
+
+  // 46 P1-16
   it('"Open agent" opens the agent route', () => {
     const { container } = renderInApp(<Block block={agentBlock()} sessionUuid={SESSION} />)
     openAgent()
@@ -141,6 +147,7 @@ describe('Weak evidence (G11)', () => {
     const { container } = renderInApp(<Block block={block} sessionUuid={SESSION} />)
     const text = textOf(container)
     expect(text).toContain('Transcript not on disk')
+    expect(screen.getByText('Show steps')).toBeInTheDocument() // old progress steps, or "Steps unavailable"
     expect(text).toContain('completed')
     expect(text).toContain('Research topic A and topic B')
   })

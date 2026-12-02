@@ -951,9 +951,12 @@ and searches these transcripts like a session.
     observed", never "running". An `isFork` agent gets a "forked" badge. The
     block opens on the prompt (Markdown); "Raw input" shows the JSON.
     "Open agent" opens the agent route (a Codex child opens its thread);
-    "Show steps" loads one page of the agent's calls only when clicked, and
-    a ghost says "Transcript not on disk" there with its recorded outcome. A
-    call with no verified target has neither action. SendMessage and Workflow
+    "Show steps" loads one page of the agent's calls only when clicked.
+    "Result" unfolds the agent's final report, when the files hold it. A
+    ghost (its transcript is gone) shows "Transcript not on disk" under the
+    header and keeps its recorded outcome; its "Show steps" shows its old
+    progress steps, or "Steps unavailable". A call with no verified target
+    has neither action. SendMessage and Workflow
     get a short header; a Workflow's "Show in Activity" opens the Subagents
     tab with the run in focus. An "Async agent launched" result is one line
     that unfolds. A task notification for a known agent shows as a "Subagent

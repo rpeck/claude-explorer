@@ -179,6 +179,8 @@ class SubagentRef(BaseModel):
     is_fork: bool | None = Field(default=None, exclude_if=_omit_none)
     #: ``missing`` for a ghost: the call names an agent whose transcript is gone.
     transcript_state: TranscriptState | None = Field(default=None, exclude_if=_omit_none)
+    #: The agent's final report: the text of the paired tool result, when the files hold it.
+    result: str | None = Field(default=None, exclude_if=_omit_none)
 
 
 class ConversationLink(BaseModel):

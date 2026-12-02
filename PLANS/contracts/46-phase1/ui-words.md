@@ -67,7 +67,7 @@
 | Claude Code continuation, link to the session after | "Continued in" <title> |
 | Ghost agent route | "Transcript not on disk" |
 | Details row action (P1-17) | "Show in Activity" |
-| Agent block actions (P1-16) | "Open agent", "Show steps", "Raw input" |
+| Agent block actions (P1-16) | "Open agent", "Show steps", "Raw input", "Result" |
 | Agent block badge, `is_fork` (P1-16) | "forked" |
 | Agent block, ghost target (P1-16) | "Transcript not on disk" |
 | Agent block steps (P1-16) | "Loading steps…", "Steps unavailable" |
