@@ -634,6 +634,10 @@ class SubagentDiagnostic(BaseModel):
     code: str
     detail: str | None = None
     node_id: str | None = None
+    # A file that stopped parsing keeps its last valid copy (plan T1'): the two fingerprints.
+    stale: bool = Field(default=False, exclude_if=_omit_empty)
+    kept_fingerprint: str | None = Field(default=None, exclude_if=_omit_none)
+    current_fingerprint: str | None = Field(default=None, exclude_if=_omit_none)
 
 
 class SubagentGraph(BaseModel):

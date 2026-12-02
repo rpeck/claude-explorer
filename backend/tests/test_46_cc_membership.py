@@ -24,7 +24,7 @@ read goes through the small accessors below, so a rename touches one place):
   (paths, or a mapping run id to path) and ``diagnostics`` (objects or dicts
   with ``code``, ``detail``, ``node_id``, and for a kept stale copy
   ``stale`` plus two fields whose names hold ``fingerprint``).
-* ``AgentFile`` gains ``layout = "workflow"``, ``run_id``, ``is_internal``,
+* ``AgentFile`` gains ``layout = "workflow"``, ``workflow_run_id``, ``is_internal``,
   ``internal_kind`` (``compact`` | ``aside_question``, contract
   ``InternalKind``), ``is_fork``, ``parent_agent_id``, ``enclosing_tool_use_id``.
 * Diagnostic codes come from the contract (models.md §4.10):
@@ -33,7 +33,7 @@ read goes through the small accessors below, so a rename touches one place):
 Synthetic data only: the checked-in ``fixtures/subagents`` set (copied to a
 temporary folder) and ``subagents_gen.write`` for the symlink cases.
 
-Tests that fail before P1-05 are strict xfail (reason "46 P1-05").
+Most of these tests failed before P1-05 (the new discovery); the rest guard what it keeps.
 """
 
 from __future__ import annotations
@@ -64,7 +64,6 @@ from backend.tests.test_subagent_search import (  # noqa: F401  (corpus is a fix
     corpus,
 )
 
-P105 = pytest.mark.xfail(strict=True, reason="46 P1-05")
 POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="a newline in a file name needs POSIX")
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "subagents"
@@ -94,8 +93,8 @@ def _diags(result: Any) -> list[Any]:
 
 
 def _journals(result: Any) -> list[Path]:
-    j = result.journals
-    return [Path(p) for p in (j.values() if isinstance(j, dict) else j)]
+    # The journals are on the workflow runs (``SessionFiles.workflows``).
+    return [Path(w.journal) for w in result.workflows if w.journal is not None]
 
 
 def _mentions(diag: Any, *needles: str) -> bool:
@@ -221,7 +220,6 @@ def _real(p: Path) -> Path:
 A1_CASES = ["legacy", "current_tool_use_id", "workflow", "spanning", "nested", "internal_mixed", "malformed"]
 
 
-@P105
 @pytest.mark.parametrize("name", A1_CASES)
 def test_a1_discovery_gives_exactly_the_cases_agents_with_their_layouts(fx: Path, name: str) -> None:
     case = CASES[name]
@@ -230,7 +228,6 @@ def test_a1_discovery_gives_exactly_the_cases_agents_with_their_layouts(fx: Path
     assert got == want
 
 
-@P105
 def test_a1_workflow_agents_carry_their_run_and_the_run_journal(fx: Path) -> None:
     session = _case_session(fx, "workflow")
     (run,) = CASES["workflow"]["workflow_runs"]
@@ -238,13 +235,12 @@ def test_a1_workflow_agents_carry_their_run_and_the_run_journal(fx: Path) -> Non
     agents = {a.agent_id: a for a in result.agents}
     for agent_id in CASES["workflow"]["agents"]:
         a = agents[agent_id]
-        assert (a.layout, a.run_id, a.is_internal) == ("workflow", run, False)
+        assert (a.layout, a.workflow_run_id, a.is_internal) == ("workflow", run, False)
         assert _real(a.path) == _real(session.parent / gen.sid(7) / "subagents" / "workflows" / run / f"agent-{agent_id}.jsonl")
     want_journal = _real(session.parent / gen.sid(7) / "subagents" / "workflows" / run / "journal.jsonl")
     assert [_real(j) for j in _journals(result)] == [want_journal]
 
 
-@P105
 def test_a1_discover_agents_and_find_agent_add_workflow_agents(fx: Path) -> None:
     session = _case_session(fx, "workflow")
     ids = sorted(CASES["workflow"]["agents"])
@@ -254,7 +250,6 @@ def test_a1_discover_agents_and_find_agent_add_workflow_agents(fx: Path) -> None
     assert [d["agent_id"] for d in cc_subagents.subagents_found(session)] == ids
 
 
-@P105
 def test_a1_iter_agent_files_lists_workflow_agents_and_owner_of_knows_them(fx: Path) -> None:
     paths = list(cc_subagents.iter_agent_files(fx))
     names = {p.name for p in paths}
@@ -265,7 +260,7 @@ def test_a1_iter_agent_files_lists_workflow_agents_and_owner_of_knows_them(fx: P
     assert owner is not None
     session_file, agent = owner
     assert _real(session_file) == _real(_case_session(fx, "workflow"))
-    assert (agent.layout, agent.run_id) == ("workflow", CASES["workflow"]["workflow_runs"][0])
+    assert (agent.layout, agent.workflow_run_id) == ("workflow", CASES["workflow"]["workflow_runs"][0])
 
 
 def test_a1_the_spanning_session_has_the_union_once_each(fx: Path) -> None:
@@ -277,7 +272,6 @@ def test_a1_the_spanning_session_has_the_union_once_each(fx: Path) -> None:
 SESSION_CASES = sorted(n for n, c in CASES.items() if c["session"] and c["project"] == gen.PROJECT)
 
 
-@P105
 @pytest.mark.parametrize("name", SESSION_CASES)
 def test_a1_discovery_opens_no_file_outside_the_session_folders(fx: Path, name: str) -> None:
     """The read spy: only the session's own folder, its file, and legacy heads."""
@@ -291,7 +285,6 @@ def test_a1_discovery_opens_no_file_outside_the_session_folders(fx: Path, name: 
         assert p.is_relative_to(own_folder) or p == _real(session) or legacy_head, p
 
 
-@P105
 def test_a1_legacy_ownership_follows_an_atomic_replace_with_the_same_mtime_and_size(tmp_path: Path) -> None:
     s = Synth(tmp_path)
     s1, s2 = gen.sid(901), gen.sid(902)
@@ -316,7 +309,6 @@ def test_a1_legacy_ownership_follows_an_atomic_replace_with_the_same_mtime_and_s
 # ---------------------------------------------------------------------------
 
 
-@P105
 def test_a2_a_legacy_file_without_session_id_is_an_unknown_owner_diagnostic(fx: Path) -> None:
     orphan = next(iter(CASES["legacy_no_session_id"]["agents"]))
     session = _case_session(fx, "legacy")
@@ -333,7 +325,6 @@ def test_a2_a_legacy_file_without_session_id_is_an_unknown_owner_diagnostic(fx: 
 # ---------------------------------------------------------------------------
 
 
-@P105
 def test_a3_an_id_in_both_layouts_is_one_current_agent_with_a_diagnostic(fx: Path) -> None:
     (agent_id,) = CASES["both_layouts_same_id"]["agents"]
     session = _case_session(fx, "both_layouts_same_id")
@@ -356,7 +347,6 @@ def _kind_of(agent_id: str) -> str | None:
     return next((k for prefix, k in KINDS.items() if agent_id.startswith(prefix)), None)
 
 
-@P105
 @pytest.mark.parametrize("name", ["internal_mixed", "internal_only"])
 def test_a4_internal_runs_are_discovered_with_is_internal_and_their_kind(fx: Path, name: str) -> None:
     agents = _all_agents(_case_session(fx, name))
@@ -368,13 +358,11 @@ def test_a4_internal_runs_are_discovered_with_is_internal_and_their_kind(fx: Pat
     assert len(agents) - len(internal) == len(CASES[name]["agents"])
 
 
-@P105
 def test_a4_internal_mixed_gives_one_agent_and_two_internal_runs(fx: Path) -> None:
     agents = list(_files(_case_session(fx, "internal_mixed")).agents)
     assert (sum(not a.is_internal for a in agents), sum(a.is_internal for a in agents)) == (1, 2)
 
 
-@P105
 def test_ir1_internal_runs_stay_out_of_the_agent_lists(fx: Path) -> None:
     """Discovered (the precondition), and absent from subagents_found, discover_agents, iter_agent_files."""
     session = _case_session(fx, "internal_only")
@@ -389,7 +377,6 @@ def test_ir1_internal_runs_stay_out_of_the_agent_lists(fx: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-@P105
 def test_a10_bad_files_keep_the_good_agents_and_name_each_problem(fx: Path) -> None:
     case = CASES["malformed"]
     session = _case_session(fx, "malformed")
@@ -406,7 +393,6 @@ def test_a10_bad_files_keep_the_good_agents_and_name_each_problem(fx: Path) -> N
     assert any(_f(d, "code") == "parse_failure" and _mentions(d, "journal", case["workflow_runs"][0]) for d in diags)
 
 
-@P105
 def test_a10_a_meta_with_trailing_bytes_parses_and_records_them(fx: Path) -> None:
     (agent_id,) = CASES["meta_trailing_bytes"]["agents"]
     result = _files(_case_session(fx, "meta_trailing_bytes"))
@@ -415,7 +401,6 @@ def test_a10_a_meta_with_trailing_bytes_parses_and_records_them(fx: Path) -> Non
     assert [_f(d, "code") for d in diags if _mentions(d, agent_id, f"agent-{agent_id}.meta.json")] == ["trailing_bytes"]
 
 
-@P105
 def test_a10_diagnostics_hold_no_absolute_path(fx: Path) -> None:
     for name in ("malformed", "meta_trailing_bytes", "both_layouts_same_id", "legacy"):
         for d in _diags(_files(_case_session(fx, name))):
@@ -437,7 +422,6 @@ def _rewrite(path: Path, data: bytes, *, atomic: bool) -> None:
     os.utime(path, ns=(st.st_atime_ns, max(st.st_mtime_ns, before + 2_000_000_000)))
 
 
-@P105
 @pytest.mark.parametrize("atomic", [False, True], ids=["in-place", "atomic-replace"])
 def test_a10_a_malformed_rewrite_keeps_the_last_valid_meta_until_a_valid_one(tmp_path: Path, atomic: bool) -> None:
     s = Synth(tmp_path)
@@ -461,7 +445,6 @@ def test_a10_a_malformed_rewrite_keeps_the_last_valid_meta_until_a_valid_one(tmp
     assert [d for d in _diags(result) if _f(d, "stale") is True] == []
 
 
-@P105
 def test_a10_a_malformed_meta_with_no_earlier_copy_gives_no_metadata(tmp_path: Path) -> None:
     s = Synth(tmp_path)
     agent_id = "a46s0000000000002"
@@ -474,7 +457,6 @@ def test_a10_a_malformed_meta_with_no_earlier_copy_gives_no_metadata(tmp_path: P
     assert [(_f(d, "code"), bool(_f(d, "stale"))) for d in diags] == [("parse_failure", False)]
 
 
-@P105
 def test_a10_deleting_a_valid_meta_discards_the_kept_values(tmp_path: Path) -> None:
     s = Synth(tmp_path)
     agent_id = "a46s0000000000003"
@@ -497,7 +479,6 @@ def _outside(root: Path) -> Path:
     return _real(root / "outside")
 
 
-@P105
 def test_d4_a_symlinked_run_folder_journal_and_meta_are_not_read(linked: Path) -> None:
     case = json.loads((linked / "claude" / "cases.json").read_text())
     live = next(c for c in case if c["name"] == "live")
@@ -518,7 +499,6 @@ def test_d4_a_symlinked_run_folder_journal_and_meta_are_not_read(linked: Path) -
     assert all(_real(a.path).is_relative_to(project) for a in result.agents)
 
 
-@P105
 def test_d4_iter_agent_files_and_owner_of_never_read_outside(linked: Path) -> None:
     claude = linked / "claude"
     ja, ma = gen.aid(100, 21), gen.aid(100, 22)
@@ -534,7 +514,6 @@ def test_d4_iter_agent_files_and_owner_of_never_read_outside(linked: Path) -> No
     assert [p for p in seen if p.is_relative_to(_outside(linked))] == []
 
 
-@P105
 def test_d4_owner_of_does_not_read_a_meta_that_resolves_outside(linked: Path) -> None:
     """Containment of the meta before its read (§9 M7), for one known path."""
     ma = gen.aid(100, 22)
@@ -566,7 +545,6 @@ def test_d4_a_symlinked_subagents_folder_lists_nothing(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-@P105
 def test_isfork_metas_are_read_and_the_agent_stays_an_agent(tmp_path: Path) -> None:
     s = Synth(tmp_path)
     fork, plain = "a46s0000000000f01", "a46s0000000000f02"
@@ -583,7 +561,6 @@ def test_isfork_metas_are_read_and_the_agent_stays_an_agent(tmp_path: Path) -> N
     assert [a.agent_id for a in cc_subagents.discover_agents(s.session_file)] == sorted([fork, plain])
 
 
-@P105
 def test_parent_agent_id_is_read_as_nesting_evidence(fx: Path) -> None:
     parent, child = sorted(CASES["nested"]["agents"])
     agents = _all_agents(_case_session(fx, "nested"))
@@ -591,7 +568,6 @@ def test_parent_agent_id_is_read_as_nesting_evidence(fx: Path) -> None:
     assert agents[parent].parent_agent_id is None
 
 
-@P105
 def test_enclosing_tool_use_id_is_read_as_nesting_evidence(tmp_path: Path) -> None:
     s = Synth(tmp_path)
     outer, inner = "a46s0000000000e01", "a46s0000000000e02"
@@ -607,13 +583,11 @@ def test_enclosing_tool_use_id_is_read_as_nesting_evidence(tmp_path: Path) -> No
 # ---------------------------------------------------------------------------
 
 
-@P105
 def test_an_agent_id_with_a_trailing_newline_is_invalid() -> None:
     assert cc_subagents.is_valid_agent_id("a46s0000000000001")
     assert not cc_subagents.is_valid_agent_id("a46s0000000000001\n")
 
 
-@P105
 def test_a_parent_agent_id_with_a_trailing_newline_is_refused(tmp_path: Path) -> None:
     s = Synth(tmp_path)
     outer, inner = "a46s0000000000n01", "a46s0000000000n02"
@@ -622,7 +596,6 @@ def test_a_parent_agent_id_with_a_trailing_newline_is_refused(tmp_path: Path) ->
     assert _all_agents(s.session_file)[inner].parent_agent_id is None
 
 
-@P105
 @POSIX_ONLY
 def test_a_transcript_name_with_a_trailing_newline_is_not_discovered(tmp_path: Path) -> None:
     s = Synth(tmp_path)
@@ -633,7 +606,6 @@ def test_a_transcript_name_with_a_trailing_newline_is_not_discovered(tmp_path: P
     assert set(_all_agents(s.session_file)) == {good}
 
 
-@P105
 @POSIX_ONLY
 def test_a_run_folder_with_a_trailing_newline_is_not_a_workflow_run(tmp_path: Path) -> None:
     s = Synth(tmp_path)
@@ -641,12 +613,11 @@ def test_a_run_folder_with_a_trailing_newline_is_not_a_workflow_run(tmp_path: Pa
     s.agent(good, rel_dir="workflows/wf_46s-good/")
     s.agent(bad, rel_dir="workflows/wf_46s-bad\n/")
     agents = _all_agents(s.session_file)
-    assert agents[good].run_id == "wf_46s-good"
+    assert agents[good].workflow_run_id == "wf_46s-good"
     assert bad not in agents
-    assert all("\n" not in (a.run_id or "") for a in agents.values())
+    assert all("\n" not in (a.workflow_run_id or "") for a in agents.values())
 
 
-@P105
 @POSIX_ONLY
 def test_a_legacy_session_id_with_a_trailing_newline_names_no_session(tmp_path: Path) -> None:
     s = Synth(tmp_path)
@@ -665,7 +636,6 @@ WF_RUN = "wf_5a6e0096-0a1"
 WF_WORD = "saworkflowagentword"
 
 
-@P105
 @pytest.mark.parametrize("path", PATHS)
 def test_ws1_a_workflow_agent_is_searchable_after_one_drift_pass(
     corpus: Any, tmp_path: Path, path: str, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
