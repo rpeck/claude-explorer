@@ -106,8 +106,7 @@ async function clickActivityButton() {
 }
 
 describe('toolbar "Activity" button (AT2, U-h)', () => {
-  // 46 P1-14
-  it.fails('on a session, it keeps the list parameters, also a replaceState pin, and opens Messages the first time', async () => {
+  it('on a session, it keeps the list parameters, also a replaceState pin, and opens Messages the first time', async () => {
     const list = { project: 'orchestra', q: 'parser', title: 'Orch*', filterMode: 'glob' }
     startAt(`/conversations/${SESSION}`, list)
     renderToolbar()
@@ -120,8 +119,7 @@ describe('toolbar "Activity" button (AT2, U-h)', () => {
     expectListParams(target, { ...list, pin: PIN })
   })
 
-  // 46 P1-14
-  it.fails('a path filter goes with it, not a project', async () => {
+  it('a path filter goes with it, not a project', async () => {
     const list = { path: '/home/fixture/orchestra', filterMode: 'regex', title: '^Orch' }
     startAt(`/conversations/${SESSION}`, list)
     renderToolbar()
@@ -131,8 +129,7 @@ describe('toolbar "Activity" button (AT2, U-h)', () => {
     expectListParams(target, list)
   })
 
-  // 46 P1-14
-  it.fails('on an agent transcript, it opens tab=subagents with focus=<agentId> and the list parameters', async () => {
+  it('on an agent transcript, it opens tab=subagents with focus=<agentId> and the list parameters', async () => {
     const list = { project: 'orchestra', q: 'parser' }
     startAt(`/conversations/${SESSION}/agents/${AGENT}`, list)
     renderToolbar()
@@ -179,8 +176,7 @@ describe('PeerSessionsRow "Open in Messages tab" (AT2)', () => {
     )
   }
 
-  // 46 P1-14
-  it.fails('keeps the list parameters, also a replaceState pin, and opens Messages', async () => {
+  it('keeps the list parameters, also a replaceState pin, and opens Messages', async () => {
     const list = { project: 'orchestra', q: 'parser', title: 'Orch*', filterMode: 'glob' }
     startAt(`/conversations/${SESSION}`, list)
     renderRow()

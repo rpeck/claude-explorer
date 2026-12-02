@@ -25,7 +25,7 @@ import { CO, S1, W11, activeGraph, hopsGraph, titleOf, treeDetails, treeSummarie
  *     1), zoom limits, Fit, and drag-to-pan, whatever component draws it.
  *
  * The console gate of TESTING.md §5.15 runs for every test (fixtures.ts).
- * Tests marked `test.fail()` ("46 P1-14") fail on `main` and pass after P1-14.
+ * Most of these tests failed on `main` before P1-14.
  */
 
 const AGENT = 'a47f122549f03fce6'
@@ -150,7 +150,6 @@ async function openSessionAndClickActivity(page: Page, uuid: string) {
 
 test.describe('Activity tab in the URL (AT1)', () => {
   test('tab changes push history; Back, Forward, and reload restore the tab', async ({ page, mockBackend }) => {
-    test.fail() // 46 P1-14
     await setup(mockBackend)
     await goto(page, `/activity?center=${W11}`)
     await expectTab(page, 'Messages')
@@ -187,7 +186,6 @@ test.describe('Activity tab in the URL (AT1)', () => {
   })
 
   test('the Subagents tab is enabled, opens from the URL and by a click, and is no placeholder', async ({ page, mockBackend }) => {
-    test.fail() // 46 P1-14
     await setup(mockBackend)
     await goto(page, `/activity?center=${W11}`)
     const sub = tab(page, 'Subagents')
@@ -212,7 +210,6 @@ test.describe('Activity tab in the URL (AT1)', () => {
 
 test.describe('scope and focus apply only to the Subagents tab (M4)', () => {
   test('a change to another tab drops scope and focus', async ({ page, mockBackend }) => {
-    test.fail() // 46 P1-14
     await setup(mockBackend)
     await goto(page, `/activity?tab=subagents&center=${W11}&focus=${AGENT}`)
     await expectTab(page, 'Subagents')
@@ -231,7 +228,6 @@ test.describe('scope and focus apply only to the Subagents tab (M4)', () => {
   })
 
   test('tab=code_mode ignores and drops focus and scope', async ({ page, mockBackend }) => {
-    test.fail() // 46 P1-14
     await setup(mockBackend)
     await goto(page, `/activity?tab=code_mode&center=${W11}&focus=${AGENT}&scope=list`)
     await expectTab(page, 'Code Mode')
@@ -247,7 +243,6 @@ test.describe('scope and focus apply only to the Subagents tab (M4)', () => {
 
 test.describe('links into /activity keep the list parameters (AT2)', () => {
   test('the toolbar button, with a pin set by replaceState', async ({ page, mockBackend }) => {
-    test.fail() // 46 P1-14
     await setup(mockBackend)
     await goto(page, `/conversations/${W11}?project=orchestra&q=fixture&title=Orchestra*&filterMode=glob`)
     await expect(page.getByTestId('conversation-activity-button')).toBeVisible()
@@ -261,7 +256,6 @@ test.describe('links into /activity keep the list parameters (AT2)', () => {
   })
 
   test('the sidebar footer link, with a path filter and a pin', async ({ page, mockBackend }) => {
-    test.fail() // 46 P1-14
     await setup(mockBackend)
     await goto(page, `/conversations?path=${encodeURIComponent(PROJECT_PATH)}&title=%5EOrch&filterMode=regex&q=fixture`)
     await expect(page.getByTestId('sidebar-activity-link')).toBeVisible()
@@ -275,7 +269,6 @@ test.describe('links into /activity keep the list parameters (AT2)', () => {
   })
 
   test('the "Messages with:" row link, with a pin', async ({ page, mockBackend }) => {
-    test.fail() // 46 P1-14
     const d = { ...treeDetails()[S1], peers: [{ conversation_uuid: CO, name: 'fixture-coordinator', title: titleOf(CO), link_state: 'linked' }] }
     await setup(mockBackend, { details: { [S1]: d as ConversationDetail } })
     await goto(page, `/conversations/${S1}?project=orchestra&title=Orchestra*&filterMode=glob`)
@@ -291,7 +284,6 @@ test.describe('links into /activity keep the list parameters (AT2)', () => {
   })
 
   test('/projects/<slug> gives project=<slug> only when the slug supplied the filter', async ({ page, mockBackend }) => {
-    test.fail() // 46 P1-14
     await setup(mockBackend)
     await goto(page, '/projects/orchestra')
     await page.getByTestId('sidebar-activity-link').click()
@@ -314,7 +306,6 @@ test.describe('links into /activity keep the list parameters (AT2)', () => {
 
 test.describe('the toolbar button opens the last tab used (U-h)', () => {
   test('Messages the first time; after Code Mode is used, Code Mode, from the preferences API', async ({ page, mockBackend }) => {
-    test.fail() // 46 P1-14
     const prefs = freshPrefs()
     await setup(mockBackend, { prefs })
     await openSessionAndClickActivity(page, W11)
@@ -334,7 +325,6 @@ test.describe('the toolbar button opens the last tab used (U-h)', () => {
   })
 
   test('a URL tab= wins over the stored tab, and becomes the stored tab', async ({ page, mockBackend }) => {
-    test.fail() // 46 P1-14
     const prefs = freshPrefs()
     await setup(mockBackend, { prefs })
     await goto(page, `/activity?center=${W11}`)
@@ -353,7 +343,6 @@ test.describe('the toolbar button opens the last tab used (U-h)', () => {
   })
 
   test('on an agent transcript the button opens tab=subagents with focus=<agentId>', async ({ page, mockBackend }) => {
-    test.fail() // 46 P1-14
     const prefs = freshPrefs()
     await setup(mockBackend, { prefs })
     await goto(page, `/conversations/${S1}/agents/${AGENT}`)

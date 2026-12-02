@@ -30,6 +30,13 @@ export function ActivityPage() {
     if (lastTab !== tab) setLastTab(tab)
   }, [tab, lastTab, setLastTab])
 
+  // M4: scope and focus apply only to the Subagents tab. A URL that gives them
+  // to another tab is cleaned in place (replace, no history entry).
+  const stray = tab !== 'subagents' && (params.has('scope') || params.has('focus'))
+  useEffect(() => {
+    if (stray) navigate(buildActivityHref(state), { replace: true })
+  }, [stray, navigate, state])
+
   // A tab change keeps the center and the list parameters; M4 drops scope
   // and focus on Messages and Code Mode.
   const openTab = (next: ActivityTab) => {

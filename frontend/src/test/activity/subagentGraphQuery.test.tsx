@@ -73,8 +73,7 @@ const underDetailKey = (key: readonly unknown[]) => {
 }
 
 describe('subagent graph query (46 P1-14, plan §10)', () => {
-  // 46 P1-14
-  it.fails('calls the graph route of the session', async () => {
+  it('calls the graph route of the session', async () => {
     const useSubagentGraph = await loadHook()
     const calls = serveGraph()
     const { wrapper } = setup()
@@ -84,8 +83,7 @@ describe('subagent graph query (46 P1-14, plan §10)', () => {
     expect(result.current.data?.session_uuid).toBe(SESSION)
   })
 
-  // 46 P1-14
-  it.fails("its query key sits under the session's detail key", async () => {
+  it("its query key sits under the session's detail key", async () => {
     const useSubagentGraph = await loadHook()
     serveGraph()
     const { qc, wrapper } = setup()
@@ -96,8 +94,7 @@ describe('subagent graph query (46 P1-14, plan §10)', () => {
     for (const key of keys) expect(underDetailKey(key), JSON.stringify(key)).toBe(true)
   })
 
-  // 46 P1-14
-  it.fails('invalidateAfterFetch refetches the graph', async () => {
+  it('invalidateAfterFetch refetches the graph', async () => {
     const useSubagentGraph = await loadHook()
     const calls = serveGraph()
     const { qc, wrapper } = setup()
@@ -108,8 +105,7 @@ describe('subagent graph query (46 P1-14, plan §10)', () => {
     await waitFor(() => expect(calls.length).toBeGreaterThan(before))
   })
 
-  // 46 P1-14
-  it.fails('after a ?resolve= request, a view of the plain graph shows the resolved graph (one copy)', async () => {
+  it('after a ?resolve= request, a view of the plain graph shows the resolved graph (one copy)', async () => {
     const useSubagentGraph = await loadHook()
     const calls = serveGraph()
     const { qc, wrapper } = setup()
