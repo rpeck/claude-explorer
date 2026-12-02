@@ -111,8 +111,15 @@ _DETAIL_DICT_CACHE_LOCK = threading.RLock()
 
 
 def _agent_key(path: Path) -> tuple[str, str]:
-    """An agent file's identity across roots: its session (or project) and its name."""
-    return (path.parent.parent.name if path.parent.name == "subagents" else path.parent.name, path.name)
+    """An agent file's identity across roots: its session (or project) and its path under it.
+
+    A workflow agent keys on its session and ``workflows/<runId>/<name>``.
+    """
+    if path.parent.name == "subagents":
+        return (path.parents[1].name, path.name)
+    if path.parents[1].name == "workflows" and path.parents[2].name == "subagents":
+        return (path.parents[3].name, f"workflows/{path.parent.name}/{path.name}")
+    return (path.parent.name, path.name)
 
 
 def invalidate_detail_dict_cache(uuid: str | None = None) -> None:

@@ -447,18 +447,45 @@ def iter_agent_files(claude_dir: Path, *, include_internal: bool = False) -> Ite
     session when the file is read. The paths are as listed, not resolved,
     so that the search index keys them like the watcher sees them.
     """
-    projects = claude_dir / "projects"
-    try:
-        project_dirs = sorted(p for p in long_paths.iterdir(projects) if fs_path(p).is_dir())
-    except OSError:
-        return
     pick = _any_agent_id if include_internal else _agent_id_of
-    for project_dir in project_dirs:
-        for path in [*_glob(project_dir, "agent-*.jsonl"),
-                     *_glob(project_dir, "*/subagents/agent-*.jsonl"),
-                     *_glob(project_dir, "*/subagents/workflows/*/agent-*.jsonl")]:
+    for project_dir in _project_dirs(claude_dir):
+        for path in _in_agent_dirs(project_dir, "agent-*.jsonl"):
             if pick(path) and _real_path_in(path, project_dir):
                 yield path
+
+
+#: The folders of a project that hold agent files: legacy, current, workflow.
+_AGENT_DIRS = ("", "*/subagents/", "*/subagents/workflows/*/")
+#: ``agent-<id>.<kind>.json``: the meta, and the isFork ``.forked-skill*.json`` and ``.prefix.json``.
+_SIDE_FILE_RE = re.compile(r"agent-[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9_.-]{1,64}\.json")
+
+
+def _project_dirs(claude_dir: Path) -> list[Path]:
+    try:
+        return sorted(p for p in long_paths.iterdir(claude_dir / "projects") if fs_path(p).is_dir())
+    except OSError:
+        return []
+
+
+def _in_agent_dirs(project_dir: Path, pattern: str) -> list[Path]:
+    return [p for d in _AGENT_DIRS for p in _glob(project_dir, d + pattern)]
+
+
+def iter_archive_files(claude_dir: Path) -> Iterator[Path]:
+    """Every subagent file that the archive keeps (plan P1-06, §9 L1, §10 U-m).
+
+    The agent transcripts of every layout, the internal runs (whatever the
+    toggle), each workflow run's ``journal.jsonl``, and each agent's
+    ``agent-<id>.<kind>.json`` side files. Each file must resolve inside its
+    own project, not only inside ``projects``. The paths are as listed.
+    """
+    for project_dir in _project_dirs(claude_dir):
+        paths = [
+            *(p for p in _in_agent_dirs(project_dir, "agent-*.jsonl") if _any_agent_id(p)),
+            *_glob(project_dir, "*/subagents/workflows/*/journal.jsonl"),
+            *(p for p in _in_agent_dirs(project_dir, "agent-*.json") if _SIDE_FILE_RE.fullmatch(p.name)),
+        ]
+        yield from (p for p in paths if _real_path_in(p, project_dir))
 
 
 def owner_of(path: Path) -> tuple[Path, AgentFile] | None:

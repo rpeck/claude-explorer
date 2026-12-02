@@ -397,7 +397,7 @@ def _own_folder(data_dir: Path) -> Path | None:
 
 def _cc_sessions(claude_dir: Path, own: Path | None) -> list[_Session]:
     from backend.cc_jsonl_io import discover_jsonl_files, read_conversation_summary_fast
-    from backend.cc_subagents import iter_agent_files, owner_of
+    from backend.cc_subagents import iter_archive_files, legacy_session_id
 
     roots = [claude_dir, *([own / "claude-code"] if own else [])]
     mains: dict[str, Path] = {}
@@ -406,27 +406,23 @@ def _cc_sessions(claude_dir: Path, own: Path | None) -> list[_Session]:
         projects = root / "projects"
         for p in discover_jsonl_files(root):
             mains.setdefault(p.relative_to(projects).as_posix(), p)
-        for a in iter_agent_files(root):
-            found = owner_of(a)
-            if found is None:
+        # The same files as the archive copy: every layout, internal runs, journals, side files.
+        for a in iter_archive_files(root):
+            parts = a.relative_to(projects).parts
+            if len(parts) > 2:  # <project>/<session>/subagents/...
+                owner = f"{parts[0]}/{parts[1]}.jsonl"
+            elif a.suffix == ".jsonl" and (sid := legacy_session_id(a)):
+                owner = f"{parts[0]}/{sid}.jsonl"
+            else:
                 continue
-            try:
-                owner = found[0].relative_to(projects).as_posix()
-                rel = a.relative_to(projects).as_posix()
-            except ValueError:
-                continue
-            agents.setdefault(owner, {}).setdefault(rel, a)
+            agents.setdefault(owner, {}).setdefault("/".join(parts), a)
     out = []
     for rel, path in sorted(mains.items()):
         info = _info("cc", path, path, read_conversation_summary_fast)
         if info is None:
             continue
         files = [(f"claude-code/projects/{rel}", path)]
-        for arel, apath in sorted(agents.get(rel, {}).items()):
-            files.append((f"claude-code/projects/{arel}", apath))
-            meta = apath.with_suffix(".meta.json")
-            if fs_path(meta).is_file():
-                files.append((f"claude-code/projects/{arel[:-6]}.meta.json", meta))
+        files += [(f"claude-code/projects/{arel}", apath) for arel, apath in sorted(agents.get(rel, {}).items())]
         out.append(_Session("claude-code", info[0], info[1], files))
     return out
 
