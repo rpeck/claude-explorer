@@ -12,17 +12,17 @@ subagents in two forms:
 The subagent rows stop showing inline as the main agent's: they belong to the
 agent's own transcript, and the main stream keeps the call and its result.
 
-The API these tests expect (``backend/cowork_subagents.py``, imported inside
-each accessor, so the combine can adapt one place):
+The API under test (``backend/cowork_subagents.py``, imported inside each
+accessor):
 
-* ``discover_cowork_subagents(session_dir, *, include_internal=False)``: the
-  members of the session ``local_<id>/``, one per Agent or Task call (inline
-  and inner evidence of one call give one member), plus the inner internal
-  runs on request. Each member (object or dict) has ``agent_id``,
-  ``tool_use_id``, ``is_internal``, and ``internal_kind``.
-* ``read_cowork_agent_conversation(session_dir, agent_id)``: the agent's own
-  transcript, a conversation dict with ``chat_messages`` (as the reader's), or
-  ``None``. ``agent_id`` is the graph node's ``id``.
+* ``discover_cowork_subagents(session_dir)``: the members of the session
+  ``local_<id>/``, one per Agent or Task call (inline and inner evidence of one
+  call give one member), plus the inner internal runs. ``_members`` hides the
+  internal runs unless asked, and reads ``agent_id``, ``tool_use_id``,
+  ``is_internal``, and ``internal_kind``.
+* ``read_cowork_agent(session_dir, agent_id)``: the agent's own transcript, a
+  conversation dict with ``chat_messages`` (as the reader's), or ``None``.
+  ``agent_id`` is the graph node's ``id``.
 * ``build_cowork_graph(adapter, uuid)``: the contract's ``SubagentGraph`` (or
   its dict) of the Cowork session ``uuid``, from the ``CoworkAdapter``.
 
@@ -44,8 +44,6 @@ import pytest
 
 from backend.tests._platform_home import patch_home
 from backend.tests.fixtures import subagents_gen as sg
-
-pytestmark = pytest.mark.xfail(strict=True, reason="46 P1-30")
 
 FIXTURES = Path(__file__).parent / "fixtures"
 CW_FIXTURE = FIXTURES / "cowork_subagents"
@@ -162,13 +160,18 @@ def _get(obj: Any, key: str) -> Any:
 def _members(session_dir: Path, *, include_internal: bool = False) -> list[Any]:
     from backend.cowork_subagents import discover_cowork_subagents
 
-    return list(discover_cowork_subagents(session_dir, include_internal=include_internal))
+    return [
+        {"agent_id": a.agent_id, "tool_use_id": a.tool_use_id, "is_internal": a.is_internal,
+         "internal_kind": a.inner.internal_kind if a.inner else None}
+        for a in discover_cowork_subagents(session_dir).agents
+        if include_internal or not a.is_internal
+    ]
 
 
 def _agent_conversation(session_dir: Path, agent_id: str) -> dict[str, Any] | None:
-    from backend.cowork_subagents import read_cowork_agent_conversation
+    from backend.cowork_subagents import read_cowork_agent
 
-    return read_cowork_agent_conversation(session_dir, agent_id)
+    return read_cowork_agent(session_dir, agent_id)
 
 
 def _graph(adapter: Any, uuid: str) -> Any:
