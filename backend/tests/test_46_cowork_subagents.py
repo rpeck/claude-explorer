@@ -42,6 +42,7 @@ from typing import Any
 
 import pytest
 
+from backend.long_paths import fs_path
 from backend.tests._platform_home import patch_home
 from backend.tests.fixtures import subagents_gen as sg
 
@@ -124,8 +125,9 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
     app_dir = tmp_path / "desktop"
     cowork_root = app_dir / "local-agent-mode-sessions"
     for deployment in (d for d in CW_FIXTURE.iterdir() if d.is_dir()):
-        shutil.copytree(deployment, cowork_root / deployment.name)
-    shutil.copytree(FIXTURES / "cowork" / "d_deployment1", cowork_root / "d_deployment1")
+        # fs_path: the copies pass MAX_PATH under the Windows pytest temp folder.
+        shutil.copytree(fs_path(deployment), fs_path(cowork_root / deployment.name))
+    shutil.copytree(fs_path(FIXTURES / "cowork" / "d_deployment1"), fs_path(cowork_root / "d_deployment1"))
     monkeypatch.setenv("CLAUDE_EXPLORER_DATA_DIR", str(data_dir))
     monkeypatch.setenv("CLAUDE_DIR", str(claude_dir))
     monkeypatch.setenv("CLAUDE_DESKTOP_APP_DIR", str(app_dir))
@@ -396,8 +398,8 @@ def test_cw4_archive_copy_keeps_inner_transcripts_and_metas(env: Env) -> None:
     for rel in INNER["files"]:
         live = env.cowork_root / rel
         copy = archive / rel
-        assert copy.is_file(), f"not in the archive: {rel}"
-        assert copy.read_bytes() == live.read_bytes(), rel
+        assert fs_path(copy).is_file(), f"not in the archive: {rel}"
+        assert fs_path(copy).read_bytes() == fs_path(live).read_bytes(), rel
     assert any(rel.endswith(".meta.json") for rel in INNER["files"])
     assert any(f"agent-{INNER_INTERNAL}.jsonl" in rel for rel in INNER["files"])
 
@@ -406,7 +408,7 @@ def test_cw4_graph_survives_when_the_live_session_is_gone(env: Env) -> None:
     session = INNER["session"]
     env.archive_sync()
     live = env.session_dir(INNER)
-    shutil.rmtree(live)
+    shutil.rmtree(fs_path(live))
     live.with_suffix(".json").unlink()
 
     graph = _graph(env.adapter(), session)

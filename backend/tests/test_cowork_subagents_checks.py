@@ -8,12 +8,14 @@ from pathlib import Path
 
 import pytest
 
+from backend import long_paths
 from backend.cowork_reader import iter_cowork_session_dirs, read_cowork_conversation
 from backend.cowork_subagents import (
     graph_of_session_dir,
     inner_transcript_files,
     read_cowork_agent,
 )
+from backend.long_paths import fs_path
 from backend.tests import test_cc_archive_copy as _a1
 
 #: The archive-copy environment of the A1 tests (temporary home, data dir, roots).
@@ -26,7 +28,7 @@ INNER = "46c0e000-0000-4000-8000-000000000002"
 
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
-    shutil.copytree(FIXTURES, tmp_path / "cowork")
+    shutil.copytree(fs_path(FIXTURES), fs_path(tmp_path / "cowork"))
     return tmp_path / "cowork"
 
 
@@ -111,16 +113,16 @@ def test_inner_project_outside_the_session_is_not_read(root: Path, tmp_path: Pat
 
 
 def test_archive_copy_keeps_inner_transcripts_and_metas(env) -> None:
-    shutil.copytree(FIXTURES, env.cowork_root, dirs_exist_ok=True)
+    shutil.copytree(fs_path(FIXTURES), fs_path(env.cowork_root), dirs_exist_ok=True)
     d = _session(env.cowork_root, INNER)
-    live = [p for p in d.rglob("*") if p.is_file()]
+    live = [p for p in long_paths.glob(d, "**/*") if fs_path(p).is_file()]
     assert len(live) == 5  # audit, inner session, two agents, one meta
     env.adapter_sync("CLAUDE_COWORK")
     for p in live:
-        assert env.archived(p).read_bytes() == p.read_bytes(), p.name
+        assert fs_path(env.archived(p)).read_bytes() == fs_path(p).read_bytes(), p.name
 
     # The live copy goes; the agent detail still reads from the archive copy.
-    shutil.rmtree(d)
+    shutil.rmtree(fs_path(d))
     d.with_suffix(".json").unlink()
     detail = env.store().get_agent_conversation(INNER, "a460c020000000001")
     assert detail is not None and detail.uuid == INNER and detail.source == "CLAUDE_COWORK"
