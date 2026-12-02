@@ -17,7 +17,7 @@ each test):
 * ``subagent_parent(meta)``: ``meta`` is a ``session_meta`` payload. Returns
   ``(parent_thread_id, kind)`` (or an object with ``parent_thread_id`` and
   ``kind``), or ``None`` when the thread names no subagent parent.
-* ``build_graph(adapter, uuid)``: the ``SubagentGraph`` (or its dict) of the
+* ``build_codex_graph(adapter, uuid)``: the ``SubagentGraph`` (or its dict) of the
   Codex tree whose root is ``uuid``, from the ``CodexAdapter``.
 * CX4: ``CodexAdapter.list_rows`` rows carry ``subagent_count`` and
   ``internal_run_count``; the warm list opens no rollout. P1-10 wires them
@@ -44,8 +44,6 @@ import pytest
 from backend.tests import codex_fake as cf
 from backend.tests._platform_home import patch_home
 from backend.tests.fixtures import subagents_gen as sg
-
-XFAIL = pytest.mark.xfail(strict=True, reason="46 P1-09")
 
 ROOT, CHILD, GRANDCHILD = sg.CX_ROOT, sg.CX_CHILD, sg.CX_GRANDCHILD
 FORK, FORK_OF_FORK, FORK_AND_SPAWN = (
@@ -239,16 +237,18 @@ def _parent_kind(meta: dict[str, Any]) -> tuple[str | None, str] | None:
     from backend.codex.subagents import subagent_parent
 
     r = subagent_parent(meta)
-    if r is None or isinstance(r, tuple):
+    if r is None or r == (None, None):  # the coder's "no parent" is (None, None)
+        return None
+    if isinstance(r, tuple):
         return r
     return getattr(r, "parent_thread_id", None) or getattr(r, "parent", None), r.kind
 
 
 def _graph(adapter: Any, uuid: str) -> Any:
-    from backend.codex.subagents import build_graph
+    from backend.codex.subagents import build_codex_graph
     from backend.models import SubagentGraph
 
-    return SubagentGraph.model_validate(build_graph(adapter, uuid))
+    return SubagentGraph.model_validate(build_codex_graph(adapter, uuid))
 
 
 def _nodes(graph: Any) -> dict[str, Any]:
@@ -266,7 +266,6 @@ def _topology_edges_to(graph: Any, target: str) -> list[Any]:
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_cx1_thread_spawn_is_a_subagent() -> None:
     meta = _meta(
         CHILD,
@@ -278,13 +277,11 @@ def test_cx1_thread_spawn_is_a_subagent() -> None:
     assert kind in SPAWN_KINDS
 
 
-@XFAIL
 def test_cx1_a_fork_is_never_a_subagent() -> None:
     r = _parent_kind(_meta(FORK, forked_from_id=ROOT))
     assert r is None or r[1] == "fork"
 
 
-@XFAIL
 def test_s10_spawn_with_forked_from_id_is_a_subagent() -> None:
     """Codex 0.170.0: a spawned child with copied history also has ``forked_from_id``."""
     meta = _meta(
@@ -298,7 +295,6 @@ def test_s10_spawn_with_forked_from_id_is_a_subagent() -> None:
     assert kind in SPAWN_KINDS
 
 
-@XFAIL
 @pytest.mark.parametrize(
     ("source", "thread_source", "kinds"),
     [
@@ -328,7 +324,6 @@ def test_s10_delegate_threads_name_their_parent_and_are_not_spawned_subagents(
     assert kind in kinds
 
 
-@XFAIL
 def test_s10_a_plain_thread_names_no_subagent_parent() -> None:
     assert _parent_kind(_meta(ROOT)) is None
 
@@ -338,7 +333,6 @@ def test_s10_a_plain_thread_names_no_subagent_parent() -> None:
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_cx1_spawned_threads_are_agent_nodes_and_forks_are_not(codex_env: Any) -> None:
     g = _graph(codex_env(), ROOT)
     assert g.session_uuid == ROOT
@@ -355,7 +349,6 @@ def test_cx1_spawned_threads_are_agent_nodes_and_forks_are_not(codex_env: Any) -
         assert _topology_edges_to(g, tid) == [], tid
 
 
-@XFAIL
 def test_cx2_exact_link_through_receiver_thread_ids_and_the_grandchild_caller_is_the_child(
     codex_env: Any,
 ) -> None:
@@ -379,7 +372,6 @@ def test_cx2_exact_link_through_receiver_thread_ids_and_the_grandchild_caller_is
     assert {e.kind for e in _topology_edges_to(g, GRANDCHILD)} == {"spawned"}
 
 
-@XFAIL
 def test_cx2_no_link_by_time_agent_path_or_name(codex_env: Any) -> None:
     """A ``spawn_agent`` call that names the child's nickname and path, one second
     before the child starts, but not in ``receiver_thread_ids``, links nothing."""
@@ -408,7 +400,6 @@ def test_cx2_no_link_by_time_agent_path_or_name(codex_env: Any) -> None:
         assert node.link_candidates == []
 
 
-@XFAIL
 def test_s10_stored_running_maps_to_launched(codex_env: Any) -> None:
     nodes = _nodes(_graph(codex_env(), ROOT))
     both = {i.tool_use_id: i for i in nodes[FORK_AND_SPAWN].invocations}
@@ -420,7 +411,6 @@ def test_s10_stored_running_maps_to_launched(codex_env: Any) -> None:
     assert all(i.outcome != "running" for n in nodes.values() for i in n.invocations)
 
 
-@XFAIL
 def test_s10_spawned_child_with_copied_history_is_a_subagent_not_a_fork(
     codex_env: Any,
 ) -> None:
@@ -452,7 +442,6 @@ def test_s10_spawned_child_with_copied_history_is_a_subagent_not_a_fork(
     assert [e for e in g.edges if e.target == COPIED and e.kind == "forked"] == []
 
 
-@XFAIL
 def test_s10_delegate_threads_are_rows_and_show_under_their_parent(
     codex_env: Any,
 ) -> None:
@@ -500,7 +489,6 @@ def test_s10_delegate_threads_are_rows_and_show_under_their_parent(
     assert rows[ROOT3]["internal_run_count"] == 0
 
 
-@XFAIL
 def test_s10_a_parent_known_only_from_the_state_db_stays_unclassified(
     codex_env: Any,
 ) -> None:
@@ -559,7 +547,6 @@ def _count_tree(home: Path) -> list[dict[str, Any]]:
     ]
 
 
-@XFAIL
 def test_cx4_codex_rows_carry_both_counts_and_the_warm_list_opens_no_rollout(
     codex_env: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -648,7 +635,6 @@ def test_cx4_codex_rows_carry_both_counts_and_the_warm_list_opens_no_rollout(
     assert opened == []
 
 
-@XFAIL
 def test_cx4_a_compact_thread_counts_as_an_internal_run(codex_env: Any) -> None:
     """models.md §3.3: ``internal_run_count`` holds Codex compact threads."""
     prompt = "Count the tokens (fxcxcount5)."
