@@ -59,9 +59,13 @@ def _expected(fx: Path) -> dict[str, int]:
         "codex_subagents": sum(c["kind"] == "subagent" for c in cx),
         "codex_internal": sum(c["kind"] == "compact" for c in cx),
         "codex_forks": sum(c["kind"] == "fork" for c in cx),
+        "codex_review": sum(c["kind"] == "review" for c in cx),
+        "codex_guardian_review": sum(c["kind"] == "guardian_review" for c in cx),
+        "codex_memory_consolidation": sum(c["kind"] == "memory_consolidation" for c in cx),
         "cowork_subagents": sum(len(c["subagents"]) for c in cw),
         "cowork_inner_agents": sum(len(c.get("inner_agents", {})) for c in cw),
         "cowork_inner_internal": sum(len(c.get("internal", [])) for c in cw),
+        "unknown_layout": sum(len(c.get("unknown_layouts", [])) for c in cc),
         # Windows without the symlink privilege makes no links (the generator warns).
         "skipped_outside": sum(os.path.islink(fx / "claude" / s) for s in links),
     }

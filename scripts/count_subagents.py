@@ -23,13 +23,15 @@ Rules:
     ``<session>/subagents/workflows/<runId>/agent-<id>.jsonl``.
   - internal runs: ``agent-acompact-*`` and ``agent-aside_question-*``.
   - forks: session files with a ``forkedFrom`` record; continued: session
-    files with a ``continued-in`` record; isFork agents: current or workflow
+    files with a ``continued-in`` record; unknown layout: any other folder
+    under ``subagents/`` (for example ``subagents/teams/``), not an agent row; isFork agents: current or workflow
     agents whose ``.meta.json`` (first object) has ``isFork: true``.
 - Codex, per rollout in ``sessions/`` and ``archived_sessions/`` (one per
   stem), from its ``session_meta`` (plan §10, thread_spawn first):
   ``thread_spawn`` is a subagent even with ``forked_from_id``; ``compact`` is
-  internal; review, guardian, and memory-consolidation threads are rows (not
-  counted here); ``thread_source = subagent`` with a ``parent_thread_id`` is
+  internal; then review (``source.subagent = review``), guardian review
+  (``thread_source = guardian_review`` or a ``guardian`` source), and memory
+  consolidation, each its own row; ``thread_source = subagent`` with a ``parent_thread_id`` is
   an old-format subagent; else ``forked_from_id`` is a fork.
 - Cowork, per ``<root>/<deployment>/<org>/local_<id>/``: subagents = Agent or
   Task calls in ``audit.jsonl`` that inline rows name in
@@ -63,9 +65,13 @@ ROWS = (
     ("codex_subagents", "Codex subagent threads"),
     ("codex_internal", "Codex internal (compact)"),
     ("codex_forks", "Codex forks (forked_from_id, no spawn)"),
+    ("codex_review", "Codex review threads"),
+    ("codex_guardian_review", "Codex guardian review threads"),
+    ("codex_memory_consolidation", "Codex memory-consolidation threads"),
     ("cowork_subagents", "Cowork subagents (inline calls)"),
     ("cowork_inner_agents", "Cowork inner agent transcripts"),
     ("cowork_inner_internal", "Cowork inner internal runs"),
+    ("unknown_layout", "unknown layout (not counted as agents)"),
     ("skipped_outside", "skipped (outside the project)"),
 )
 COWORK_ROWS = {"cowork_subagents", "cowork_inner_agents", "cowork_inner_internal"}
@@ -176,7 +182,8 @@ def count_project(project: Path, n: Counter, prefix: str = "") -> None:
         elif len(rel) == 5 and rel[2] == "workflows":
             n[prefix + "workflow"] += 1
         else:
-            continue  # an unknown layout (e.g. subagents/teams/...): not an agent row
+            n[prefix + "unknown_layout"] += 1  # e.g. subagents/teams/...: not an agent row
+            continue
         if not kind and _is_fork_meta(p, contained):
             n[prefix + "is_fork_agents"] += 1
     for p, aid in legacy:
@@ -212,8 +219,14 @@ def codex_kind(meta: dict) -> str | None:
         return "codex_subagents"
     if "compact" in (sub, internal):
         return "codex_internal"
-    if sub is not None or internal is not None or ts in ("guardian_review", "memory_consolidation"):
-        return None  # review, guardian, memory consolidation: rows
+    if sub == "review":
+        return "codex_review"
+    if ts == "guardian_review" or "guardian" in (internal, sub.get("other") if isinstance(sub, dict) else None):
+        return "codex_guardian_review"
+    if ts == "memory_consolidation" or "memory_consolidation" in (sub, internal):
+        return "codex_memory_consolidation"
+    if sub is not None or internal is not None:
+        return None  # another internal or subagent kind
     if ts == "subagent" and meta.get("parent_thread_id"):
         return "codex_subagents"
     if meta.get("forked_from_id"):
