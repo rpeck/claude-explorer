@@ -425,6 +425,151 @@
     ]
   },
   {
+    "agents": {},
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000022.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "branch_source",
+    "notes": "A session that /branch copied after its 4th record; it goes on afterwards (FK2).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000022",
+    "symlinks": []
+  },
+  {
+    "agents": {},
+    "copied": 4,
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000023.jsonl"
+    ],
+    "fork_point": "d85c877d-9ec9-4bab-84e5-cd6a309ef1e5",
+    "forked_from": "46000000-0000-4000-8000-000000000022",
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "branch_fork",
+    "notes": "/branch fork: the first 4 records are copies with forkedFrom {sessionId, messageUuid}; the fork point is the last messageUuid (FK2).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000023",
+    "symlinks": []
+  },
+  {
+    "agents": {},
+    "copied": 6,
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000024.jsonl"
+    ],
+    "fork_point": "3ca1c223-47fe-4ac5-8e92-30d080355f51",
+    "forked_from": "46000000-0000-4000-8000-000000000023",
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "branch_fork_of_fork",
+    "notes": "A /branch of branch_fork after its 6th record: forkedFrom names branch_fork, not branch_source (FK4).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000024",
+    "symlinks": []
+  },
+  {
+    "agents": {},
+    "continued_in": "46000000-0000-4000-8000-000000000026",
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000025.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "continued_in",
+    "notes": "Ends with {type, sessionId, timestamp, continuedInSessionId}: a continued link (FK7).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000025",
+    "symlinks": []
+  },
+  {
+    "agents": {},
+    "continued_from": "46000000-0000-4000-8000-000000000025",
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000026.jsonl"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "continued_in_target",
+    "notes": "The session that continued_in names; it has no record that points back.",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000026",
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "a46001b0000000001": "current",
+      "a46001b0000000002": "current",
+      "a46001b0000000003": "current"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000027.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000027/subagents/agent-a46001b0000000001.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000027/subagents/agent-a46001b0000000001.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000027/subagents/agent-a46001b0000000002.forked-skill.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000027/subagents/agent-a46001b0000000002.forked-skill.marker.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000027/subagents/agent-a46001b0000000002.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000027/subagents/agent-a46001b0000000002.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000027/subagents/agent-a46001b0000000003.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000027/subagents/agent-a46001b0000000003.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000027/subagents/agent-a46001b0000000003.prefix.json"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "is_fork": [
+      "a46001b0000000001"
+    ],
+    "malformed": [],
+    "name": "is_fork_agent",
+    "notes": "An isFork agent (no call, started with the conversation), an agent with .forked-skill.json and .forked-skill.marker.json, and one with .prefix.json (U-m, AR5).",
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000027",
+    "side_files": {
+      "a46001b0000000002": [
+        "forked-skill.json",
+        "forked-skill.marker.json"
+      ],
+      "a46001b0000000003": [
+        "prefix.json"
+      ]
+    },
+    "symlinks": []
+  },
+  {
+    "agents": {
+      "a46001c0000000001": "current",
+      "a46001c0000000002": "current",
+      "a46001c0000000003": "current"
+    },
+    "files": [
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000028.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000028/subagents/agent-a46001c0000000001.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000028/subagents/agent-a46001c0000000001.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000028/subagents/agent-a46001c0000000002.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000028/subagents/agent-a46001c0000000002.meta.json",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000028/subagents/agent-a46001c0000000003.jsonl",
+      "projects/-home-fixture-subagents/46000000-0000-4000-8000-000000000028/subagents/agent-a46001c0000000003.meta.json"
+    ],
+    "ghosts": [],
+    "internal": [],
+    "malformed": [],
+    "name": "nesting_keys",
+    "notes": "Nested agents whose only exact evidence is parentAgentId, or enclosingToolUseId (the call in the caller's transcript); no toolUseId, and the results carry no agentId (\u00a710 P1-05).",
+    "parents": {
+      "a46001c0000000002": "a46001c0000000001",
+      "a46001c0000000003": "a46001c0000000001"
+    },
+    "project": "-home-fixture-subagents",
+    "session": "46000000-0000-4000-8000-000000000028",
+    "symlinks": []
+  },
+  {
     "agents": {
       "a4600640000000001": "current",
       "a460064000000000a": "workflow",

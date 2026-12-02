@@ -51,7 +51,9 @@ if str(REPO) not in sys.path:
 from backend.tests import codex_fake as cf
 
 FIXTURES = Path(__file__).resolve().parent
-CHECKED_IN = {"claude": FIXTURES / "subagents", "codex": FIXTURES / "codex_subagents"}
+CHECKED_IN = {
+    "claude": FIXTURES / "subagents", "codex": FIXTURES / "codex_subagents", "cowork": FIXTURES / "cowork_subagents",
+}
 GITATTRIBUTES = b"# Byte-exact generator output: no CRLF conversion on a Windows checkout.\n* -text\n"
 
 PROJECT = "-home-fixture-subagents"
@@ -178,6 +180,19 @@ class Transcript:
         self.call(tool_id, "Bash", {"command": command, "description": f"Run {command}"}, msg=msg)
         self.result(tool_id, output, {"stdout": output, "stderr": "", "interrupted": False})
 
+    def branch_from(self, src: Transcript, upto: int) -> str:
+        """Copy ``src``'s first ``upto`` records as ``/branch`` does (audit §3.2):
+        new uuid and sessionId, parentUuid re-chained, isSidechain false, and
+        ``forkedFrom`` naming the source record. Returns the fork point."""
+        for r in src.rows[:upto]:
+            assert isinstance(r, dict) and r.get("uuid"), r
+            self.n += 1
+            uuid = _uuid(f"{self.seed}/{self.n}")
+            self.rows.append({**r, "sessionId": self.session_id, "parentUuid": self.last, "isSidechain": False,
+                              "uuid": uuid, "forkedFrom": {"sessionId": src.session_id, "messageUuid": r["uuid"]}})
+            self.last = uuid
+        return src.rows[upto - 1]["uuid"]  # type: ignore[index]
+
     def bytes(self) -> bytes:
         return jsonl(self.rows)
 
@@ -302,7 +317,7 @@ class Out:
     def __init__(self) -> None:
         self.files: dict[str, bytes] = {}
         self.links: dict[str, str] = {}  # link path -> target, relative to the link's folder
-        self.cases: dict[str, list[dict[str, Any]]] = {"claude": [], "codex": []}
+        self.cases: dict[str, list[dict[str, Any]]] = {"claude": [], "codex": [], "cowork": []}
 
     def put(self, rel: str, data: bytes) -> str:
         assert rel not in self.files, rel
@@ -659,6 +674,84 @@ def cc_cases(out: Out, *, big: bool, symlinks: bool) -> None:
     c.done("Bad meta, bad transcript, bad journal, and an unknown layout (subagents/teams/...) (A10).",
            unknown_layouts=[proj(c.sub(f"teams/t1/agent-{uk}.jsonl"))], workflow_runs=[run])
 
+    # P1-03b: /branch forks (audit §3.2). The source goes on after the branch point.
+    src = case("branch_source")
+    src.root.user("Design the cache (fxbranchsrc1).")
+    src.root.say("Use an LRU cache.")
+    src.root.user("How big should it be (fxbranchsrc2)?")
+    src.root.say("1000 entries.")
+    src.root.user("Write it (fxbranchsrc3).")
+    src.root.say("Written.")
+    src.done("A session that /branch copied after its 4th record; it goes on afterwards (FK2).")
+    fork = case("branch_fork")
+    point = fork.root.branch_from(src.root, 4)
+    fork.root.user("Try a TTL cache instead (fxbranchfork).")
+    fork.root.say("A TTL cache needs a clock.")
+    fork.done("/branch fork: the first 4 records are copies with forkedFrom {sessionId, messageUuid}; "
+              "the fork point is the last messageUuid (FK2).", forked_from=src.session, fork_point=point, copied=4)
+    fof = case("branch_fork_of_fork")
+    point = fof.root.branch_from(fork.root, 6)
+    fof.root.user("Now try no cache at all (fxbranchfof).")
+    fof.root.say("Then every read hits the disk.")
+    fof.done("A /branch of branch_fork after its 6th record: forkedFrom names branch_fork, not branch_source (FK4).",
+             forked_from=fork.session, fork_point=point, copied=6)
+
+    # continued-in (audit §3.3): the record and its target session.
+    target = sid(n + 2)
+    c = case("continued_in")
+    c.root.user("Start the long job (fxcontsrc).")
+    c.root.say("Moving this to a background session.")
+    c.root.rows.append({"type": "continued-in", "sessionId": c.session, "timestamp": _ts(c.root.tick()),
+                        "continuedInSessionId": target})
+    c.done("Ends with {type, sessionId, timestamp, continuedInSessionId}: a continued link (FK7).", continued_in=target)
+    c = case("continued_in_target")
+    assert c.session == target
+    c.root.user("Start the long job (fxcontsrc).")
+    c.root.say("The long job is running (fxconttarget).")
+    c.done("The session that continued_in names; it has no record that points back.", continued_from=sid(n - 1))
+
+    # isFork agents and the side files (audit §3.4, U-m).
+    c = case("is_fork_agent")
+    c.root.user("Fork a background helper (fxforkroot).")
+    c.root.say("A forked agent is working on it.")
+    fa, sa, pa = aid(c.n, 1), aid(c.n, 2), aid(c.n, 3)
+    c.current(fa, "Fork a background helper (fxforkroot).", "The helper finished (fxforkagent).",
+              meta("Background helper", isFork=True))
+    st = c.tool_id()
+    spawn(c.root, "Agent", st, sa, "Run the release skill.", "Release skill", "current_finished", "Released.")
+    c.current(sa, "Run the release skill.", "Released (fxforkskill).", meta("Release skill", tool_use_id=st))
+    c.put(c.sub(f"agent-{sa}.forked-skill.json"), meta_bytes({"attributionName": "release", "effort": "medium", "skillName": "release"}))
+    c.put(c.sub(f"agent-{sa}.forked-skill.marker.json"), meta_bytes({"forkedSkill": True, "skillName": "release"}))
+    pt = c.tool_id()
+    spawn(c.root, "Agent", pt, pa, "Outline the docs.", "Outline docs", "current_finished", "Outlined.")
+    c.current(pa, "Outline the docs.", "Outlined (fxforkprefix).", meta("Outline docs", tool_use_id=pt))
+    c.put(c.sub(f"agent-{pa}.prefix.json"), meta_bytes({"by": "fixture", "outlines": [], "state": "done", "v": 1}))
+    c.root.say("Done.")
+    c.done("An isFork agent (no call, started with the conversation), an agent with .forked-skill.json and "
+           ".forked-skill.marker.json, and one with .prefix.json (U-m, AR5).",
+           is_fork=[fa], side_files={sa: ["forked-skill.json", "forked-skill.marker.json"], pa: ["prefix.json"]})
+
+    # Exact nesting keys in metas: parentAgentId, enclosingToolUseId (audit §3.4).
+    c = case("nesting_keys")
+    c.root.user("Audit the modules (fxnestkeysroot).")
+    a, b, d = aid(c.n, 1), aid(c.n, 2), aid(c.n, 3)
+    ta, tb, td = c.tool_id(), c.tool_id(), c.tool_id()
+    spawn(c.root, "Agent", ta, a, "Audit src/.", "Audit src", "current_finished", "Two modules audited.")
+    caller = Transcript(f"{c.name}/{a}", c.session, c.at(10), agent_id=a)
+    caller.user("Audit src/.", promptId=_uuid(f"{c.name}/{a}/prompt"))
+    spawn(caller, "Agent", tb, b, "Audit src/a.py.", "Audit a", "oldest", "a.py is fine.")
+    spawn(caller, "Agent", td, d, "Audit src/b.py.", "Audit b", "oldest", "b.py is fine.")
+    caller.say("Two modules audited (fxnestkeyscaller).")
+    c.put(c.sub(f"agent-{a}.jsonl"), caller.bytes())
+    c.put(c.sub(f"agent-{a}.meta.json"), meta_bytes(meta("Audit src", tool_use_id=ta)))
+    c.agents[a] = "current"
+    c.current(b, "Audit src/a.py.", "a.py is fine (fxnestkeysb).", meta("Audit a", parentAgentId=a))
+    c.current(d, "Audit src/b.py.", "b.py is fine (fxnestkeysd).", meta("Audit b", enclosingToolUseId=td))
+    c.root.say("Done.")
+    c.done("Nested agents whose only exact evidence is parentAgentId, or enclosingToolUseId (the call in the "
+           "caller's transcript); no toolUseId, and the results carry no agentId (§10 P1-05).",
+           parents={b: a, d: a})
+
     live_cases(out, symlinks=symlinks, n=100)
     if big:
         big_cases(out, n=200)
@@ -732,6 +825,113 @@ def big_cases(out: Out, *, n: int) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Cowork cases (audit §5, U-l)
+# ---------------------------------------------------------------------------
+
+CW_T0 = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
+CW_CWD = "/home/fixture/cowork"
+CW_PROJECT = "-home-fixture-cowork"
+CW_ORG = "cowork/d_fixture46/o_fixture46"
+
+
+def cw(n: int) -> str:
+    return f"46c0e000-0000-4000-8000-{n:012d}"
+
+
+class Audit:
+    """The rows of one Cowork ``audit.jsonl`` (shape of ``fixtures/cowork/``)."""
+
+    def __init__(self, session: str, start: datetime) -> None:
+        self.session, self.start, self.n = session, start, 0
+        self.rows: list[dict[str, Any]] = []
+
+    def add(self, type_: str, message: dict[str, Any] | None, parent: str | None, **extra: Any) -> None:
+        self.n += 1
+        row = {"type": type_, "uuid": _uuid(f"cw/{self.session}/{self.n}"), "session_id": self.session,
+               "parent_tool_use_id": parent, "message": message,
+               "_audit_timestamp": _ts(self.start + timedelta(seconds=self.n)), "_audit_hmac": f"{hash_int(f'{self.session}/{self.n}'):012x}"}
+        if message is None:
+            del row["message"], row["parent_tool_use_id"]
+        if type_ == "user":
+            row["client_platform"] = "desktop_app"
+        self.rows.append(row | extra)
+
+    def user(self, content: Any, parent: str | None = None) -> None:
+        self.add("user", {"role": "user", "content": content}, parent)
+
+    def assistant(self, *blocks: dict[str, Any], parent: str | None = None) -> None:
+        self.add("assistant", {"model": MODEL, "id": f"msg_cw{hash_int(f'{self.session}/{self.n + 1}'):016x}",
+                               "type": "message", "role": "assistant", "content": list(blocks),
+                               "stop_reason": "tool_use" if any(b["type"] == "tool_use" for b in blocks) else "end_turn",
+                               "usage": {"input_tokens": 50, "output_tokens": 20}}, parent)
+
+    def result(self, tool_id: str, text: str, parent: str | None = None) -> None:
+        self.user([{"type": "tool_result", "tool_use_id": tool_id, "content": text, "is_error": False}], parent)
+
+    def subagent(self, tool: str, tool_id: str, prompt: str, reply: str, bash_id: str) -> None:
+        """An Agent or Task call, the subagent's rows inline (parent_tool_use_id = the call), and its result."""
+        self.assistant({"type": "tool_use", "id": tool_id, "name": tool,
+                        "input": agent_input(prompt, prompt.rstrip("."))})
+        self.user([{"type": "text", "text": prompt}], tool_id)
+        self.assistant({"type": "tool_use", "id": bash_id, "name": "Bash", "input": {"command": "ls docs"}}, parent=tool_id)
+        self.result(bash_id, "notes.md\n", tool_id)
+        self.assistant({"type": "text", "text": reply}, parent=tool_id)
+        self.result(tool_id, reply)
+
+
+def cowork_cases(out: Out) -> None:
+    def session(name: str, k: int, title: str, notes: str, audit: Audit,
+                inner: tuple[tuple[str, bytes], ...] = (), **facts: Any) -> None:
+        uuid = audit.session
+        base = f"{CW_ORG}/local_{uuid}"
+        files = [out.put(f"{base}/audit.jsonl", jsonl(audit.rows))]
+        sidecar = {"sessionId": f"local_{uuid}", "cliSessionId": cw(100 + k), "cwd": CW_CWD, "processName": "fixture-vm",
+                   "createdAt": int(audit.start.timestamp() * 1000), "lastActivityAt": int(audit.start.timestamp() * 1000) + audit.n * 1000,
+                   "model": MODEL, "isArchived": False, "title": title}
+        files.append(out.put(f"{base}.json", meta_bytes(sidecar)))
+        files += [out.put(f"{base}/.claude/projects/{CW_PROJECT}/{rel}", data) for rel, data in inner]
+        out.case("cowork", name, files, session=uuid, cli_session=cw(100 + k), notes=notes, **facts)
+
+    # Inline only: an Agent and a Task subagent in audit.jsonl.
+    a = Audit(cw(1), CW_T0)
+    a.add("system", None, None, subtype="init", cwd=CW_CWD, tools=[], model=MODEL)
+    a.user("Sort my notes (fxcwroot).")
+    a.subagent("Agent", "toolu_01FXCW000001000001", "Group the notes by topic.", "Three topics (fxcwagent).", "toolu_01FXCW000001000101")
+    a.subagent("Task", "toolu_01FXCW000001000002", "Date every note.", "All dated (fxcwtask).", "toolu_01FXCW000001000102")
+    a.assistant({"type": "text", "text": "Your notes are sorted."})
+    session("cw_inline_subagents", 1, "Fixture Cowork inline subagents",
+            "Subagent rows inline in audit.jsonl: parent_tool_use_id names an Agent call and a Task call "
+            "in the same file; the main agent's rows have null (CW1, CW2).", a,
+            subagents={"toolu_01FXCW000001000001": "Agent", "toolu_01FXCW000001000002": "Task"})
+
+    # Inline rows plus the inner Claude Code transcripts under local_<id>/.claude/projects/.
+    a = Audit(cw(2), CW_T0 + timedelta(hours=1))
+    call = "toolu_01FXCW000002000001"
+    a.user("Draft the newsletter (fxcwinnerroot).")
+    a.subagent("Agent", call, "Collect this week's links.", "Five links (fxcwinneragent).", "toolu_01FXCW000002000101")
+    a.assistant({"type": "text", "text": "The draft is ready."})
+    inner_sid, agent = cw(102), aid(0xC02, 1)
+    root = Transcript("cw2/root", inner_sid, CW_T0 + timedelta(hours=1), cwd=CW_CWD)
+    root.user("Draft the newsletter (fxcwinnerroot).")
+    spawn(root, "Agent", call, agent, "Collect this week's links.", "Collect this week's links", "current_finished",
+          "Five links (fxcwinneragent).", project=CW_PROJECT)
+    root.say("The draft is ready.")
+    sub = agent_file(f"cw2/{agent}", inner_sid, agent, "Collect this week's links.", "Five links (fxcwinneragent).",
+                     CW_T0 + timedelta(hours=1, minutes=1), cwd=CW_CWD)
+    compact = agent_file("cw2/compact", inner_sid, "acompact-46c0e00000000002",
+                         "Your task is to create a detailed summary of the conversation so far.",
+                         "<summary>Newsletter draft (fxcwcompact).</summary>", CW_T0 + timedelta(hours=1, minutes=2), cwd=CW_CWD, tools=0)
+    session("cw_inner_transcripts", 2, "Fixture Cowork inner transcripts",
+            "The same Agent call inline in audit.jsonl and as an inner Claude Code session with a subagent "
+            "(meta toolUseId = the call) and an internal run without a meta (CW1, CW3, CW4).", a, (
+                (f"{inner_sid}.jsonl", root.bytes()),
+                (f"{inner_sid}/subagents/agent-{agent}.jsonl", sub.bytes()),
+                (f"{inner_sid}/subagents/agent-{agent}.meta.json", meta_bytes(meta("Collect this week's links", tool_use_id=call))),
+                (f"{inner_sid}/subagents/agent-acompact-46c0e00000000002.jsonl", compact.bytes()),
+            ), subagents={call: "Agent"}, inner_agents={agent: call}, internal=["acompact-46c0e00000000002"])
+
+
+# ---------------------------------------------------------------------------
 # Codex cases
 # ---------------------------------------------------------------------------
 
@@ -747,6 +947,8 @@ def cx(n: int) -> str:
 CX_ROOT, CX_CHILD, CX_GRANDCHILD = cx(0xA0), cx(0xA1), cx(0xA2)
 CX_FORK, CX_FORK_OF_FORK, CX_FORK_AND_SPAWN = cx(0xA3), cx(0xA4), cx(0xA5)
 CX_OLD_FORMAT, CX_REVIEW, CX_COMPACT, CX_NO_SPAWN_CALL = cx(0xA6), cx(0xA7), cx(0xA8), cx(0xA9)
+CX_ROOT_170, CX_SPAWN_COPIED, CX_REVIEW_170 = cx(0xB0), cx(0xB1), cx(0xB2)
+CX_GUARDIAN, CX_GUARDIAN_INTERNAL, CX_MEMORY, CX_MEMORY_INTERNAL = cx(0xB3), cx(0xB4), cx(0xB5), cx(0xB6)
 
 
 def thread_spawn(parent: str, depth: int, path: str, nickname: str) -> dict[str, Any]:
@@ -831,6 +1033,58 @@ def codex_cases(out: Out) -> None:
                      source=thread_spawn(CX_ROOT, 1, "/root/ghost", "Ghost"), thread_source="subagent", agent_nickname="Ghost"),
           kind="subagent", parent=CX_ROOT)
 
+    # P1-03b: the v0.170.0 shapes (audit §2.1-§2.3, plan §10): a second root, a spawned child
+    # with copied history, and review, guardian, and memory-consolidation threads that name
+    # their spawning thread (parent_thread_id) and their root (session_id).
+    t = lambda m: CX_T0 + timedelta(minutes=m)
+    p_copied = "Audit the error paths (fxcxcopied)."
+    root_lines = cx_rollout(CX_ROOT_170, t(10), "Harden the parser (fxcxroot170).", "Hardening is planned.", items=(
+        spawn_item("item-b0-spawn1", CX_ROOT_170, [CX_SPAWN_COPIED], p_copied, {CX_SPAWN_COPIED: {"completed": "Two error paths."}}),
+    ))
+    write("cx_root_170", CX_ROOT_170, 10, "Root of the v0.170.0 threads; one spawn_agent item names SPAWN_COPIED.",
+          root_lines, kind="root")
+
+    root_turn, own_turn = f"turn-{CX_ROOT_170[-4:]}", f"turn-{CX_SPAWN_COPIED[-4:]}"
+
+    def started(when: datetime, turn: str, parent: str | None) -> dict[str, Any]:
+        return cf.rollout_line(when, "event_msg", {"type": "task_started", "turn_id": turn, "turn_attribution": {
+            "turn_id": turn, "turn_trigger": "exec", "parent_turn_id": parent,
+            "initiating_agent_path": "/root" if parent else None, "root_turn_id": root_turn}})
+
+    own = cx_rollout(CX_SPAWN_COPIED, t(11), p_copied, "Two error paths.", forked_from=CX_ROOT_170,
+                     source=thread_spawn(CX_ROOT_170, 1, "/root/auditor", "Auditor"), thread_source="subagent", agent_nickname="Auditor")
+    copied = [root_lines[0], started(t(10), root_turn, None), *root_lines[1:3]]
+    own[0]["payload"] |= {"forked_from_ordinal_exclusive": len(copied), "session_id": CX_ROOT_170}  # type: ignore[index]
+    write("cx_spawn_copied_history", CX_SPAWN_COPIED, 11,
+          "thread_spawn child of ROOT_170 whose file starts with a copy of the root's meta and first turn: "
+          "forked_from_id too, so a subagent, not a fork (plan §10 H5); its own turn starts at the "
+          "task_started with parent_turn_id.",
+          [own[0], *copied, started(t(11), own_turn, root_turn), *own[1:]],
+          kind="subagent", parent=CX_ROOT_170, copied_records=len(copied))
+
+    def linked(name: str, tid: str, minutes: int, notes: str, user: str, reply: str, source: Any,
+               thread_source: str, parent: str) -> None:
+        lines = cx_rollout(tid, t(minutes), user, reply, source=source, thread_source=thread_source, parent_thread_id=parent)
+        lines[0]["payload"]["session_id"] = CX_ROOT_170  # type: ignore[index]
+        kind = "review" if source == {"subagent": "review"} else thread_source
+        write(name, tid, minutes, notes, lines, kind=kind, parent=parent, root=CX_ROOT_170)
+
+    linked("cx_review_170", CX_REVIEW_170, 12, "/review: source subagent review, thread_source subagent, parent_thread_id "
+           "and session_id ROOT_170: a row that also shows under its parent (U-k).",
+           "Review the parser changes (fxcxreview170).", "One finding.", {"subagent": "review"}, "subagent", CX_ROOT_170)
+    linked("cx_guardian_review", CX_GUARDIAN, 13, "Guardian reviewer spawned by SPAWN_COPIED: source subagent other guardian, "
+           "thread_source guardian_review; parent SPAWN_COPIED, root ROOT_170 (U-j, U-k).",
+           "Check the command make clean (fxcxguardian).", "Approved.", {"subagent": {"other": "guardian"}},
+           "guardian_review", CX_SPAWN_COPIED)
+    linked("cx_guardian_internal", CX_GUARDIAN_INTERNAL, 14, "Guardian with source internal guardian, the other form (U-j).",
+           "Check the command git push (fxcxguardianint).", "Denied.", {"internal": "guardian"}, "guardian_review", CX_ROOT_170)
+    linked("cx_memory_consolidation", CX_MEMORY, 15, "Memories: source subagent memory_consolidation, thread_source "
+           "memory_consolidation, parent ROOT_170 (U-j, U-k).", "Consolidate the memories (fxcxmemory).", "Stored 3 facts.",
+           {"subagent": "memory_consolidation"}, "memory_consolidation", CX_ROOT_170)
+    linked("cx_memory_internal", CX_MEMORY_INTERNAL, 16, "Memories with source internal memory_consolidation, the other form (U-j).",
+           "Consolidate the memories again (fxcxmemoryint).", "Stored 1 fact.", {"internal": "memory_consolidation"},
+           "memory_consolidation", CX_ROOT_170)
+
 
 # ---------------------------------------------------------------------------
 # Output
@@ -842,6 +1096,7 @@ def build(*, big: bool = True, symlinks: bool = True) -> Out:
     out = Out()
     cc_cases(out, big=big, symlinks=symlinks)
     codex_cases(out)
+    cowork_cases(out)
     for tree, cases in out.cases.items():
         out.put(f"{tree}/cases.json", (json.dumps(cases, indent=2, sort_keys=True) + "\n").encode())
     return out
