@@ -34,6 +34,7 @@ import { cn } from '@/lib/utils'
 import { isSourceFilter, isSortField, type SortField } from '@/lib/types'
 import { SOURCES, sourceHas } from '@/lib/sources'
 import { SourceIcon } from '@/components/conversation/SourceBadge'
+import { ActivityLink } from '@/components/messages/ActivityLink'
 
 interface SidebarProps {
   className?: string
@@ -509,9 +510,9 @@ export function Sidebar({ className }: SidebarProps) {
             </Link>
           </Button>
           <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
-            <Link to="/activity" data-testid="sidebar-activity-link" aria-label="Activity" title="Activity">
+            <ActivityLink to={{}} data-testid="sidebar-activity-link" aria-label="Activity" title="Activity">
               <Network className="h-4 w-4" />
-            </Link>
+            </ActivityLink>
           </Button>
           <Button
             variant="ghost"

@@ -65,6 +65,18 @@ export const queryKeys = {
     // invalidations cover the agent transcripts too.
     agent: (uuid: string, agentId: string) =>
       ['conversations', 'detail', uuid, 'agent', agentId] as const,
+    // Issue #46: under the session's detail key too, so invalidateAfterFetch
+    // covers them. The graph of a `?resolve=` call is a key of its own, and
+    // useSubagentGraph also writes it into `subagents(uuid)`: one copy for the
+    // Tree, the Graph, and the breadcrumb.
+    subagents: (uuid: string) => ['conversations', 'detail', uuid, 'subagents'] as const,
+    subagentsResolve: (uuid: string, resolve: string) =>
+      ['conversations', 'detail', uuid, 'subagents', 'resolve', resolve] as const,
+    // agentId null = the session's own calls. The agent's key holds its id.
+    steps: (uuid: string, agentId: string | null, page: { cursor?: string | null; from?: 'end' | null }) =>
+      agentId
+        ? (['conversations', 'detail', uuid, 'agent', agentId, 'steps', page] as const)
+        : (['conversations', 'detail', uuid, 'steps', page] as const),
     tree: (uuid: string) => ['conversations', 'tree', uuid] as const,
   },
   search: (

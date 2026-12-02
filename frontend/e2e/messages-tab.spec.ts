@@ -12,8 +12,8 @@ import {
  * synthetic 60-session orchestrator tree (peerTreeFixture.ts). The contract
  * (orchestrator, 2026-11-27):
  *
- *   - /activity (activity-panel): tabs "Messages", "Code Mode", and a disabled
- *     "Subagents" ("Subagents: coming in #46"). Entry points: the sidebar link
+ *   - /activity (activity-panel): tabs "Messages", "Code Mode", and "Subagents"
+ *     (enabled by #46 P1-14). Entry points: the sidebar link
  *     (sidebar-activity-link), the toolbar button (conversation-activity-button),
  *     and the "Messages with:" row link (peer-sessions-open-activity), which
  *     open /activity?center=<uuid>.
@@ -164,10 +164,11 @@ test.describe('Activity page (L2)', () => {
     const panel = page.getByTestId('activity-panel')
     await expect(panel.getByRole('tab', { name: 'Messages' })).toHaveAttribute('aria-selected', 'true')
     await expect(panel.getByRole('tab', { name: 'Code Mode' })).toBeVisible()
+    // #46 P1-14 enabled the Subagents tab (it was a disabled placeholder).
     const sub = panel.getByRole('tab', { name: /Subagents/ })
-    await expect(sub).toBeDisabled()
+    await expect(sub).toBeEnabled()
     const label = `${(await sub.textContent()) ?? ''} ${(await sub.getAttribute('title')) ?? ''}`
-    expect(label).toContain('Subagents: coming in #46')
+    expect(label).not.toContain('coming in #46')
   })
 
   test('the conversation toolbar button opens Activity centered on the session', async ({ page, mockBackend }) => {

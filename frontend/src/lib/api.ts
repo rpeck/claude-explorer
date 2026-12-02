@@ -22,6 +22,8 @@ import type {
   MachineInfo,
   MachinesResponse,
   SharedFolderState,
+  StepsPage,
+  SubagentGraph,
 } from './types'
 import { ApiError, isSearchResponse } from './types'
 import { mockConversations, mockConversationDetails, filterConversations } from './mockData'
@@ -276,6 +278,28 @@ export const api = {
       `/conversations/${uuid}/subagents/${encodeURIComponent(agentId)}`,
       signal,
     ),
+
+  // Issue #46 (P1-13 routes). `resolve` names a node whose ancestry the
+  // breadcrumb needs; any Codex thread of a tree gives its root's graph.
+  getSubagentGraph: (uuid: string, resolve?: string | null, signal?: AbortSignal): Promise<SubagentGraph> =>
+    fetchJson<SubagentGraph>(
+      `/conversations/${uuid}/subagents${resolve ? `?resolve=${encodeURIComponent(resolve)}` : ''}`,
+      signal,
+    ),
+
+  // Without agentId: the session's own calls. `from: 'end'` gives the last page first.
+  getSteps: (
+    uuid: string,
+    opts: { agentId?: string | null; cursor?: string | null; limit?: number; from?: 'end' | null } = {},
+    signal?: AbortSignal,
+  ): Promise<StepsPage> => {
+    const q = new URLSearchParams()
+    if (opts.agentId) q.set('agent_id', opts.agentId)
+    if (opts.cursor) q.set('cursor', opts.cursor)
+    q.set('limit', String(opts.limit ?? 50))
+    if (opts.from) q.set('from', opts.from)
+    return fetchJson<StepsPage>(`/conversations/${uuid}/steps?${q}`, signal)
+  },
 
   getConversationTree: (
     uuid: string,

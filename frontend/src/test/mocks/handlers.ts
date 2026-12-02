@@ -6,8 +6,11 @@ import {
   mockSearchResults,
   mockConfig,
 } from './data';
+import { subagentHandlers } from '@/mocks/subagents';
 
 export const handlers = [
+  // Issue #46: the subagent graph and steps routes (P1-13).
+  ...subagentHandlers,
   // GET /api/conversations - list conversations
   http.get('/api/conversations', ({ request }) => {
     const url = new URL(request.url);
