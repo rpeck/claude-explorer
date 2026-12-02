@@ -56,8 +56,6 @@ from backend import cc_subagents
 from backend.tests.fixtures import subagents_gen as gen
 from backend.tests.test_46_cc_membership import open_spy
 
-XFAIL = pytest.mark.xfail(strict=True, reason="46 P1-08")
-
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "subagents"
 CASES = {c["name"]: c for c in json.loads((FIXTURES / "cases.json").read_text())}
 T0 = gen.T0 + timedelta(days=30)
@@ -261,7 +259,6 @@ def aid(n: int, k: int) -> str:
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_a5_meta_tool_use_id_links_exact_with_one_spawned_edge_from_the_session(fx: Path) -> None:
     session = _case(fx, "current_tool_use_id")
     agent = "a4600030000000001"
@@ -277,7 +274,6 @@ def test_a5_meta_tool_use_id_links_exact_with_one_spawned_edge_from_the_session(
         {"kind": "spawned", "source": session.stem, "target": agent, "tool_use_id": tool_id, "message_uuid": row}]
 
 
-@XFAIL
 def test_a5_a_paired_result_agent_id_links_exact_without_a_meta_file(fx: Path) -> None:
     """The legacy fixture: a ``Task`` call whose result names the agent; legacy agents have no meta."""
     session = _case(fx, "legacy")
@@ -289,7 +285,6 @@ def test_a5_a_paired_result_agent_id_links_exact_without_a_meta_file(fx: Path) -
         ("spawned", session.stem, tool_id, row)]
 
 
-@XFAIL
 def test_a5_a_unique_prompt_match_links_with_one_edge_from_the_matching_call(fx: Path) -> None:
     session = _case(fx, "current_prompt_match")
     agent = "a4600040000000001"
@@ -301,7 +296,6 @@ def test_a5_a_unique_prompt_match_links_with_one_edge_from_the_matching_call(fx:
         ("spawned", session.stem, block["id"])]
 
 
-@XFAIL
 def test_a5_two_equal_prompts_are_ambiguous_with_both_calls_in_a_fixed_order_and_no_edge(fx: Path) -> None:
     session = _case(fx, "same_prompt")
     call_ids = [b["id"] for _, b in _calls(session)]
@@ -315,7 +309,6 @@ def test_a5_two_equal_prompts_are_ambiguous_with_both_calls_in_a_fixed_order_and
         assert agent in _unlinked(g)
 
 
-@XFAIL
 @pytest.mark.parametrize("decoy", ["time_and_nearest_call", "description"])
 def test_a5_no_link_by_time_nearest_call_or_name(tmp_path: Path, decoy: str) -> None:
     """The only call is right before the agent and shares its description; the prompt differs."""
@@ -331,7 +324,6 @@ def test_a5_no_link_by_time_nearest_call_or_name(tmp_path: Path, decoy: str) -> 
     assert _edges(g, target=a) == [] and a in _unlinked(g)
 
 
-@XFAIL
 def test_a5_a_dangling_tool_use_id_is_unresolved_even_with_a_unique_prompt_match(fx: Path) -> None:
     session = _case(fx, "dangling_tool_use_id")
     agent = "a4600120000000001"
@@ -342,7 +334,6 @@ def test_a5_a_dangling_tool_use_id_is_unresolved_even_with_a_unique_prompt_match
     assert _edges(g, target=agent) == [] and agent in _unlinked(g)
 
 
-@XFAIL
 def test_a5_a_tool_use_id_that_names_a_call_in_another_session_gives_no_link(tmp_path: Path) -> None:
     other = Sess(tmp_path, 902)
     foreign = other.call("Agent", None, "Profile the parser.", "oldest")
@@ -358,7 +349,6 @@ def test_a5_a_tool_use_id_that_names_a_call_in_another_session_gives_no_link(tmp
     assert a not in _nodes(_build(other.file))
 
 
-@XFAIL
 def test_a5_conflicting_exact_evidence_gives_a_diagnostic_and_no_winner(tmp_path: Path) -> None:
     s = Sess(tmp_path, 904)
     a = aid(904, 1)
@@ -373,7 +363,6 @@ def test_a5_conflicting_exact_evidence_gives_a_diagnostic_and_no_winner(tmp_path
     assert _topology_into(g, a) == [] and a in _unlinked(g)
 
 
-@XFAIL
 def test_a5_a_loaded_parent_agent_is_the_caller_of_its_paired_results_present_and_ghost(tmp_path: Path) -> None:
     s = Sess(tmp_path, 905)
     p, q, c1, c2 = (aid(905, k) for k in (1, 2, 3, 4))
@@ -398,7 +387,6 @@ def test_a5_a_loaded_parent_agent_is_the_caller_of_its_paired_results_present_an
     assert (nodes[c2]["kind"], nodes[c2]["transcript_state"]) == ("ghost", "missing")
 
 
-@XFAIL
 def test_a5_a_parent_agent_id_outside_the_owning_session_gives_no_link_and_no_foreign_read(tmp_path: Path) -> None:
     other = Sess(tmp_path, 906)
     y, x = aid(906, 1), aid(907, 1)
@@ -423,7 +411,6 @@ def test_a5_a_parent_agent_id_outside_the_owning_session_gives_no_link_and_no_fo
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_a6_only_the_owning_session_holds_or_links_the_agent(fx: Path) -> None:
     owner, other = _case(fx, "current_prompt_match"), _case(fx, "equal_prompt_other_session")
     agent = "a4600040000000001"
@@ -439,7 +426,6 @@ def test_a6_only_the_owning_session_holds_or_links_the_agent(fx: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_a7_a_nested_agent_is_partial_until_its_caller_loads_then_links_to_the_parent(fx: Path) -> None:
     session = _case(fx, "nested")
     a, b = "a4600060000000001", "a4600060000000002"
@@ -461,7 +447,6 @@ def test_a7_a_nested_agent_is_partial_until_its_caller_loads_then_links_to_the_p
         {"kind": "spawned", "source": a, "target": b, "tool_use_id": tb, "message_uuid": row_b}]
 
 
-@XFAIL
 def test_a7_a_parent_linked_by_prompt_does_not_load_its_own_calls_until_resolved(tmp_path: Path) -> None:
     """``a`` needs its first user row for its own link; its later rows hold ``b``'s exact evidence."""
     s = Sess(tmp_path, 910)
@@ -479,7 +464,6 @@ def test_a7_a_parent_linked_by_prompt_does_not_load_its_own_calls_until_resolved
     assert (_nodes(g)[b]["link_quality"], _nodes(g)[b]["tool_use_id"], _nodes(g)[b]["caller_id"]) == ("exact", tb, a)
 
 
-@XFAIL
 def test_a7_two_equal_prompts_in_the_parent_are_ambiguous_among_the_parents_calls_only(tmp_path: Path) -> None:
     s = Sess(tmp_path, 911)
     p, b1, b2 = aid(911, 1), aid(911, 2), aid(911, 3)
@@ -498,7 +482,6 @@ def test_a7_two_equal_prompts_in_the_parent_are_ambiguous_among_the_parents_call
     assert _topology_into(g, b1) == []
 
 
-@XFAIL
 def test_a7_parent_agent_id_alone_gives_a_prompt_match_inside_that_caller(fx: Path) -> None:
     session = _case(fx, "nesting_keys")
     a, b = "a46001c0000000001", "a46001c0000000002"
@@ -511,7 +494,6 @@ def test_a7_parent_agent_id_alone_gives_a_prompt_match_inside_that_caller(fx: Pa
     assert [(e["source"], e["tool_use_id"]) for e in _topology_into(g, b)] == [(a, tb)]
 
 
-@XFAIL
 def test_a7_enclosing_tool_use_id_links_exact_to_the_agent_that_holds_the_call(fx: Path) -> None:
     session = _case(fx, "nesting_keys")
     a, d = "a46001c0000000001", "a46001c0000000003"
@@ -523,7 +505,6 @@ def test_a7_enclosing_tool_use_id_links_exact_to_the_agent_that_holds_the_call(f
     assert [(e["source"], e["tool_use_id"]) for e in _topology_into(g, d)] == [(a, td)]
 
 
-@XFAIL
 def test_a14_two_agents_with_the_same_description_stay_two_nodes_each_with_its_own_call(tmp_path: Path) -> None:
     s = Sess(tmp_path, 912)
     a1, a2 = aid(912, 1), aid(912, 2)
@@ -537,7 +518,6 @@ def test_a14_two_agents_with_the_same_description_stay_two_nodes_each_with_its_o
     assert sorted((e["target"], e["tool_use_id"]) for e in _edges(g, "spawned")) == [(a1, t1), (a2, t2)]
 
 
-@XFAIL
 def test_a14_an_agent_call_and_a_task_call_both_link_exact(tmp_path: Path) -> None:
     s = Sess(tmp_path, 913)
     a1, a2 = aid(913, 1), aid(913, 2)
@@ -555,7 +535,6 @@ def test_a14_an_agent_call_and_a_task_call_both_link_exact(tmp_path: Path) -> No
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_a8_workflow_membership_comes_from_the_journal(fx: Path) -> None:
     session = _case(fx, "workflow")
     run = CASES["workflow"]["workflow_runs"][0]
@@ -578,7 +557,6 @@ def test_a8_workflow_membership_comes_from_the_journal(fx: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_a9_send_message_adds_a_message_invocation_and_one_messaged_edge(fx: Path) -> None:
     session = _case(fx, "send_message")
     agent = "a4600080000000001"
@@ -596,7 +574,6 @@ def test_a9_send_message_adds_a_message_invocation_and_one_messaged_edge(fx: Pat
     assert (node["caller_kind"], node["caller_id"], node["tool_use_id"]) == ("session", session.stem, spawn_id)
 
 
-@XFAIL
 def test_a9_a_send_message_to_a_name_or_a_foreign_agent_id_adds_no_edge_and_no_node(tmp_path: Path) -> None:
     s = Sess(tmp_path, 914)
     a = aid(914, 1)
@@ -617,7 +594,6 @@ def test_a9_a_send_message_to_a_name_or_a_foreign_agent_id_adds_no_edge_and_no_n
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_a10_bad_files_keep_the_good_nodes_and_name_each_problem(fx: Path) -> None:
     session = _case(fx, "malformed")
     bad_meta, bad_transcript, unknown, workflow_agent = (f"a46001500000000{k:02d}" for k in (1, 2, 3, 4))
@@ -641,7 +617,6 @@ def test_a10_bad_files_keep_the_good_nodes_and_name_each_problem(fx: Path) -> No
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_a11_a_ghost_is_an_exact_node_with_its_outcome_and_usage_from_the_parent(fx: Path) -> None:
     session = _case(fx, "ghost")
     g = _build(session)
@@ -659,7 +634,6 @@ def test_a11_a_ghost_is_an_exact_node_with_its_outcome_and_usage_from_the_parent
         assert any(_names(d, ghost) for d in _diags(g, "ghost_agent"))
 
 
-@XFAIL
 def test_a11_a_ghost_whose_transcript_appears_becomes_one_agent_with_one_invocation(fx_rw: Path) -> None:
     session = _case(fx_rw, "ghost")
     ghost = CASES["ghost"]["ghosts"][0]
@@ -682,7 +656,6 @@ def test_a11_a_ghost_whose_transcript_appears_becomes_one_agent_with_one_invocat
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_a12_progress_rows_beside_a_transcript_add_no_node_or_invocation(fx: Path) -> None:
     session = _case(fx, "progress_2026_03")
     agent = "a46000d0000000001"
@@ -694,7 +667,6 @@ def test_a12_progress_rows_beside_a_transcript_add_no_node_or_invocation(fx: Pat
     assert [(i["tool_use_id"], i["outcome"]) for i in node["invocations"]] == [(tool_id, "completed")]
 
 
-@XFAIL
 def test_a12_a_ghost_with_duplicate_progress_rows_is_one_node_with_one_invocation(tmp_path: Path) -> None:
     s = Sess(tmp_path, 916)
     g_id = aid(916, 1)
@@ -755,13 +727,18 @@ def _a13_session(base: Path) -> tuple[Path, dict[str, str]]:
 
 
 def _canon(g: dict[str, Any]) -> dict[str, Any]:
-    """Sort only the collections whose order the contract leaves open."""
+    """Sort only the collections whose order the contract leaves open.
+
+    ``last_write_at`` is a file time: each read order uses a fresh copy of the
+    session, so it differs by design and is left out of the comparison.
+    """
     key = lambda o: json.dumps(o, sort_keys=True)
-    return {**g, "agents": sorted(g["agents"], key=lambda n: n["id"]), "edges": sorted(g["edges"], key=key),
-            "workflows": sorted(g["workflows"], key=lambda w: w["run_id"]), "diagnostics": sorted(g["diagnostics"], key=key)}
+    no_time = lambda items: [{k: v for k, v in o.items() if k != "last_write_at"} for o in items]
+    return {**g, "agents": sorted(no_time(g["agents"]), key=lambda n: n["id"]), "edges": sorted(g["edges"], key=key),
+            "workflows": sorted(no_time(g["workflows"]), key=lambda w: w["run_id"]),
+            "diagnostics": sorted(g["diagnostics"], key=key)}
 
 
-@XFAIL
 def test_a13_invalid_topology_and_conflicts_give_diagnostics_and_no_topology_edge(tmp_path: Path) -> None:
     session, ids = _a13_session(tmp_path)
     g = _build(session)
@@ -779,7 +756,6 @@ def test_a13_invalid_topology_and_conflicts_give_diagnostics_and_no_topology_edg
     assert [(e["kind"], e["source"]) for e in _topology_into(g, ids["wf"])] == [("member", RUN_Z)]
 
 
-@XFAIL
 def test_a13_the_graph_is_the_same_for_20_read_orders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     real_discover, real_glob = cc_subagents.discover_session_files, cc_subagents._glob
     mod = _mod()
@@ -851,7 +827,6 @@ def b1_session(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[tup
     return s.write(), calls
 
 
-@XFAIL
 @pytest.mark.parametrize(("tool", "shape", "link", "outcome", "usage"), B1_ROWS,
                          ids=[f"{r[0]}-{r[1]}" for r in B1_ROWS])
 def test_b1_b5_each_result_shape_pairs_by_tool_use_id_with_its_outcome_and_usage(
@@ -872,7 +847,6 @@ def test_b1_b5_each_result_shape_pairs_by_tool_use_id_with_its_outcome_and_usage
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_b2_a_transcript_whose_call_cannot_be_linked_is_unlinked_and_claims_no_invocation(tmp_path: Path) -> None:
     s = Sess(tmp_path, 931)
     t = s.call("Task", None, "Write the changelog.", "oldest")
@@ -884,7 +858,6 @@ def test_b2_a_transcript_whose_call_cannot_be_linked_is_unlinked_and_claims_no_i
     assert t not in [i["tool_use_id"] for i in node["invocations"]]
 
 
-@XFAIL
 def test_b2_a_result_with_neither_agent_id_nor_transcript_invents_no_node(tmp_path: Path) -> None:
     s = Sess(tmp_path, 932)
     t1 = s.call("Task", None, "Old shape call.", "oldest")
@@ -899,7 +872,6 @@ def test_b2_a_result_with_neither_agent_id_nor_transcript_invents_no_node(tmp_pa
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_b3_a_notification_and_a_tool_result_give_one_invocation_with_one_selected_source(tmp_path: Path) -> None:
     """Both report usage; the notification comes first in the evidence order, and the two never add."""
     s = Sess(tmp_path, 933)
@@ -913,7 +885,6 @@ def test_b3_a_notification_and_a_tool_result_give_one_invocation_with_one_select
     assert _usage(inv) == (2600, 5, 9100, "task_notification")
 
 
-@XFAIL
 def test_b4_a_resumed_agent_keeps_each_invocations_own_outcome(tmp_path: Path) -> None:
     s = Sess(tmp_path, 934)
     a = aid(934, 1)
@@ -939,7 +910,6 @@ def test_b4_a_resumed_agent_keeps_each_invocations_own_outcome(tmp_path: Path) -
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 @pytest.mark.parametrize("name", ["internal_mixed", "internal_only"])
 def test_ir2_internal_runs_get_no_link_and_sit_in_the_internal_runs_group(fx: Path, name: str) -> None:
     session = _case(fx, name)
@@ -957,7 +927,6 @@ def test_ir2_internal_runs_get_no_link_and_sit_in_the_internal_runs_group(fx: Pa
     assert _unlinked(g) == set()
 
 
-@XFAIL
 def test_ir2_an_internal_run_whose_prompt_equals_a_call_still_gets_no_link(tmp_path: Path) -> None:
     s = Sess(tmp_path, 935)
     t = s.call("Agent", None, "Which file holds the lexer?", "oldest")
