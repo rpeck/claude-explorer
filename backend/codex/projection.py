@@ -33,6 +33,7 @@ import orjson
 from ..code_run_flow import add_data_flow
 from .history import LoadBase, parent_uuid, resolve_lineage
 from .rollout import RolloutRecord
+from .subagents import subagent_parent
 
 ENCRYPTED_REASONING = "Encrypted reasoning (not readable)"
 
@@ -126,6 +127,7 @@ def project_rollout(
         msg["parent_message_uuid"] = prev["uuid"] if prev else None
     agent_path = _link_agent_messages(messages, records, meta, thread_id)
 
+    sub_parent, sub_kind = subagent_parent({**meta, "id": thread_id})
     stamps = [r.timestamp for r in records if r.timestamp]
     created_at = meta.get("timestamp") or (stamps[0] if stamps else "")
     return {
@@ -142,6 +144,9 @@ def project_rollout(
         "incomplete_reasons": reasons,
         "warnings": warnings,
         "parent_uuid": parent_uuid(meta, thread_id),
+        # Issue #46: the parent by kind (subagent, review, compact, fork, ...), for the tree.
+        "subagent_parent": sub_parent,
+        "subagent_kind": sub_kind,
         # Issue #91: set only on a thread with agent messages; the index keys its links.
         "agent_path": agent_path,
         # Issue #93: the launcher and the remote, from session_meta.

@@ -49,6 +49,7 @@ from backend.codex.name_index import read_session_index
 from backend.codex.projection import project_rollout
 from backend.codex.rollout import RolloutRecord, read_rollout
 from backend.codex.state_db import read_threads
+from backend.codex.subagents import add_tree_counts
 from backend.codex.zstd import open_decompressed
 from backend.long_paths import error_text, fs_path, real_path
 from fetcher.atomic import atomic_write_bytes
@@ -598,6 +599,7 @@ class CodexAdapter:
                 row = dict(row) if row is not None else None  # callers must not change the cache
             if row is not None:
                 out.append(row)
+        add_tree_counts(out)  # issue #46: from the rows only
         return out
 
     def find(self, uuid: str) -> tuple[dict[str, Any], Path] | None:
