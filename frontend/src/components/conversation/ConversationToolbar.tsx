@@ -23,7 +23,10 @@
  * for users to tell the toggle state at a glance.
  */
 import { ChevronsUpDown, Wrench, Download, Scissors, Copy, Check, FileText, FileType, SquareTerminal, Network } from 'lucide-react'
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
+import { ActivityLink } from '@/components/messages/ActivityLink'
+import { usePreferences } from '@/hooks/usePreferences'
+import { asActivityTab, LAST_ACTIVITY_TAB_PREF } from '@/lib/activityUrl'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { expandAllToolsButtonLabel } from '@/components/conversation/expandAllToolsLabel'
@@ -84,7 +87,7 @@ export function ConversationToolbar({
   isExportingPdf,
 }: ConversationToolbarProps) {
   // Issue #91: the Activity page centered on this session.
-  const { uuid } = useParams()
+  const { uuid, agentId } = useParams()
   return (
     <div className="flex flex-wrap items-center gap-3">
       {/* 2026-05-24 UX fix: the Tools toggle used to be a Button with
@@ -213,14 +216,25 @@ export function ConversationToolbar({
         <FileType className="h-4 w-4" />
         <span className="ml-2">PDF</span>
       </Button>
-      {uuid && (
-        <Button variant="outline" size="sm" asChild>
-          <Link to={`/activity?center=${encodeURIComponent(uuid)}`} data-testid="conversation-activity-button">
-            <Network className="h-4 w-4" />
-            <span className="ml-2">Activity</span>
-          </Link>
-        </Button>
-      )}
+      {uuid && <ActivityButton uuid={uuid} agentId={agentId} />}
     </div>
+  )
+}
+
+// Its own component, so the preferences query runs only with a session.
+// U-h: an agent route opens the Subagents tab focused on the agent; a session
+// route opens the last tab used, or Messages the first time.
+function ActivityButton({ uuid, agentId }: { uuid: string; agentId?: string }) {
+  const [stored] = usePreferences<unknown>(LAST_ACTIVITY_TAB_PREF, null)
+  const to = agentId
+    ? { tab: 'subagents' as const, center: uuid, focus: agentId }
+    : { tab: asActivityTab(stored) ?? undefined, center: uuid }
+  return (
+    <Button variant="outline" size="sm" asChild>
+      <ActivityLink to={to} data-testid="conversation-activity-button">
+        <Network className="h-4 w-4" />
+        <span className="ml-2">Activity</span>
+      </ActivityLink>
+    </Button>
   )
 }

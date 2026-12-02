@@ -7,6 +7,7 @@
  */
 import { Link } from 'react-router'
 import type { ConversationDetail } from '@/lib/types'
+import { ActivityLink } from '@/components/messages/ActivityLink'
 
 const ROW = 'flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-400 dark:text-zinc-500'
 const LINK = 'text-blue-600 hover:underline dark:text-blue-400'
@@ -29,13 +30,13 @@ export function PeerSessionsRow({ conversation }: { conversation: ConversationDe
         )}
       </div>
       {/* Outside the row: the row lists only the peers. */}
-      <Link
-        to={`/activity?center=${encodeURIComponent(conversation.uuid)}`}
+      <ActivityLink
+        to={{ center: conversation.uuid }}
         className={`text-xs ${LINK}`}
         data-testid="peer-sessions-open-activity"
       >
         Open in Messages tab
-      </Link>
+      </ActivityLink>
     </div>
   )
 }

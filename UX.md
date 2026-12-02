@@ -942,6 +942,10 @@ and searches these transcripts like a session.
 - **What #46 adds later:** the Agent call block in the parent session, links
   from each call to its agent, nested agents, workflow agents, agents whose
   transcript is gone, and the Activity panel.
+  - **Agent call block and "Subagent finished" card:** (P1-16, to be written.)
+  - **Agent route view, breadcrumb, "Forked from" and "Forks":** (P1-17, to be written.)
+  - **Subagent badge on list rows:** (P1-20, to be written.)
+  - **Internal runs in search and MCP (the toggle):** (P1-28a, to be written.)
 - **Bookmarks:** a bookmark made on an agent page holds the agent id and
   opens the agent page (§15).
 - Code: `backend/cc_subagents.py`, the route in
@@ -1419,8 +1423,22 @@ state chip and the Activity page answer that without opening each session.
 
 - **Where:** `/activity`. The sidebar link "Activity", the toolbar button
   "Activity", and "Open in Messages tab" open it; the last two add
-  `?center=<uuid>`, which names the open session.
-- **Tabs:** Messages, Code Mode, and "Subagents: coming in #46" (disabled).
+  `?center=<uuid>`, which names the open session. Every link keeps the
+  Conversation List's parameters (`project` or `path`, `q`, `title`,
+  `filterMode`, `pin`); on `/projects/<slug>` it adds `project=<slug>`.
+- **Tabs:** Messages, Code Mode, and Subagents. The tab is in the URL
+  (`?tab=messages|code_mode|subagents`; none or an unknown value shows
+  Messages), so Back, Forward, and reload restore it. `scope` and `focus`
+  apply only to the Subagents tab; a change to another tab drops them.
+- **Toolbar button:** on a session it opens the tab you used last on this
+  page (kept in the preferences; Messages the first time). On an agent
+  transcript it opens the Subagents tab focused on the agent. A link with
+  `tab=` opens that tab.
+- **Subagents tab:** (P1-18, to be written: the Tree, the switches, focus,
+  and the groups.)
+  - **Graph:** (P1-19, to be written.)
+  - **List scope, "This session" and "This list":** (P1-21, to be written.)
+- Code: `frontend/src/lib/activityUrl.ts` (the URL), `ActivityPage.tsx`.
 - **Code Mode tab:** the Code Mode runs of the center session, each with its
   data-flow diagram (§18). A click opens the run in the conversation. Without
   a center: "Pick a session to see its Code Mode runs."
