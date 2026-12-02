@@ -1,0 +1,39 @@
+[
+  {
+    "cli_session": "46c0e000-0000-4000-8000-000000000101",
+    "files": [
+      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000001.json",
+      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000001/audit.jsonl"
+    ],
+    "name": "cw_inline_subagents",
+    "notes": "Subagent rows inline in audit.jsonl: parent_tool_use_id names an Agent call and a Task call in the same file; the main agent's rows have null (CW1, CW2).",
+    "session": "46c0e000-0000-4000-8000-000000000001",
+    "subagents": {
+      "toolu_01FXCW000001000001": "Agent",
+      "toolu_01FXCW000001000002": "Task"
+    }
+  },
+  {
+    "cli_session": "46c0e000-0000-4000-8000-000000000102",
+    "files": [
+      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000002.json",
+      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000002/.claude/projects/-home-fixture-cowork/46c0e000-0000-4000-8000-000000000102.jsonl",
+      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000002/.claude/projects/-home-fixture-cowork/46c0e000-0000-4000-8000-000000000102/subagents/agent-a460c020000000001.jsonl",
+      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000002/.claude/projects/-home-fixture-cowork/46c0e000-0000-4000-8000-000000000102/subagents/agent-a460c020000000001.meta.json",
+      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000002/.claude/projects/-home-fixture-cowork/46c0e000-0000-4000-8000-000000000102/subagents/agent-acompact-46c0e00000000002.jsonl",
+      "d_fixture46/o_fixture46/local_46c0e000-0000-4000-8000-000000000002/audit.jsonl"
+    ],
+    "inner_agents": {
+      "a460c020000000001": "toolu_01FXCW000002000001"
+    },
+    "internal": [
+      "acompact-46c0e00000000002"
+    ],
+    "name": "cw_inner_transcripts",
+    "notes": "The same Agent call inline in audit.jsonl and as an inner Claude Code session with a subagent (meta toolUseId = the call) and an internal run without a meta (CW1, CW3, CW4).",
+    "session": "46c0e000-0000-4000-8000-000000000002",
+    "subagents": {
+      "toolu_01FXCW000002000001": "Agent"
+    }
+  }
+]

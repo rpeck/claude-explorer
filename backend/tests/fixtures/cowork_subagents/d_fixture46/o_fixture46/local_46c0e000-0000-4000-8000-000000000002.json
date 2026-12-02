@@ -1,0 +1,11 @@
+{
+  "cliSessionId": "46c0e000-0000-4000-8000-000000000102",
+  "createdAt": 1795168800000,
+  "cwd": "/home/fixture/cowork",
+  "isArchived": false,
+  "lastActivityAt": 1795168808000,
+  "model": "claude-sonnet-5-5",
+  "processName": "fixture-vm",
+  "sessionId": "local_46c0e000-0000-4000-8000-000000000002",
+  "title": "Fixture Cowork inner transcripts"
+}

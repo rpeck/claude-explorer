@@ -95,5 +95,80 @@
     "notes": "thread_spawn child of ROOT that no spawn_agent item names, and no prompt matches: unresolved (CX2).",
     "parent": "019ac460-0000-7000-8000-0000000046a0",
     "thread": "019ac460-0000-7000-8000-0000000046a9"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-10-00-019ac460-0000-7000-8000-0000000046b0.jsonl"
+    ],
+    "kind": "root",
+    "name": "cx_root_170",
+    "notes": "Root of the v0.170.0 threads; one spawn_agent item names SPAWN_COPIED.",
+    "thread": "019ac460-0000-7000-8000-0000000046b0"
+  },
+  {
+    "copied_records": 4,
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-11-00-019ac460-0000-7000-8000-0000000046b1.jsonl"
+    ],
+    "kind": "subagent",
+    "name": "cx_spawn_copied_history",
+    "notes": "thread_spawn child of ROOT_170 whose file starts with a copy of the root's meta and first turn: forked_from_id too, so a subagent, not a fork (plan \u00a710 H5); its own turn starts at the task_started with parent_turn_id.",
+    "parent": "019ac460-0000-7000-8000-0000000046b0",
+    "thread": "019ac460-0000-7000-8000-0000000046b1"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-12-00-019ac460-0000-7000-8000-0000000046b2.jsonl"
+    ],
+    "kind": "review",
+    "name": "cx_review_170",
+    "notes": "/review: source subagent review, thread_source subagent, parent_thread_id and session_id ROOT_170: a row that also shows under its parent (U-k).",
+    "parent": "019ac460-0000-7000-8000-0000000046b0",
+    "root": "019ac460-0000-7000-8000-0000000046b0",
+    "thread": "019ac460-0000-7000-8000-0000000046b2"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-13-00-019ac460-0000-7000-8000-0000000046b3.jsonl"
+    ],
+    "kind": "guardian_review",
+    "name": "cx_guardian_review",
+    "notes": "Guardian reviewer spawned by SPAWN_COPIED: source subagent other guardian, thread_source guardian_review; parent SPAWN_COPIED, root ROOT_170 (U-j, U-k).",
+    "parent": "019ac460-0000-7000-8000-0000000046b1",
+    "root": "019ac460-0000-7000-8000-0000000046b0",
+    "thread": "019ac460-0000-7000-8000-0000000046b3"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-14-00-019ac460-0000-7000-8000-0000000046b4.jsonl"
+    ],
+    "kind": "guardian_review",
+    "name": "cx_guardian_internal",
+    "notes": "Guardian with source internal guardian, the other form (U-j).",
+    "parent": "019ac460-0000-7000-8000-0000000046b0",
+    "root": "019ac460-0000-7000-8000-0000000046b0",
+    "thread": "019ac460-0000-7000-8000-0000000046b4"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-15-00-019ac460-0000-7000-8000-0000000046b5.jsonl"
+    ],
+    "kind": "memory_consolidation",
+    "name": "cx_memory_consolidation",
+    "notes": "Memories: source subagent memory_consolidation, thread_source memory_consolidation, parent ROOT_170 (U-j, U-k).",
+    "parent": "019ac460-0000-7000-8000-0000000046b0",
+    "root": "019ac460-0000-7000-8000-0000000046b0",
+    "thread": "019ac460-0000-7000-8000-0000000046b5"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-16-00-019ac460-0000-7000-8000-0000000046b6.jsonl"
+    ],
+    "kind": "memory_consolidation",
+    "name": "cx_memory_internal",
+    "notes": "Memories with source internal memory_consolidation, the other form (U-j).",
+    "parent": "019ac460-0000-7000-8000-0000000046b0",
+    "root": "019ac460-0000-7000-8000-0000000046b0",
+    "thread": "019ac460-0000-7000-8000-0000000046b6"
   }
 ]
