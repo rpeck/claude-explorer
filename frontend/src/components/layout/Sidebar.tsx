@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useSetListProjectFilter, useUrlFilters } from '@/hooks/useUrlFilters'
 import { useConfig, useConversations } from '@/hooks/useConversations'
@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { ConversationList } from '@/components/conversation/ConversationList'
+import { ConversationListViewProvider, useListSearch } from '@/hooks/useConversationListView'
 import { FetchDialog } from '@/components/fetch/FetchDialog'
 import { AccountBadge } from '@/components/layout/AccountBadge'
 import { QuitButton } from '@/components/layout/QuitButton'
@@ -50,9 +51,7 @@ const SORT_OPTIONS: { value: SortField; label: string }[] = [
 export function Sidebar({ className }: SidebarProps) {
   const urlFilters = useUrlFilters()
   const { filtersState, setActiveId } = useFilters()
-  const [searchQuery, setSearchQuery] = useState(urlFilters.q)
   const [isManageOpen, setIsManageOpen] = useState(false)
-  const { scope: pinScope, unpin: unpinSearch } = useSearchPin()
 
   // Active picker options: every enabled node, alpha-sorted by name. The
   // sentinel "__none__" maps to activeId=null ("All conversations"); the
@@ -69,11 +68,6 @@ export function Sidebar({ className }: SidebarProps) {
   const activeNode = filtersState.activeId ? filtersState.nodes[filtersState.activeId] : null
   const pickerValue = activeNode && activeNode.enabled ? activeNode.id : ACTIVE_NONE
 
-  // Keep the search box synced with the URL so deep-links and back/forward both work.
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- TODO React 19 migration: drive searchQuery from urlFilters.q (derived) and make the input controlled-via-URL. Today the effect runs once per URL change with no cascade.
-    setSearchQuery(urlFilters.q)
-  }, [urlFilters.q])
   // Build-9 Bug 1: Refresh button drives the same shared pipeline state
   // that the FetchDialog modal subscribes to. The dialog open state lives
   // in the same context so the toast's "Details" action and the dialog
@@ -171,7 +165,9 @@ export function Sidebar({ className }: SidebarProps) {
   // the whole <aside> would make it a tab stop above its children;
   // worse keyboard UX, no a11y win.
   return (
-    /* react-doctor-disable-next-line react-doctor/click-events-have-key-events,react-doctor/no-static-element-interactions,react-doctor/no-noninteractive-element-interactions */
+    // Uses RootLayout's shared list view; mounts its own only when rendered alone.
+    <ConversationListViewProvider>
+    {/* react-doctor-disable-next-line react-doctor/click-events-have-key-events,react-doctor/no-static-element-interactions,react-doctor/no-noninteractive-element-interactions */}
     <aside
       onClick={() => setFocusArea('list')}
       className={cn(
@@ -204,24 +200,7 @@ export function Sidebar({ className }: SidebarProps) {
           banners plus these controls left the list 0-1 px high, and it
           showed no row (CI, 2026-10-25). */}
       <div className="min-h-0 shrink overflow-y-auto p-4 pb-2 space-y-2" data-testid="sidebar-controls">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-          <Input
-            placeholder="Search titles and projects"
-            value={searchQuery}
-            onChange={(e) => {
-              const next = e.target.value
-              setSearchQuery(next)
-              // Title search is global by construction (titles span all
-              // conversations). The user typing here signals "broaden",
-              // so clear any sticky search-scope pin. (Manual finding
-              // 2026-05-04: title-search-clears-pin.)
-              if (next && pinScope.kind !== 'none') unpinSearch()
-            }}
-            className="pl-9"
-            data-testid="sidebar-title-search"
-          />
-        </div>
+        <SidebarTitleSearch />
         {/* "Filters and Sorting": the controls below fold away, closed by
             default, so the list starts near the top (PLANS/2026.10.26-
             sidebar-filters-accordion.md). The header counts the active
@@ -474,23 +453,8 @@ export function Sidebar({ className }: SidebarProps) {
       {/* Conversation List: at least 12rem high, about two rows. */}
       <ScrollArea className="min-h-48 flex-1">
         <ConversationList
-          searchQuery={searchQuery}
-          sourceFilter={sourceFilter}
-          includePhantom={showPhantomSessions}
-          showArchived={showArchivedSessions}
-          sortField={sortField}
-          sortOrder={sortOrder}
-          groupByProject={groupByProject}
-          projectSlug={urlFilters.project || undefined}
-          projectPath={urlFilters.path || undefined}
-          recentHours={listRecentOnly ? listRecentHours : null}
-          projectKey={listProjectKey}
-          homeDir={homeDir}
           onShowAllProjects={() => setListProjectFilter({})}
           onShowOlder={() => setListRecentOnly(false)}
-          titleFilter={urlFilters.title || undefined}
-          titleFilterMode={urlFilters.filterMode}
-          organizationId={organizationId}
         />
       </ScrollArea>
 
@@ -536,5 +500,35 @@ export function Sidebar({ className }: SidebarProps) {
       {/* Fetch Dialog */}
       <FetchDialog isOpen={detailsOpen} onClose={closeDetails} />
     </aside>
+    </ConversationListViewProvider>
+  )
+}
+
+/**
+ * The title search box. Its state lives in the shared list view's provider,
+ * so a keystroke re-renders this box and the list, not the whole Sidebar.
+ */
+function SidebarTitleSearch() {
+  const { searchQuery, setSearchQuery } = useListSearch()
+  const { scope: pinScope, unpin: unpinSearch } = useSearchPin()
+  return (
+    <div className="relative">
+      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+      <Input
+        placeholder="Search titles and projects"
+        value={searchQuery}
+        onChange={(e) => {
+          const next = e.target.value
+          setSearchQuery(next)
+          // Title search is global by construction (titles span all
+          // conversations). The user typing here signals "broaden",
+          // so clear any sticky search-scope pin. (Manual finding
+          // 2026-05-04: title-search-clears-pin.)
+          if (next && pinScope.kind !== 'none') unpinSearch()
+        }}
+        className="pl-9"
+        data-testid="sidebar-title-search"
+      />
+    </div>
   )
 }
