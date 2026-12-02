@@ -44,6 +44,9 @@ _EXPECTED_CC_ONLY_FIELDS = {
     "shell_output",
     "notice_kind",
     "peer_ref",
+    # #46: a known agent's task notification, and the assistant row's message.id.
+    "task_notification",
+    "message_id",
 }
 
 # Desktop-compatible fields: explicitly named in _parse_message OUTSIDE

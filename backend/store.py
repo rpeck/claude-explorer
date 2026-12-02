@@ -241,6 +241,8 @@ _CC_ONLY_PASSTHROUGH_FIELDS: tuple[str, ...] = (
     "shell_output",
     "notice_kind",
     "peer_ref",
+    "task_notification",
+    "message_id",
 )
 _CC_ONLY_DEFAULTS: dict[str, Any] = {
     "is_command_marker": False,
@@ -255,6 +257,8 @@ _CC_ONLY_DEFAULTS: dict[str, Any] = {
     "shell_output": None,
     "notice_kind": None,
     "peer_ref": None,
+    "task_notification": None,
+    "message_id": None,
 }
 
 

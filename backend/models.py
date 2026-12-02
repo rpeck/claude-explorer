@@ -52,7 +52,7 @@ class CodeRun(BaseModel):
 
 
 # Issue #90: left out of the JSON when empty, so other blocks keep their shape.
-_CODE_MODE_FIELDS = ("code_run", "from_code_mode", "ambiguous_with", "peer_ref")
+_CODE_MODE_FIELDS = ("code_run", "from_code_mode", "ambiguous_with", "peer_ref", "subagent_ref")
 
 
 class PeerRef(BaseModel):
@@ -90,6 +90,105 @@ class PeerSession(BaseModel):
     link_state: Literal["linked", "not_in_archive", "unknown"] = "unknown"
 
 
+# ---------------------------------------------------------------------------
+# Issue #46 Phase 1: subagents, internal runs, forks, and continuations.
+# The contract: PLANS/contracts/46-phase1/models.md. Every field that this
+# issue adds to an older model is left out of the JSON at its default
+# (``exclude_if`` or the models' own serializers), so today's output is unchanged.
+# ---------------------------------------------------------------------------
+
+
+def _omit_none(value: Any) -> bool:
+    return value is None
+
+
+def _omit_empty(value: Any) -> bool:
+    """False and [] (and None): the default of a flag or a list."""
+    return value is None or value is False or value == []
+
+
+#: Where the values of an invocation came from (plan §4.3). Never added together.
+UsageSource = Literal["tool_result", "task_notification"]
+#: The outcomes the backend knows. A new raw status text passes through as itself,
+#: so ``outcome`` is a plain ``str``. "launched" shows as "launched; completion not observed".
+KNOWN_OUTCOMES: tuple[str, ...] = ("completed", "failed", "killed", "interrupted", "launched", "unknown")
+TranscriptState = Literal["present", "missing"]
+#: ``compact``: Claude Code ``acompact-*`` and Codex compact threads. ``aside_question``: Claude Code.
+InternalKind = Literal["compact", "aside_question"]
+SubagentNodeKind = Literal["agent", "workflow", "internal", "fork", "continued", "ghost"]
+SubagentEdgeKind = Literal["spawned", "member", "messaged", "forked", "continued"]
+
+
+class InvocationUsage(BaseModel):
+    """The usage that one invocation reports. ``None`` = unknown, never 0."""
+
+    total_tokens: int | None = None
+    tool_uses: int | None = None
+    duration_ms: int | None = None
+    source: UsageSource | None = None
+
+
+class Invocation(BaseModel):
+    """One Agent/Task call, Codex ``spawn_agent`` call, or SendMessage to an agent (plan §4.3)."""
+
+    tool_use_id: str
+    prompt_id: str | None = None
+    #: ``spawn``: the call that started the agent. ``message``: a SendMessage to it.
+    kind: Literal["spawn", "message"]
+    #: One of ``KNOWN_OUTCOMES``, or the raw status text if it is new.
+    outcome: str = "unknown"
+    usage: InvocationUsage | None = None
+
+
+class TaskNotification(BaseModel):
+    """A Claude Code ``<task-notification>`` row for a known agent, parsed before #76's tag strip."""
+
+    #: ``<task-id>``: the agent id.
+    task_id: str
+    tool_use_id: str | None = None
+    #: ``<status>``, raw.
+    status: str
+    summary: str | None = None
+    result: str | None = None
+    usage: InvocationUsage | None = None
+
+
+class TranscriptLocator(BaseModel):
+    """Names a transcript, or a message in it (plan §4.5). ``agent_id`` None = the session itself."""
+
+    session_uuid: str
+    agent_id: str | None = None
+    message_uuid: str | None = None
+
+
+class SubagentRef(BaseModel):
+    """The link on an Agent, Task, SendMessage, Workflow, or Codex ``spawn_agent`` block (plan §4.6).
+
+    The target fields are set only for a verified link, never from a description or a prompt.
+    """
+
+    agent_type: str | None = None
+    description: str | None = None
+    #: This call's own invocation: its outcome and usage.
+    invocation: Invocation | None = None
+    agent_id: str | None = None
+    run_id: str | None = None
+    #: Codex: the child thread.
+    conversation_uuid: str | None = None
+
+
+class ConversationLink(BaseModel):
+    """A link to another conversation: a fork or a continuation, before or after."""
+
+    uuid: str
+    title: str | None = None
+    #: The fork point, when it is known.
+    message_uuid: str | None = None
+
+
+# ---------------------------------------------------------------------------
+
+
 class ContentBlock(BaseModel):
     """A content block within a message.
 
@@ -124,6 +223,8 @@ class ContentBlock(BaseModel):
     ambiguous_with: list[str] | None = None
     # Issue #91: a SendMessage call or a Codex agent message, and its other side.
     peer_ref: PeerRef | None = None
+    # Issue #46: the agent, workflow, or Codex child that this call names.
+    subagent_ref: SubagentRef | None = None
 
     @model_serializer(mode="wrap")
     def _drop_empty_code_mode_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -213,12 +314,18 @@ class Message(BaseModel):
     # Issue #91: a message from another session (shown without its envelope),
     # or an idle notice. Left out of the JSON when None.
     peer_ref: PeerRef | None = None
+    # Issue #46, left out of the JSON when None. ``task_notification``: a
+    # notification row of a known agent. ``message_id``: the Anthropic
+    # ``message.id`` of an assistant row (parallel calls share it).
+    task_notification: TaskNotification | None = None
+    message_id: str | None = None
 
     @model_serializer(mode="wrap")
     def _drop_empty_peer_ref(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data = handler(self)
-        if data.get("peer_ref") is None:
-            data.pop("peer_ref", None)
+        for key in ("peer_ref", "task_notification", "message_id"):
+            if data.get(key) is None:
+                data.pop(key, None)
         return data
 
 
@@ -280,6 +387,9 @@ class ConversationListItem(BaseModel):
     machine_id: str | None = None
     machine_label: str | None = None
     machine_labels: list[str] = Field(default_factory=list)
+    # Issue #46: see ConversationSummary.
+    subagent_count: int | None = Field(default=None, exclude_if=_omit_none)
+    internal_run_count: int | None = Field(default=None, exclude_if=_omit_none)
 
     def model_post_init(self, context: Any, /) -> None:
         """Compute project_name from project_path after initialization.
@@ -375,6 +485,11 @@ class ConversationSummary(BaseModel):
     machine_label: str | None = None
     #: Every machine that holds the session with the same prefix, the shown copy first.
     machine_labels: list[str] = Field(default_factory=list)
+    # Issue #46 (Claude Code and Codex). None = unknown, left out of the JSON.
+    #: Agent transcripts and Codex subagent threads; internal runs never count here.
+    subagent_count: int | None = Field(default=None, exclude_if=_omit_none)
+    #: Claude Code ``acompact-*`` and ``aside_question-*``, and Codex compact threads.
+    internal_run_count: int | None = Field(default=None, exclude_if=_omit_none)
 
     def model_post_init(self, context: Any, /) -> None:
         """Compute project_name from project_path after initialization."""
@@ -438,6 +553,159 @@ class ConversationDetail(ConversationSummary):
     agent_description: str | None = None
     #: Issue #91: the sessions that this one exchanged messages with. Detail only.
     peers: list[PeerSession] = Field(default_factory=list)
+    # Issue #46. Each is left out of the JSON at its default (False, None, []).
+    #: An internal run (opened by the agent route); ``internal_kind`` says which.
+    is_internal: bool = Field(default=False, exclude_if=_omit_empty)
+    internal_kind: InternalKind | None = Field(default=None, exclude_if=_omit_none)
+    #: Agent route: "missing" for a ghost ("Transcript not on disk"). None on a session.
+    transcript_state: TranscriptState | None = Field(default=None, exclude_if=_omit_none)
+    #: Agent route: every invocation of this agent, oldest first.
+    invocations: list[Invocation] = Field(default_factory=list, exclude_if=_omit_empty)
+    #: The conversation this one was forked from ("Forked from"), and its forks ("Forks").
+    fork_of: ConversationLink | None = Field(default=None, exclude_if=_omit_none)
+    forks: list[ConversationLink] = Field(default_factory=list, exclude_if=_omit_empty)
+    #: Claude Code ``continued-in`` links: "Continued from" and "Continued in".
+    continued_from: ConversationLink | None = Field(default=None, exclude_if=_omit_none)
+    continued_in: ConversationLink | None = Field(default=None, exclude_if=_omit_none)
+
+
+class SubagentNode(BaseModel):
+    """One node of the Subagents tab (plan §4.2, §4.4; issue #46).
+
+    ``kind``: ``agent`` (started by an Agent or Task call, or a Codex
+    subagent thread), ``workflow`` (an agent of a workflow run), ``internal``,
+    ``fork``, ``continued``, or ``ghost`` (a call result names it, no transcript).
+    """
+
+    #: The node key, used by edges and ``focus``: the agent id, or for a Codex,
+    #: fork, or continued node the conversation uuid.
+    id: str
+    kind: SubagentNodeKind
+    source: SourceId
+    #: ``session_uuid`` is the owning session; ``agent_id`` is None for a
+    #: conversation node (Codex, fork, continued).
+    locator: TranscriptLocator
+    title: str | None = None
+    agent_type: str | None = None
+    description: str | None = None
+    model: str | None = None
+    internal_kind: InternalKind | None = None
+    caller_kind: Literal["session", "agent", "workflow", "unknown"] = "unknown"
+    caller_id: str | None = None
+    tool_use_id: str | None = None
+    link_quality: Literal["exact", "prompt_match", "ambiguous", "unresolved"] = "unresolved"
+    #: The candidate tool_use ids of an ``ambiguous`` link.
+    link_candidates: list[str] = Field(default_factory=list)
+    invocations: list[Invocation] = Field(default_factory=list)
+    started_at: datetime | None = None
+    last_write_at: datetime | None = None
+    #: ``partial`` until the caller's transcript is read (decision R10′).
+    evidence: Literal["complete", "partial"] = "complete"
+    transcript_state: TranscriptState = "present"
+    workflow_run_id: str | None = None
+    workflow_phase: str | None = None
+
+
+class WorkflowNode(BaseModel):
+    """One workflow run (plan §4.4)."""
+
+    run_id: str
+    name: str | None = None
+    summary: str | None = None
+    tool_use_id: str | None = None
+    agent_ids: list[str] = Field(default_factory=list)
+
+
+class SubagentEdge(BaseModel):
+    """``spawned`` and ``member`` are topology (a forest under the root). ``messaged``,
+    ``forked``, and ``continued`` are drawn on top and never used for the layout."""
+
+    kind: SubagentEdgeKind
+    #: A node id, a workflow ``run_id``, or the graph's ``session_uuid`` (the root).
+    source: str
+    target: str
+    tool_use_id: str | None = None
+    message_uuid: str | None = None
+
+
+class SubagentDiagnostic(BaseModel):
+    """Something the graph could not use: a skipped file, a parse failure, a conflict."""
+
+    code: str
+    detail: str | None = None
+    node_id: str | None = None
+
+
+class SubagentGraph(BaseModel):
+    """``GET /api/conversations/{uuid}/subagents`` (issue #46)."""
+
+    #: The root: the Claude Code session, or the root thread of a Codex tree.
+    session_uuid: str
+    source: SourceId
+    agents: list[SubagentNode] = Field(default_factory=list)
+    workflows: list[WorkflowNode] = Field(default_factory=list)
+    edges: list[SubagentEdge] = Field(default_factory=list)
+    diagnostics: list[SubagentDiagnostic] = Field(default_factory=list)
+
+
+class Step(BaseModel):
+    """One tool call of a transcript (plan §4.7)."""
+
+    locator: TranscriptLocator
+    tool_use_id: str
+    position: int
+    prompt_id: str | None = None
+    name: str
+    input_summary: str | None = None
+    #: The child ``agent_id`` (Agent, Task), ``run_id`` (Workflow), or Codex thread uuid.
+    target: str | None = None
+    #: The ``message.id``; None = never grouped (always None for Codex).
+    parallel_group: str | None = None
+    result_state: Literal["present", "missing"] = "missing"
+    #: None = no flag in the file ("no error reported").
+    is_error: bool | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    elapsed_ms: int | None = None
+    turn_index: int | None = None
+    #: Set on the one summary item of a batch larger than a page: its call count.
+    batch_size: int | None = None
+
+
+class TokenTotals(BaseModel):
+    """Transcript-derived tokens (models.md "Token formula"). None = no record reports it."""
+
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cache_creation_input_tokens: int | None = None
+    cache_read_input_tokens: int | None = None
+    total_tokens: int | None = None
+
+
+class StepAggregates(BaseModel):
+    """For the whole transcript, not the page."""
+
+    calls_by_tool: dict[str, int] = Field(default_factory=dict)
+    error_count: int = 0
+    tokens: TokenTotals = Field(default_factory=TokenTotals)
+
+
+class StepsCoverage(BaseModel):
+    #: Assistant record groups on the active branch, and those with a usage object.
+    records: int = 0
+    records_with_usage: int = 0
+
+
+class StepsPage(BaseModel):
+    """``GET /api/conversations/{uuid}/steps`` (plan §4.7)."""
+
+    items: list[Step] = Field(default_factory=list)
+    cursor_before: str | None = None
+    cursor_after: str | None = None
+    total_count: int = 0
+    aggregates: StepAggregates = Field(default_factory=StepAggregates)
+    coverage: StepsCoverage = Field(default_factory=StepsCoverage)
+    diagnostics: list[SubagentDiagnostic] = Field(default_factory=list)
 
 
 class PeerGraphSession(BaseModel):
