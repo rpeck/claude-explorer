@@ -829,9 +829,11 @@ def big_cases(out: Out, *, n: int) -> None:
 # ---------------------------------------------------------------------------
 
 CW_T0 = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
-CW_CWD = "/home/fixture/cowork"
-CW_PROJECT = "-home-fixture-cowork"
-CW_ORG = "cowork/d_fixture46/o_fixture46"
+# Short names: the inner Claude Code transcripts nest deeply, and a checked-in
+# path must stay under 200 characters, or a Windows checkout fails (MAX_PATH).
+CW_CWD = "/w"
+CW_PROJECT = "-w"
+CW_ORG = "cowork/d_f/o_f"
 
 
 def cw(n: int) -> str:
