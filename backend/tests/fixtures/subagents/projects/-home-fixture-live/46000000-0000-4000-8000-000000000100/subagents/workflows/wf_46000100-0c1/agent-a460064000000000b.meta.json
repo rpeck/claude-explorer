@@ -1,0 +1,5 @@
+{
+  "agentType": "workflow-step",
+  "description": "Live write",
+  "workflowPhase": "write"
+}

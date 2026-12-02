@@ -1,0 +1,7 @@
+{
+  "agentType": "general-purpose",
+  "description": "Check schema",
+  "parentAgentId": "a4600060000000001",
+  "spawnDepth": 2,
+  "toolUseId": "toolu_01FX460006000002"
+}

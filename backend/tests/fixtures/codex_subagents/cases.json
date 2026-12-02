@@ -1,0 +1,99 @@
+[
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-00-00-019ac460-0000-7000-8000-0000000046a0.jsonl"
+    ],
+    "kind": "root",
+    "name": "cx_root",
+    "notes": "Root thread; spawn_agent items name CHILD, FORK_AND_SPAWN (stored running), OLD_FORMAT (CX1, CX2, CX5).",
+    "thread": "019ac460-0000-7000-8000-0000000046a0"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-01-00-019ac460-0000-7000-8000-0000000046a1.jsonl"
+    ],
+    "kind": "subagent",
+    "name": "cx_child",
+    "notes": "thread_spawn child of ROOT; spawns GRANDCHILD (CX1, CX2).",
+    "parent": "019ac460-0000-7000-8000-0000000046a0",
+    "thread": "019ac460-0000-7000-8000-0000000046a1"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-02-00-019ac460-0000-7000-8000-0000000046a2.jsonl"
+    ],
+    "kind": "subagent",
+    "name": "cx_grandchild",
+    "notes": "thread_spawn child of CHILD: its caller is CHILD, not ROOT (CX2).",
+    "parent": "019ac460-0000-7000-8000-0000000046a1",
+    "thread": "019ac460-0000-7000-8000-0000000046a2"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-03-00-019ac460-0000-7000-8000-0000000046a3.jsonl"
+    ],
+    "kind": "fork",
+    "name": "cx_fork",
+    "notes": "forked_from_id ROOT and nothing else: a fork, never a subagent (FK1, H5).",
+    "parent": "019ac460-0000-7000-8000-0000000046a0",
+    "thread": "019ac460-0000-7000-8000-0000000046a3"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-04-00-019ac460-0000-7000-8000-0000000046a4.jsonl"
+    ],
+    "kind": "fork",
+    "name": "cx_fork_of_fork",
+    "notes": "forked_from_id FORK: a fork chain (FK4).",
+    "parent": "019ac460-0000-7000-8000-0000000046a3",
+    "thread": "019ac460-0000-7000-8000-0000000046a4"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-05-00-019ac460-0000-7000-8000-0000000046a5.jsonl"
+    ],
+    "kind": "subagent",
+    "name": "cx_fork_and_spawn",
+    "notes": "Both forked_from_id and thread_spawn (ROOT): spawn evidence present, so a subagent under H5; stored state running (H5, CX5).",
+    "parent": "019ac460-0000-7000-8000-0000000046a0",
+    "thread": "019ac460-0000-7000-8000-0000000046a5"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-06-00-019ac460-0000-7000-8000-0000000046a6.jsonl"
+    ],
+    "kind": "subagent",
+    "name": "cx_old_format",
+    "notes": "Old format: thread_source subagent plus a top-level parent_thread_id, no thread_spawn (H5).",
+    "parent": "019ac460-0000-7000-8000-0000000046a0",
+    "thread": "019ac460-0000-7000-8000-0000000046a6"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-07-00-019ac460-0000-7000-8000-0000000046a7.jsonl"
+    ],
+    "kind": "review",
+    "name": "cx_review",
+    "notes": "source.subagent review: a list row, searchable as on main (Q3).",
+    "thread": "019ac460-0000-7000-8000-0000000046a7"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-08-00-019ac460-0000-7000-8000-0000000046a8.jsonl"
+    ],
+    "kind": "compact",
+    "name": "cx_compact",
+    "notes": "source.subagent compact: an internal run (U-d, U-f).",
+    "thread": "019ac460-0000-7000-8000-0000000046a8"
+  },
+  {
+    "files": [
+      "sessions/2026/11/26/rollout-2026-11-26T10-09-00-019ac460-0000-7000-8000-0000000046a9.jsonl"
+    ],
+    "kind": "subagent",
+    "name": "cx_no_spawn_call",
+    "notes": "thread_spawn child of ROOT that no spawn_agent item names, and no prompt matches: unresolved (CX2).",
+    "parent": "019ac460-0000-7000-8000-0000000046a0",
+    "thread": "019ac460-0000-7000-8000-0000000046a9"
+  }
+]
