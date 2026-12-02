@@ -68,7 +68,7 @@ describe('G12: the Conversation List shows exactly the filtered rows (46 P1-15)'
   })
 
   // 46 P1-15: visibleConversations does not exist yet.
-  it.fails('the list equals visibleConversations for the same rows, filters, and clock', async () => {
+  it('the list equals visibleConversations for the same rows, filters, and clock', async () => {
     const rows = appRows()
     serveRows(rows, PREFS)
     renderShell('/conversations?project=alpha', <Empty />)
@@ -79,7 +79,7 @@ describe('G12: the Conversation List shows exactly the filtered rows (46 P1-15)'
 
 describe('one useConversationListView for the sidebar and a second consumer (46 P1-15)', () => {
   // 46 P1-15: hooks/useConversationListView.ts does not exist yet.
-  it.fails('both show the same rows for the same filters', async () => {
+  it('both show the same rows for the same filters', async () => {
     const rows = appRows()
     serveRows(rows, PREFS)
     const Consumer = await consumerPage()
@@ -89,7 +89,7 @@ describe('one useConversationListView for the sidebar and a second consumer (46 
   })
 
   // 46 P1-15
-  it.fails('a typed search that is not in the URL reaches the second consumer', async () => {
+  it('a typed search that is not in the URL reaches the second consumer', async () => {
     const rows = appRows()
     serveRows(rows, {})
     const Consumer = await consumerPage()
@@ -101,7 +101,7 @@ describe('one useConversationListView for the sidebar and a second consumer (46 
   })
 
   // 46 P1-15
-  it.fails('the open conversation gets no exception in the second consumer either', async () => {
+  it('the open conversation gets no exception in the second consumer either', async () => {
     const rows = appRows()
     serveRows(rows, PREFS)
     const Consumer = await consumerPage()
@@ -111,7 +111,7 @@ describe('one useConversationListView for the sidebar and a second consumer (46 
   })
 
   // 46 P1-15
-  it.fails('the pin removes no row from the second consumer', async () => {
+  it('the pin removes no row from the second consumer', async () => {
     const rows = appRows()
     serveRows(rows, PREFS)
     const Consumer = await consumerPage()
