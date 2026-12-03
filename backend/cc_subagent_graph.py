@@ -39,7 +39,7 @@ from typing import Any
 
 import orjson
 
-from . import cc_subagents, cc_task_notification, models
+from . import cc_subagents, cc_task_notification, fork_links, models
 from .cc_subagents import (
     AgentFile,
     discover_session_files,
@@ -468,27 +468,40 @@ _CODE = hashlib.sha256(b"".join(
 )).hexdigest()[:16]
 
 
-def build_graph(session_file: Path) -> SubagentGraph:
+def _with_links(graph: SubagentGraph, session_file: Path, links: fork_links.LinkIndex | None,
+                title_of: fork_links.TitleOf | None) -> SubagentGraph:
+    """Add the session's fork and continuation nodes (P1-27). Not in the cached graph:
+    they come from the other session files, which the evidence revision does not stamp."""
+    index = links if links is not None else fork_links.LinkIndex(fork_links.project_evidence(session_file))
+    return fork_links.add_link_nodes(graph, index, [session_file.stem], title_of)
+
+
+def build_graph(session_file: Path, links: fork_links.LinkIndex | None = None,
+                title_of: fork_links.TitleOf | None = None) -> SubagentGraph:
     """The subagent graph of ``<project>/<uuid>.jsonl``.
 
     Reads the root session, the metas and journals, and an agent transcript
     only up to its first user row. A nested agent stays ``partial`` until
     :func:`resolve` reads its caller. Cached in ``summary_cache`` under the
-    evidence revision (plan P1-10).
+    evidence revision (plan P1-10). Fork and continuation nodes come from
+    ``links``, else from the session files of the project folder.
     """
     cache = cc_subagents._cache()
     stamp = f"{_CODE}:{evidence_revision(session_file)}"  # before the build: a change during it misses
+    graph = None
     if cache is not None:
         hit = cache.get_entries("graph", [str(session_file)]).get(str(session_file))
         if hit is not None and hit[0] == stamp:
-            return SubagentGraph.model_validate_json(hit[1])
-    graph = _build(session_file).graph
-    if cache is not None:
-        cache.put_entries("graph", {str(session_file): (stamp, graph.model_dump_json().encode())})
-    return graph
+            graph = SubagentGraph.model_validate_json(hit[1])
+    if graph is None:
+        graph = _build(session_file).graph
+        if cache is not None:
+            cache.put_entries("graph", {str(session_file): (stamp, graph.model_dump_json().encode())})
+    return _with_links(graph, session_file, links, title_of)
 
 
-def resolve(session_file: Path, agent_id: str) -> SubagentGraph:
+def resolve(session_file: Path, agent_id: str, links: fork_links.LinkIndex | None = None,
+            title_of: fork_links.TitleOf | None = None) -> SubagentGraph:
     """The graph with the evidence of ``agent_id`` and its callers read (``?resolve=``).
 
     Reads the transcripts of the agent and of its ``parentAgentId``
@@ -496,7 +509,8 @@ def resolve(session_file: Path, agent_id: str) -> SubagentGraph:
     ``enclosingToolUseId`` names its call). An unknown id gives
     :func:`build_graph`'s graph.
     """
-    return _build(session_file, agent_id if is_valid_agent_id(agent_id) else None).graph
+    graph = _build(session_file, agent_id if is_valid_agent_id(agent_id) else None).graph
+    return _with_links(graph, session_file, links, title_of)
 
 
 def ghost_progress(session_file: Path, agent_id: str) -> list[dict[str, Any]]:

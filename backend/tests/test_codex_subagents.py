@@ -101,7 +101,7 @@ def test_graph(adapter: Any) -> None:
 
     graph = build_codex_graph(adapter, GRAND)  # any thread of the tree gives the root's graph
     assert graph is not None and graph.session_uuid == ROOT and graph.source == "CODEX"
-    nodes = {n.id: n for n in graph.agents}
+    nodes = {n.id: n for n in graph.agents if n.kind != "fork"}  # P1-27 adds the root's fork
     assert set(nodes) == {CHILD, GRAND, BOTH, OLD, NOSPAWN}
     assert all(n.locator.agent_id is None and n.locator.session_uuid == n.id for n in nodes.values())
     assert nodes[CHILD].link_quality == "exact" and nodes[CHILD].caller_kind == "session"
@@ -111,9 +111,9 @@ def test_graph(adapter: Any) -> None:
     assert (nodes[GRAND].caller_id, nodes[GRAND].caller_kind, nodes[GRAND].tool_use_id) == (CHILD, "agent", "item-a1-spawn1")
     assert nodes[BOTH].invocations[0].outcome == "launched"  # stored "running"
     assert nodes[NOSPAWN].link_quality == "unresolved" and nodes[NOSPAWN].tool_use_id is None
-    edges = {(e.source, e.target, e.tool_use_id) for e in graph.edges}
+    edges = {(e.source, e.target, e.tool_use_id) for e in graph.edges if e.kind == "spawned"}
     assert (CHILD, GRAND, "item-a1-spawn1") in edges and (ROOT, NOSPAWN, None) in edges
-    assert all(e.kind == "spawned" for e in graph.edges)
+    assert {e.kind for e in graph.edges} == {"spawned", "forked"}
     assert build_codex_graph(adapter, "019ac460-0000-7000-8000-00000000ffff") is None
 
 

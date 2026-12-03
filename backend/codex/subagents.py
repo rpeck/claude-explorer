@@ -210,7 +210,12 @@ def build_codex_graph(adapter: CodexAdapter, uuid: str) -> SubagentGraph | None:
                     node.invocations = [Invocation(tool_use_id=block["id"], kind="spawn", outcome=spawn_outcome(state))]
         edges.append(SubagentEdge(kind="spawned", source=caller, target=u,
                                   tool_use_id=node.tool_use_id, message_uuid=message_uuid))
-    return SubagentGraph(session_uuid=root, source="CODEX", agents=nodes, edges=edges)
+    graph = SubagentGraph(session_uuid=root, source="CODEX", agents=nodes, edges=edges)
+    # P1-27: the forks of the root and of each member, from the same rows.
+    from backend.fork_links import LinkIndex, add_link_nodes, codex_evidence
+
+    index = LinkIndex(codex_evidence(r) for r in rows.values())
+    return add_link_nodes(graph, index, [root, *members], lambda u: rows[u].get("name"))
 
 
 def _when(value: Any) -> datetime | None:
