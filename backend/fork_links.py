@@ -170,6 +170,10 @@ class LinkIndex:
                 # shortcut: two sessions continued in one target keep the first; none seen yet.
                 self._continued_from.setdefault(e.continued_in, e.uuid)
 
+    def with_evidence(self, extra: Iterable[LinkEvidence | None]) -> LinkIndex:
+        """A new index with ``extra`` added; ``extra`` wins for a uuid that both hold."""
+        return LinkIndex([*self._by_uuid.values(), *extra])
+
     def fork_of(self, uuid: str) -> LinkEvidence | None:
         """This conversation's own evidence when it is a fork of a known source."""
         e = self._by_uuid.get(uuid)
