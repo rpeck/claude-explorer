@@ -904,8 +904,11 @@ class ConversationStore:
     @staticmethod
     def _load_cowork_for_index(path: Path) -> dict[str, Any] | None:
         from . import cowork_reader
+        from .cowork_subagents import with_subagent_messages
 
-        return cowork_reader.read_cowork_conversation(path.parent)
+        # shortcut: a subagent's rows stay in the session's index rows, so they
+        # stay searchable; per-agent index rows (as for Claude Code) need a key per agent.
+        return with_subagent_messages(path.parent, cowork_reader.read_cowork_conversation(path.parent))
 
     def _cowork_summaries(self) -> list[dict[str, Any]]:
         """Cached summaries of every Cowork session; see the cache notes above."""
@@ -1417,7 +1420,7 @@ class ConversationStore:
         clear_label_memo()
         found = self.find_agent(uuid, agent_id)
         if found is None:
-            return None
+            return self._get_cowork_agent_conversation(uuid, agent_id)
         session_file, agent = found
         data = read_agent_conversation(session_file, agent)
         if data is None:
@@ -1426,6 +1429,24 @@ class ConversationStore:
         link_detail_model(detail, self._peer_links(detail.uuid, detail.agent_id, detail.source))
         detail.state = self.state_for(detail.source, detail.updated_at, agent.path, None)
         return detail
+
+    def _get_cowork_agent_conversation(self, uuid: str, agent_id: str) -> ConversationDetail | None:
+        """A Cowork subagent's transcript (issue #46): its inline rows, or its inner transcript."""
+        from .cowork_reader import find_cowork_session_dirs
+        from .cowork_subagents import read_cowork_agent
+
+        if not is_valid_agent_id(agent_id):
+            return None
+        for session_dir in find_cowork_session_dirs(
+            self.cowork_root, self.remote_cowork_root, uuid, self._cowork_archive_roots()
+        ):
+            data = read_cowork_agent(session_dir, agent_id)
+            if data is not None and data.get("uuid") == uuid:
+                audit = session_dir / "audit.jsonl"
+                detail = self._build_detail_from_data(data, audit, None)
+                detail.state = self.state_for(detail.source, detail.updated_at, audit, None)
+                return detail
+        return None
 
     def get_agent_conversations_raw(self, source: SourceFilter = "all") -> list[dict[str, Any]]:
         """Every agent transcript with an owner, in the session identity (linear search)."""

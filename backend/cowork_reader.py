@@ -13,10 +13,11 @@ The ``audit.jsonl`` shape is byte-similar to Claude Code's
 ``message.content`` is a string OR list of content blocks. Differences:
 
 * Cowork uses snake_case ``session_id`` instead of camelCase ``sessionId``.
-* Cowork has no ``parentUuid`` — the only parent link is
-  ``parent_tool_use_id`` (tool-result -> tool-use), which we ignore.
-  Cowork is a chronological append-only log; the store's
-  ``is_chronological`` branch handles rendering without parent links.
+* Cowork has no ``parentUuid``. Cowork is a chronological append-only
+  log; the store's ``is_chronological`` branch handles rendering without
+  parent links. A row whose ``parent_tool_use_id`` names an ``Agent`` or
+  ``Task`` call is a subagent's row: it leaves the main stream and belongs
+  to the agent's transcript (issue #46, ``backend/cowork_subagents.py``).
 * Cowork stamps ``_audit_timestamp`` instead of ``timestamp``.
 * Cowork stamps ``_audit_hmac`` (a per-line integrity hash). We do NOT
   verify it (D4) and strip it before any downstream code sees it.
@@ -55,6 +56,7 @@ from .agent_session_io import (
 from .archive_sync import machine_fields, pick_copies
 from .cc_code_mode import fold_code_mode_runs
 from .compact_prefixes import is_compaction_prefix_text
+from .cowork_subagents import split_subagent_rows
 
 log = logging.getLogger(__name__)
 
@@ -75,17 +77,22 @@ def read_cowork_conversation(session_dir: Path) -> dict | None:
     ``.../local_<uuid>/``). The sidecar JSON lives at
     ``<session_dir>.json`` (a SIBLING file, not inside the dir).
 
+    A subagent's rows are left out (issue #46); the search index adds them
+    back (``cowork_subagents.with_subagent_messages``).
+
     Returns ``None`` for:
       * an empty / missing audit.jsonl;
       * a session with no turns (D6 — there's nothing to render).
     """
-    audit_path = session_dir / "audit.jsonl"
-    sidecar_path = session_dir.with_suffix(".json")
-
-    entries = parse_jsonl_file(audit_path)
+    entries = parse_jsonl_file(session_dir / "audit.jsonl")
     if not entries:
         return None
+    entries, _ = split_subagent_rows(entries)
+    return conversation_from_entries(session_dir, entries)
 
+
+def messages_from_entries(entries: list[dict]) -> list[dict]:
+    """The merged messages of raw ``audit.jsonl`` rows."""
     # Step 1: normalize each line to the CC-canonical field shape so the
     # shared transforms (_get_message_key, _merge_entries_to_message)
     # work unchanged.
@@ -114,21 +121,11 @@ def read_cowork_conversation(session_dir: Path) -> dict | None:
         msg = _merge_entries_to_message(group)
         if msg:
             messages.append(msg)
+    return messages
 
-    # D6: a session with no turns has nothing to show — drop it instead of
-    # showing an empty row. Example: a remote task that was opened but never
-    # got a prompt holds only setup events. A session with only an assistant
-    # turn still shows (AGENTS.md, guiding principle 1); before 2026-11-14
-    # D6 also dropped it.
-    if not messages:
-        return None
 
-    sidecar = _read_sidecar(sidecar_path)
-
-    # Title from sidecar; fall back to "Untitled" when sidecar missing /
-    # title key missing / title empty.
-    title = sidecar.get("title") or "Untitled"
-
+def session_uuid(session_dir: Path, sidecar: dict) -> str:
+    """The conversation uuid of a session folder and its sidecar."""
     # Cowork uuid derivation (autonomous decision #1 per the
     # smooth-Meandering-cat agent plan): the sidecar's ``sessionId`` is
     # ``local_<uuid>`` — strip the prefix so it matches the directory
@@ -139,9 +136,31 @@ def read_cowork_conversation(session_dir: Path) -> dict | None:
     # Remote sessions (``remote_<id>/``) store the bare API id (``cse_...``)
     # as ``sessionId``; the prefix strip covers a missing sidecar.
     raw_session_id = sidecar.get("sessionId") or session_dir.name
-    uuid = raw_session_id.removeprefix(LOCAL_SESSION_PREFIX).removeprefix(
-        REMOTE_SESSION_PREFIX
-    )
+    return raw_session_id.removeprefix(LOCAL_SESSION_PREFIX).removeprefix(REMOTE_SESSION_PREFIX)
+
+
+def read_session_sidecar(session_dir: Path) -> dict:
+    return _read_sidecar(session_dir.with_suffix(".json"))
+
+
+def conversation_from_entries(session_dir: Path, entries: list[dict]) -> dict | None:
+    """The conversation dict of these ``audit.jsonl`` rows of the session."""
+    messages = messages_from_entries(entries)
+
+    # D6: a session with no turns has nothing to show — drop it instead of
+    # showing an empty row. Example: a remote task that was opened but never
+    # got a prompt holds only setup events. A session with only an assistant
+    # turn still shows (AGENTS.md, guiding principle 1); before 2026-11-14
+    # D6 also dropped it.
+    if not messages:
+        return None
+
+    sidecar = read_session_sidecar(session_dir)
+
+    # Title from sidecar; fall back to "Untitled" when sidecar missing /
+    # title key missing / title empty.
+    title = sidecar.get("title") or "Untitled"
+    uuid = session_uuid(session_dir, sidecar)
 
     first_msg_ts = messages[0]["created_at"]
     last_msg_ts = messages[-1]["updated_at"]

@@ -51,19 +51,34 @@ class CoworkAdapter:
 
     def archive_sync(self, ctx: SyncContext) -> SyncReport | None:
         """Copy the local sessions into ``machines/<id>/cowork``; remote tasks are
-        already in the archive (``cowork-remote``)."""
+        already in the archive (``cowork-remote``).
+
+        Each session's inner Claude Code transcripts (sessions, agents, internal
+        runs) and the agents' metas come too (issue #46), each contained in its project.
+        """
         from backend.archive_sync import sync_machine_tree
+        from backend.cc_subagents import _real_path_in
         from backend.cowork_reader import iter_cowork_session_dirs
+        from backend.cowork_subagents import inner_transcript_files
+        from backend.long_paths import fs_path
 
         root = self._store.cowork_root
 
         def streams() -> list[Path]:
-            audits = (d / "audit.jsonl" for d in iter_cowork_session_dirs(root))
-            return [a for a in audits if a.is_file()]
+            out: list[Path] = []
+            for d in iter_cowork_session_dirs(root):
+                if fs_path(d / "audit.jsonl").is_file():
+                    out.append(d / "audit.jsonl")
+                out.extend(inner_transcript_files(d))
+            return out
 
         def side_files(files: list[Path]) -> list[Path]:
-            sidecars = (a.parent.with_suffix(".json") for a in files)
-            return [s for s in sidecars if s.is_file()]
+            sidecars = [a.parent.with_suffix(".json") for a in files if a.name == "audit.jsonl"]
+            # A meta that resolves outside its folder is never copied (containment).
+            metas = [m for p in files if p.name.startswith("agent-")
+                     for m in [p.with_suffix(".meta.json")] if _real_path_in(m, m.parent)]
+            # fs_path: an inner meta path often passes MAX_PATH on Windows.
+            return [s for s in (*sidecars, *metas) if fs_path(s).is_file()]
 
         return sync_machine_tree(
             ctx, data_dir=self._store.data_dir, part="cowork", label="Cowork",
