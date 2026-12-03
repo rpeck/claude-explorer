@@ -10,7 +10,8 @@
  * - A Codex center on a child thread gets its root's graph; the child is the
  *   focus unless the URL names one.
  * - The view and the two switches are preferences (G10): a missing or bad
- *   stored value gives the default (Tree, Subagents on, Tool calls off).
+ *   stored value gives the default (Subagents on, Tool calls off, and R18:
+ *   the Graph for 50 agents or fewer, the Tree above). A saved view wins.
  */
 import { useCallback } from 'react'
 import { useNavigate } from 'react-router'
@@ -26,6 +27,7 @@ import { ActivityControls } from './ActivityControls'
 import { AgentGraph } from './AgentGraph'
 import { AgentTree } from './AgentTree'
 import { nodeHref } from './agentTreeModel'
+import { GRAPH_DEFAULT_MAX_AGENTS } from './agentGraphModel'
 
 export interface SubagentsTabProps {
   center: string | null
@@ -66,10 +68,9 @@ function SessionScope({ center, focus }: { center: string; focus: string | null 
   const { source, settled } = useCenterSource(center)
   const unsupported = source === 'CLAUDE_AI'
   const { data: graph, isError } = useSubagentGraph(settled && !unsupported ? center : null)
-  const [rawView, setView] = usePreferences<unknown>(SUBAGENTS_VIEW_PREF, 'tree')
+  const [rawView, setView] = usePreferences<unknown>(SUBAGENTS_VIEW_PREF, null)
   const [rawSubagents, setShowSubagents] = usePreferences<unknown>(SHOW_SUBAGENTS_PREF, true)
   const [rawToolCalls, setShowToolCalls] = usePreferences<unknown>(SHOW_TOOL_CALLS_PREF, false)
-  const view = rawView === 'graph' ? 'graph' : 'tree'
   const showSubagents = rawSubagents !== false
   const showToolCalls = rawToolCalls === true
 
@@ -88,6 +89,7 @@ function SessionScope({ center, focus }: { center: string; focus: string | null 
   if (isError) return <p className="text-xs text-red-600">Could not load the subagents.</p>
   if (!graph) return <p className="text-xs text-zinc-500">Loading…</p>
 
+  const view = rawView === 'graph' || rawView === 'tree' ? rawView : graph.agents.length <= GRAPH_DEFAULT_MAX_AGENTS ? 'graph' : 'tree'
   const props = {
     graph,
     // A Codex child thread opens in its root's graph, focused on itself.
@@ -108,7 +110,7 @@ function SessionScope({ center, focus }: { center: string; focus: string | null 
         showToolCalls={showToolCalls}
         onShowToolCallsChange={setShowToolCalls}
       />
-      {view === 'graph' ? <AgentGraph {...props} /> : <AgentTree {...props} onShowCalls={onShowCalls} />}
+      {view === 'graph' ? <AgentGraph {...props} onShowCalls={onShowCalls} /> : <AgentTree {...props} onShowCalls={onShowCalls} />}
     </div>
   )
 }

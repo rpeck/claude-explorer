@@ -10,11 +10,16 @@
  * - Internal runs go only to "Internal runs (N)" (IR2), never to Unlinked.
  * - A node or a workflow with no placed parent goes to "Unlinked".
  * - A link that would close a cycle is dropped, so every key shows once.
+ * - A node with two topology parents, a self-link, or a topology parent
+ *   chain that runs in a cycle gets no topology link (models.md §4.9), so it
+ *   goes to "Unlinked" in both views. Its own children stay under it.
  */
 import type { InvocationUsage, SubagentGraph, SubagentNode, WorkflowNode } from '@/lib/types'
 import { usageParts } from '@/components/message/blocks/agentFormat'
 
 export const UNLINKED = 'group:unlinked'
+/** The edges that place a node (the layout's only input); the others draw on top. */
+export const TOPOLOGY: ReadonlySet<string> = new Set(['spawned', 'member'])
 export const INTERNAL = 'group:internal'
 
 export type TreeEntry =
@@ -57,8 +62,28 @@ export function buildTreeModel(graph: SubagentGraph): TreeModel {
     if (to === root || parent.has(to) || !entries.has(from) || !entries.has(to) || isInternal(to) || isInternal(from)) return
     if (!reaches(from, to)) add(from, to)
   }
-  for (const e of graph.edges) if (e.kind === 'spawned' || e.kind === 'member') link(e.source, e.target)
-  for (const w of graph.workflows) for (const id of w.agent_ids) link(w.run_id, id)
+  const topoParents = new Map<string, Set<string>>()
+  const topo: [string, string][] = []
+  for (const e of graph.edges) if (TOPOLOGY.has(e.kind)) topo.push([e.source, e.target])
+  for (const w of graph.workflows) for (const id of w.agent_ids) topo.push([w.run_id, id])
+  for (const [from, to] of topo) topoParents.set(to, (topoParents.get(to) ?? new Set()).add(from))
+  // One parent each, then the nodes whose parent chain runs in a cycle.
+  const single = new Map<string, string>()
+  for (const [from, to] of topo) if (from !== to && topoParents.get(to)?.size === 1) single.set(to, from)
+  const inCycle = new Set<string>()
+  for (const start of single.keys()) {
+    const path: string[] = []
+    const onPath = new Set<string>()
+    for (let k: string | undefined = start; k !== undefined && !inCycle.has(k); k = single.get(k)) {
+      if (onPath.has(k)) {
+        for (const c of path.slice(path.indexOf(k))) inCycle.add(c)
+        break
+      }
+      onPath.add(k)
+      path.push(k)
+    }
+  }
+  for (const [to, from] of single) if (!inCycle.has(to)) link(from, to)
   for (const e of graph.edges) if (e.kind === 'forked' || e.kind === 'continued') link(e.source, e.target)
 
   const internal: string[] = []
@@ -77,6 +102,15 @@ export function buildTreeModel(graph: SubagentGraph): TreeModel {
   }
   const internalOnly = graph.agents.length > 0 && graph.workflows.length === 0 && internal.length === graph.agents.length
   return { root, entries, children, parent, groups, internalOnly }
+}
+
+/** A node or a workflow run can be the focus; the session and the groups cannot. */
+export const isFocusable = (e: TreeEntry | undefined) => e?.type === 'node' || e?.type === 'workflow'
+
+/** The top 3 tools of one transcript's own calls, by count, and whether there are more (G6). */
+export function topTools(callsByTool: Record<string, number>): { top: [string, number][]; more: boolean } {
+  const tools = Object.entries(callsByTool).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  return { top: tools.slice(0, 3), more: tools.length > 3 }
 }
 
 export interface TreeRow {

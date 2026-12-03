@@ -34,7 +34,7 @@ export function ZoomPanPane({ width, height, testId, children }: ZoomPanPaneProp
     const w = box?.clientWidth || width
     const h = box?.clientHeight || height
     setScale(Math.min(1, Math.max(GRAPH_MIN_SCALE, Math.min(w / width, h / height))))
-    if (box) box.scrollTo(0, 0)
+    box?.scrollTo?.(0, 0) // jsdom has no Element.scrollTo
   }, [width, height])
   useLayoutEffect(() => {
     fit()

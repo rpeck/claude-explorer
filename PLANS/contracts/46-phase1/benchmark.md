@@ -56,3 +56,29 @@ uv run python scripts/bench_subagents.py --runs 10 --scratch /private/tmp/claude
 ```
 
 Check `uptime` first; wait while the load average is above 8. Compare medians and p90s with the table above, on the same machine.
+
+## P4: the Graph (P1-19)
+
+The render time of the Subagents Graph on synthetic data. The real-corpus check (the 295-agent session, the 426-call agent, the 14,485-call root) is P1-23's recheck.
+
+- **Machine:** the Apple M3 Max above, macOS 27.2.1, Chromium from Playwright 1.64.1, headless.
+- **Code:** `783d915d` plus the P1-19 change. **Date:** 2026-12-02.
+- **Load average:** about 265 during the run (other test suites ran on the machine), so the numbers are an upper bound.
+- **Data:** 200 agents in three levels (every 10th agent spawns the next nine), each with an outcome; the session root makes 201 nodes and 200 `spawned` edges. 200 agents is above the R18 limit of 50, so the page opens in the Tree.
+
+| Measurement | Samples (ms) | Median |
+|---|---|---|
+| Browser: a click on "Graph" until 201 nodes are in the DOM and the next frame runs (5 runs, `e2e/subagents-graph.spec.ts`) | 68, 70, 71, 89, 152 | 71 ms |
+| jsdom: `buildTreeModel` plus `layoutAgentGraph` (dagre) alone | 62.7 | — |
+| jsdom: layout plus the first React render (`src/test/subagentsGraph/AgentGraph.p119.test.tsx`) | 321.6 | — |
+
+- The limits hold: at most one scope shows its calls, one page of 50 calls, and never more than 200 call nodes (`MAX_STEP_NODES`). The Graph mounts one button per visible node, with no virtualization; 201 nodes take under 100 ms in the browser, so the R18 limit of 50 is a readability limit, not a speed limit.
+- The numbers above are with Tool calls off. With Tool calls on, one page of calls (at most 50; never more than 200 call nodes) joins the dagre input, hung from its scope node; P1-23 rechecks that case on the 426-call agent and the 14,485-call root.
+
+### Rerun
+
+```bash
+cd frontend
+npx playwright test --project=chromium e2e/subagents-graph.spec.ts --workers=1 --reporter=line   # prints "P4 browser: ..."
+npx vitest run src/test/subagentsGraph -t P4                                                    # prints "P4 jsdom: ..."
+```

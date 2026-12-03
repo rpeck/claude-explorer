@@ -21,11 +21,12 @@
  *   back the session's view.
  */
 import { memo, useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react'
-import { Archive, Bot, ChevronDown, ChevronRight, CornerDownRight, FolderOpen, Ghost, GitFork, MessageSquare, Workflow } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import type { SubagentGraph, SubagentNode } from '@/lib/types'
 import { useSteps } from '@/hooks/useSteps'
 import { formatDuration, outcomeClass, outcomeWords } from '@/components/message/blocks/agentFormat'
-import { ancestorsOf, buildTreeModel, entryWords, INTERNAL, nodeFacts, visibleRows, type TreeEntry } from './agentTreeModel'
+import { buildTreeModel, entryWords, INTERNAL, isFocusable, nodeFacts, topTools, visibleRows, type TreeEntry } from './agentTreeModel'
+import { EntryIcon, FocusPath } from './AgentTreeParts'
 
 export interface AgentTreeProps {
   graph: SubagentGraph
@@ -47,7 +48,6 @@ interface AnchorView {
 
 const NO_KEYS: ReadonlySet<string> = new Set()
 const rowId = (key: string) => `agent-tree-row-${key}`
-const isFocusable = (e: TreeEntry | undefined) => e?.type === 'node' || e?.type === 'workflow'
 
 export const AgentTree = memo(function AgentTree({ graph, focus, showSubagents, showToolCalls, onOpen, onFocus, onShowCalls }: AgentTreeProps) {
   const model = useMemo(() => buildTreeModel(graph), [graph])
@@ -128,33 +128,7 @@ export const AgentTree = memo(function AgentTree({ graph, focus, showSubagents, 
   return (
     <div data-testid="agent-tree" className="flex flex-col gap-2">
       {focused && (
-        <nav aria-label="Focus path" data-testid="agent-tree-breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-zinc-500">
-          {ancestorsOf(model, anchor).map((k) => {
-            const e = model.entries.get(k)
-            return (
-              e && (
-                <span key={k} className="flex items-center gap-1">
-                  {/* The session or a group is not a focus target: a click leaves focus. */}
-                  <button type="button" className="hover:underline" onClick={() => onFocus(isFocusable(e) ? k : null)}>
-                    {entryWords(e).label}
-                  </button>
-                  <span aria-hidden>›</span>
-                </span>
-              )
-            )
-          })}
-          {anchorEntry && <span className="text-zinc-700 dark:text-zinc-300">{entryWords(anchorEntry).label}</span>}
-          {!showToolCalls && (
-            <button
-              type="button"
-              data-testid="agent-tree-show-calls"
-              className="ml-2 rounded border border-zinc-300 px-1.5 py-0.5 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-              onClick={() => onShowCalls?.()}
-            >
-              Show calls
-            </button>
-          )}
-        </nav>
+        <FocusPath model={model} anchor={anchor} showToolCalls={showToolCalls} onFocus={onFocus} onShowCalls={onShowCalls} prefix="agent-tree" />
       )}
       {unknownFocus && (
         <p data-testid="agent-tree-unknown-focus" className="text-sm text-zinc-500">
@@ -203,25 +177,6 @@ export const AgentTree = memo(function AgentTree({ graph, focus, showSubagents, 
   )
 })
 
-function EntryIcon({ entry }: { entry: TreeEntry }) {
-  const cls = 'h-3.5 w-3.5 shrink-0 text-zinc-500'
-  if (entry.type === 'root') return <MessageSquare className={cls} aria-hidden />
-  if (entry.type === 'group') return <FolderOpen className={cls} aria-hidden />
-  if (entry.type === 'workflow') return <Workflow className={cls} aria-hidden />
-  switch (entry.node.kind) {
-    case 'fork':
-      return <GitFork className={cls} aria-hidden data-testid="agent-tree-fork-icon" />
-    case 'continued':
-      return <CornerDownRight className={cls} aria-hidden />
-    case 'internal':
-      return <Archive className={cls} aria-hidden />
-    case 'ghost':
-      return <Ghost className={cls} aria-hidden />
-    default:
-      return <Bot className={cls} aria-hidden />
-  }
-}
-
 interface TreeRowViewProps {
   entry: TreeEntry
   depth: number
@@ -264,7 +219,7 @@ const TreeRowView = memo(function TreeRowView({ entry, depth, hasChildren, expan
       >
         <Chevron className="h-3.5 w-3.5" />
       </span>
-      <EntryIcon entry={entry} />
+      <EntryIcon entry={entry} prefix="agent-tree" />
       <button type="button" tabIndex={-1} className="shrink-0 font-medium hover:underline" onClick={() => onOpen(entry.key)}>
         {label}
       </button>
@@ -312,18 +267,18 @@ function AnchorCalls({ entry, session }: { entry: TreeEntry; session: string }) 
   if (isPending) return <div className={MUTED}>Loading steps…</div>
   if (isError || !data) return <div className={MUTED}>Steps unavailable</div>
   // The anchor's own calls only (never a child's, never a subtree sum), top 3 by count.
-  const tools = Object.entries(data.aggregates.calls_by_tool).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  const { top, more } = topTools(data.aggregates.calls_by_tool)
   return (
     <div data-testid="agent-tree-calls" className={`flex flex-col gap-1 ${MUTED}`}>
-      {tools.length > 0 && (
+      {top.length > 0 && (
         <div data-testid="agent-tree-own-calls" className="flex flex-wrap items-center gap-1">
           <span>own calls</span>
-          {tools.slice(0, 3).map(([name, count]) => (
+          {top.map(([name, count]) => (
             <span key={name} data-testid="agent-tree-chip" className="rounded bg-zinc-100 px-1.5 dark:bg-zinc-800">
               {`${name} (${count})`}
             </span>
           ))}
-          {tools.length > 3 && <span>more</span>}
+          {more && <span>more</span>}
         </div>
       )}
       {!data.items.some((s) => s.is_error === true) && <div data-testid="agent-tree-no-errors">No errors in inspected activity</div>}
