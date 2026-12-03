@@ -778,6 +778,8 @@ One workflow run (`subagents/workflows/<runId>/`).
 
 `GET /api/conversations/{uuid}/steps?agent_id=<id>&cursor=<c>&limit=50&from=end` (old plan §4.7). Without `agent_id`, the root's own calls.
 
+`batch=<parallel_group>` pages the calls of one batch that is larger than a page: its summary item (`batch_size` set) links to them. The cursors work the same inside the batch (P1-11; P1-13 adds the parameter to the route).
+
 | Field | Type | Meaning |
 |---|---|---|
 | `locator` | `TranscriptLocator` | The transcript and the message of the call |
