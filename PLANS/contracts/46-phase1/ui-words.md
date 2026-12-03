@@ -86,3 +86,4 @@
 - **Label:** "Include internal runs in search and MCP"
 - **Help text:** "Internal runs are runs that the agent starts by itself: Claude Code compactions and side questions, and Codex compactions. They always show in the Activity page's \"Internal runs\" group. Turn this on to search them and to let MCP clients list and read them, for example to have Claude Code study how old sessions were compacted."
 - **Default:** off.
+- **Where:** the Settings page, in a section titled "Search" (P1-28a).

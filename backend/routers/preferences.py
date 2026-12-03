@@ -15,7 +15,6 @@ is exposed for completeness / future use.
 from __future__ import annotations
 
 import threading
-from pathlib import Path
 from typing import Any
 
 import orjson
@@ -25,8 +24,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from fetcher.atomic import atomic_write_bytes
 from fetcher.credentials import harden_path_permissions
 
+from .. import preferences_store
 from ..config import get_settings
 from ..deps import refuse_if_config_corrupt
+from ..preferences_store import PREFS_VERSION
 from .write_consent import refuse_if_cloud_sync_gate
 
 router = APIRouter(prefix="/preferences", tags=["preferences"])
@@ -36,33 +37,9 @@ router = APIRouter(prefix="/preferences", tags=["preferences"])
 # is sufficient and simpler than fcntl.flock.
 _write_lock = threading.Lock()
 
-PREFS_VERSION = 1
-
-
-def _resolve_path() -> Path:
-    """Resolve preferences file location.
-
-    Lives in the parent of the configured data dir, i.e.
-    ``~/.claude-explorer/preferences.json`` for the default
-    ``~/.claude-explorer/conversations`` data dir.
-    """
-    settings = get_settings()
-    return settings.data_dir.parent / "preferences.json"
-
-
-def _read_blob() -> dict[str, Any]:
-    path = _resolve_path()
-    if not path.exists():
-        return {"version": PREFS_VERSION, "data": {}}
-    try:
-        raw = orjson.loads(path.read_bytes())
-    except (OSError, orjson.JSONDecodeError):
-        return {"version": PREFS_VERSION, "data": {}}
-    if not isinstance(raw, dict):
-        return {"version": PREFS_VERSION, "data": {}}
-    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
-    version = raw.get("version") if isinstance(raw.get("version"), int) else PREFS_VERSION
-    return {"version": version, "data": data}
+# The reads live in the FastAPI-free ``backend.preferences_store`` (plan §9 H3).
+_resolve_path = preferences_store.preferences_path
+_read_blob = preferences_store.read_blob
 
 
 def _write_atomic(blob: dict[str, Any]) -> None:
@@ -74,6 +51,15 @@ def _write_atomic(blob: dict[str, Any]) -> None:
     # Windows ignores mode bits, so route through the shared helper that also
     # sets an NTFS ACL there. On POSIX the temp file is already 0o600.
     harden_path_permissions(path)
+
+
+def _reindex_if_toggle_changed(before: bool, data: dict[str, Any]) -> None:
+    """A change of the internal-runs toggle starts a drift pass, which adds or
+    removes the internal-run rows (plan P1-28, §9 H3). Queries filter at once."""
+    if preferences_store.include_internal_runs(data) != before:
+        from .. import cc_watcher
+
+        cc_watcher._schedule_drift(get_settings().data_dir)
 
 
 class PreferencesEnvelope(BaseModel):
@@ -116,8 +102,10 @@ async def put_preferences(payload: PreferencesWrite) -> PreferencesEnvelope:
     if not isinstance(payload.data, dict):
         raise HTTPException(status_code=400, detail="`data` must be an object")
     with _write_lock:
+        before = preferences_store.include_internal_runs(_read_blob()["data"])
         blob = {"version": PREFS_VERSION, "data": dict(payload.data)}
         _write_atomic(blob)
+    _reindex_if_toggle_changed(before, blob["data"])
     return PreferencesEnvelope(version=blob["version"], data=blob["data"])
 
 
@@ -140,4 +128,5 @@ async def patch_preferences(payload: PreferencesWrite) -> PreferencesEnvelope:
             merged[k] = v
         blob = {"version": PREFS_VERSION, "data": merged}
         _write_atomic(blob)
+    _reindex_if_toggle_changed(preferences_store.include_internal_runs(existing["data"]), merged)
     return PreferencesEnvelope(version=blob["version"], data=blob["data"])

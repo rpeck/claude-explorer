@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Sun, Moon, Monitor, Settings, Keyboard, Database, Info, ExternalLink, FileText, FolderTree, Play, ImageOff } from 'lucide-react'
+import { Sun, Moon, Monitor, Settings, Keyboard, Database, Info, ExternalLink, FileText, FolderTree, Play, ImageOff, Search } from 'lucide-react'
 import { isProjectKey } from '@/lib/conversationListView'
 import { placeholdersInQuotes } from '@/components/tickets/startCommand'
 import {
@@ -28,6 +28,8 @@ export function SettingsPage() {
     setStartSessionCommand,
     loadRemoteImagesFromOtherMachines,
     setLoadRemoteImagesFromOtherMachines,
+    includeInternalRuns,
+    setIncludeInternalRuns,
   } = useSettings()
   // The typed value until blur; null shows the saved value.
   const [startDraft, setStartDraft] = useState<string | null>(null)
@@ -225,6 +227,26 @@ export function SettingsPage() {
                 />
               </RadioGroup>
             </div>
+          </section>
+
+          {/* Issue #46 (UX.md §10): the one internal-runs toggle, default off.
+              Words: PLANS/contracts/46-phase1/ui-words.md §5. */}
+          <section className="rounded-lg border border-zinc-200 p-5 dark:border-zinc-800" data-section="internal-runs">
+            <h2 className="mb-4 flex items-center gap-2 text-lg font-medium text-zinc-900 dark:text-zinc-100">
+              <Search className="h-5 w-5" />
+              Search
+            </h2>
+            <CheckboxRow
+              label="Include internal runs in search and MCP"
+              checked={includeInternalRuns}
+              onCheckedChange={setIncludeInternalRuns}
+            />
+            <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+              Internal runs are runs that the agent starts by itself: Claude Code compactions and side questions, and
+              Codex compactions. They always show in the Activity page&apos;s &quot;Internal runs&quot; group. Turn this on
+              to search them and to let MCP clients list and read them, for example to have Claude Code study how old
+              sessions were compacted.
+            </p>
           </section>
 
           {/* D1: remote images in sessions from other machines (UX.md →

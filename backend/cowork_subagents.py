@@ -75,22 +75,29 @@ def split_subagent_rows(
     return main, rows
 
 
-def with_subagent_messages(session_dir: Path, conv: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The search index's copy: the main stream plus every subagent's messages.
-
-    Reads ``audit.jsonl`` again only when the main stream has an Agent or Task call.
-    """
-    if not conv or not any(
+def _has_agent_call(conv: dict[str, Any]) -> bool:
+    return any(
         b.get("type") == "tool_use" and b.get("name") in AGENT_CALL_NAMES
         for m in conv.get("chat_messages") or [] for b in m.get("content") or [] if isinstance(b, dict)
-    ):
-        return conv
-    from .agent_session_io import parse_jsonl_file
-    from .cowork_reader import messages_from_entries
+    )
 
-    _, rows = split_subagent_rows(parse_jsonl_file(session_dir / "audit.jsonl"))
-    extra = [m for agent_rows in rows.values() for m in messages_from_entries(agent_rows)]
-    return {**conv, "chat_messages": [*conv["chat_messages"], *extra]} if extra else conv
+
+def with_index_entries(session_dir: Path, conv: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The search index's copy of ``audit.jsonl``: the main stream, plus one entry
+    per agent whose rows are inline (``extra_index_entries``, issue #46 P1-28a).
+
+    An agent without inline rows gets its entry from its inner transcript file
+    (:func:`read_inner_agent_for_index`). Reads ``audit.jsonl`` again only when
+    the main stream has an Agent or Task call.
+    """
+    if not conv or not _has_agent_call(conv):
+        return conv
+    from . import cowork_reader
+
+    found = discover_cowork_subagents(session_dir)
+    sidecar = cowork_reader.read_session_sidecar(session_dir)
+    extra = [e for a in found.agents if a.rows for e in [_agent_conversation(session_dir, a, sidecar)] if e]
+    return {**conv, "extra_index_entries": extra} if extra else conv
 
 
 @dataclass(frozen=True)
@@ -142,19 +149,23 @@ def inner_session_files(session_dir: Path) -> list[Path]:
     )
 
 
-def inner_transcript_files(session_dir: Path) -> list[Path]:
-    """Every inner transcript (sessions, agents, internal runs), as listed, for the archive copy."""
+def inner_agent_files(session_dir: Path, *, include_internal: bool = True) -> list[Path]:
+    """The inner agent transcripts (internal runs on request), as listed, each in its project."""
     from .cc_subagents import _real_path_in, iter_agent_files
 
-    sessions = inner_session_files(session_dir)
-    if not sessions:
+    if not inner_session_files(session_dir):
         return []
     projects = session_dir / ".claude" / "projects"
-    agents = (
-        p for p in iter_agent_files(session_dir / ".claude", include_internal=True)
+    return [
+        p for p in iter_agent_files(session_dir / ".claude", include_internal=include_internal)
         if _real_path_in(projects / p.relative_to(projects).parts[0], projects, is_dir=True)
-    )
-    return [*sessions, *agents]
+    ]
+
+
+def inner_transcript_files(session_dir: Path) -> list[Path]:
+    """Every inner transcript (sessions, agents, internal runs), as listed, for the archive copy."""
+    sessions = inner_session_files(session_dir)
+    return [*sessions, *inner_agent_files(session_dir)] if sessions else []
 
 
 def _agent_results(session_file: Path) -> dict[str, tuple[str, dict[str, Any]]]:
@@ -246,13 +257,53 @@ def read_cowork_agent(session_dir: Path, agent_id: str) -> dict[str, Any] | None
     The inline rows when ``audit.jsonl`` has them, else the inner transcript.
     """
     from . import cowork_reader
-    from .archive_sync import machine_fields
-    from .claude_code_reader import read_claude_code_conversation
 
     agent = find_cowork_agent(session_dir, agent_id)
     if agent is None:
         return None
+    return _agent_conversation(session_dir, agent, cowork_reader.read_session_sidecar(session_dir))
+
+
+def agent_conversations(session_dir: Path, *, include_internal: bool) -> list[dict[str, Any]]:
+    """Every agent transcript of the session (internal runs on request), for the linear search."""
+    from . import cowork_reader
+
+    if not fs_path(session_dir / "audit.jsonl").is_file():
+        return []
+    found = discover_cowork_subagents(session_dir)
     sidecar = cowork_reader.read_session_sidecar(session_dir)
+    return [e for a in found.agents if include_internal or not a.is_internal
+            for e in [_agent_conversation(session_dir, a, sidecar)] if e]
+
+
+def read_inner_agent_for_index(path: Path) -> dict[str, Any] | None:
+    """The index entry of one inner agent file, or None.
+
+    None when the agent's rows are inline in ``audit.jsonl``: that file's entry
+    holds them (the route shows the inline rows first), so one agent has one entry.
+    """
+    from . import cowork_reader
+    from .long_paths import real_path
+
+    session_dir = next((p.parent for p in path.parents if p.name == ".claude"), None)
+    if session_dir is None:
+        return None
+    real = Path(real_path(path))
+    agent = next((a for a in discover_cowork_subagents(session_dir).agents
+                  if a.inner is not None and a.inner.path == real), None)
+    if agent is None or agent.rows:
+        return None
+    conv = _agent_conversation(session_dir, agent, cowork_reader.read_session_sidecar(session_dir))
+    if conv is not None and agent.is_internal:
+        conv["internal_kind"] = agent.inner.internal_kind if agent.inner else None
+    return conv
+
+
+def _agent_conversation(session_dir: Path, agent: CoworkAgent, sidecar: dict[str, Any]) -> dict[str, Any] | None:
+    from . import cowork_reader
+    from .archive_sync import machine_fields
+    from .claude_code_reader import read_claude_code_conversation
+
     if agent.rows:
         data = cowork_reader.conversation_from_entries(session_dir, list(agent.rows))
     elif agent.inner is not None:

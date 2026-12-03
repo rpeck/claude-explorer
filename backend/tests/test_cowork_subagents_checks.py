@@ -49,8 +49,12 @@ def test_agent_rows_leave_the_main_stream_and_form_the_agent_transcript(root: Pa
     assert "toolu_01FXCW000001000101" not in main  # the agent's own Bash call left
     from backend.store import ConversationStore
 
-    indexed = _texts(ConversationStore._load_cowork_for_index(d / "audit.jsonl"))
-    assert "toolu_01FXCW000001000101" in indexed and "fxcwtask" in indexed  # search keeps the rows
+    # P1-28a (the user's decision of 2026-12-02): each agent is its own index entry.
+    loaded = ConversationStore._load_cowork_for_index(d / "audit.jsonl")
+    assert "toolu_01FXCW000001000101" not in _texts(loaded)
+    extra = {e["agent_id"]: _texts(e) for e in loaded["extra_index_entries"]}
+    assert "toolu_01FXCW000001000101" in extra["toolu_01FXCW000001000001"]
+    assert "fxcwtask" in extra["toolu_01FXCW000001000002"]
     agent = read_cowork_agent(d, "toolu_01FXCW000001000001")
     assert agent["uuid"] == INLINE and agent["agent_id"] == "toolu_01FXCW000001000001"
     assert agent["source"] == "CLAUDE_COWORK" and agent["name"] == "Group the notes by topic"

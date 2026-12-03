@@ -47,15 +47,15 @@ class ClaudeCodeAdapter:
         return self._store._find_claude_code(uuid)
 
     def load_for_index(self, path: Path) -> dict[str, Any] | None:
-        from backend.cc_subagents import (
-            is_agent_file,
-            owner_of,
-            read_agent_conversation,
-        )
+        from backend.cc_subagents import owner_of, read_agent_conversation
 
-        if is_agent_file(path):
+        # An agent file (an internal run too) is never read as a session (§9 H4).
+        if path.name.startswith("agent-"):
             owner = owner_of(path)
-            return read_agent_conversation(*owner, cached=False) if owner else None
+            conv = read_agent_conversation(*owner, cached=False) if owner else None
+            if conv is not None and owner[1].is_internal:
+                conv["internal_kind"] = owner[1].internal_kind
+            return conv
         return self._store._load_claude_code_for_index(path)
 
     def archive_sync(self, ctx: SyncContext) -> SyncReport | None:

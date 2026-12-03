@@ -34,8 +34,9 @@ class CoworkAdapter:
     def watch_roots(self) -> list[WatchRoot]:
         # The local root only: the remote archive changes through the fetch.
         # The sidecar (``local_<id>.json``, a sibling of the session folder)
-        # holds the title and the archive state.
-        return [WatchRoot(self._store.cowork_root, ("audit.jsonl", "local_*.json"), create=True)]
+        # holds the title and the archive state. An inner agent transcript is
+        # its own index entry (issue #46).
+        return [WatchRoot(self._store.cowork_root, ("audit.jsonl", "local_*.json", "agent-*.jsonl"), create=True)]
 
     def discover(self) -> list[Path]:
         return self._store._discover_cowork()
