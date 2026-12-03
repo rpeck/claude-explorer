@@ -19,7 +19,6 @@ from .cc_subagents import (
     agent_display_name,
     discover_agents,
     evidence_revision,
-    find_agent,
     is_valid_agent_id,
     iter_agent_files,
     owner_of,
@@ -53,7 +52,10 @@ from .models import (
     PeerGraph,
     PeerGraphMessage,
     PeerGraphSession,
+    StepsPage,
     SubagentFound,
+    SubagentGraph,
+    SubagentNode,
     SubagentSummary,
 )
 from .parsing import parse_datetime as _parse_datetime
@@ -117,6 +119,19 @@ _DETAIL_DICT_CACHE_LOCK = threading.RLock()
 # The facts are reused while the revision holds; the enriched dict while the base is the same.
 _ENRICHED_CACHE: OrderedDict[tuple[Any, Any, str], tuple[dict, str, dict, dict]] = OrderedDict()
 
+# Issue #46 (P1-13): Claude Code steps pages, per locator and page, under the evidence revision:
+# ``(uuid, agent_id, session file, cursor, limit, from_end, batch) -> (revision, page)``.
+_STEPS_CACHE: OrderedDict[tuple[Any, ...], tuple[str, StepsPage | None]] = OrderedDict()
+_STEPS_CACHE_MAX = 64
+
+# Issue #46 (P1-13): Codex and Cowork graphs, under their revision (the Codex threads
+# token; the Cowork audit file and inner sessions): ``(uuid, source) -> (revision, graph)``.
+_SOURCE_GRAPH_CACHE: OrderedDict[tuple[str, str], tuple[str, SubagentGraph | None]] = OrderedDict()
+_SOURCE_GRAPH_CACHE_MAX = 32
+
+#: The agent route's title of an internal run (ui-words.md).
+_INTERNAL_TITLES = {"compact": "Compaction", "aside_question": "Side question"}
+
 
 def _agent_key(path: Path) -> tuple[str, str]:
     """An agent file's identity across roots: its session (or project) and its path under it.
@@ -130,6 +145,48 @@ def _agent_key(path: Path) -> tuple[str, str]:
     return (path.parent.name, path.name)
 
 
+def _node_named(graph: SubagentGraph, name: str | None) -> SubagentNode | SubagentGraph | None:
+    """The node (or workflow run) that ``?resolve=`` names; the graph itself for none or its root."""
+    if name is None or name == graph.session_uuid:
+        return graph
+    node = next((n for n in graph.agents if n.id == name), None)
+    if node is not None:
+        return node
+    return graph if any(w.run_id == name for w in graph.workflows) else None
+
+
+def _cc_node(session_file: Path, agent_id: str) -> SubagentNode | None:
+    """The agent's node in its session's graph, with its callers read (cached per revision)."""
+    from .cc_subagent_graph import resolve
+    from .fork_links import LinkIndex
+
+    graph = resolve(session_file, agent_id, links=LinkIndex(()))  # an agent page needs no fork nodes
+    return next((n for n in graph.agents if n.id == agent_id), None)
+
+
+def _with_node(detail: ConversationDetail, node: SubagentNode | None) -> ConversationDetail:
+    """The agent route's facts from the graph node: the invocations and the transcript state."""
+    detail.transcript_state = node.transcript_state if node is not None else "present"
+    if node is not None:
+        detail.invocations = list(node.invocations)
+    return detail
+
+
+def _cached_graph(key: tuple[str, str], revision: str, build: Any) -> SubagentGraph | None:
+    """The graph under ``key`` while ``revision`` holds; else ``build()``, remembered."""
+    with _DETAIL_DICT_CACHE_LOCK:
+        hit = _SOURCE_GRAPH_CACHE.get(key)
+    if hit is not None and hit[0] == revision:
+        return hit[1]
+    graph = build()
+    with _DETAIL_DICT_CACHE_LOCK:
+        _SOURCE_GRAPH_CACHE[key] = (revision, graph)
+        _SOURCE_GRAPH_CACHE.move_to_end(key)
+        while len(_SOURCE_GRAPH_CACHE) > _SOURCE_GRAPH_CACHE_MAX:
+            _SOURCE_GRAPH_CACHE.popitem(last=False)
+    return graph
+
+
 def invalidate_detail_dict_cache(uuid: str | None = None) -> None:
     """Drop one (or all) entries from the detail-dict cache.
 
@@ -137,7 +194,7 @@ def invalidate_detail_dict_cache(uuid: str | None = None) -> None:
     and the CC watcher when it detects out-of-band file changes).
     """
     with _DETAIL_DICT_CACHE_LOCK:
-        for cache in (_DETAIL_DICT_CACHE, _ENRICHED_CACHE):
+        for cache in (_DETAIL_DICT_CACHE, _ENRICHED_CACHE, _STEPS_CACHE, _SOURCE_GRAPH_CACHE):
             for key in [k for k in cache if uuid is None or k[0] == uuid]:
                 del cache[key]
 
@@ -1435,25 +1492,39 @@ class ConversationStore:
     def _claude_code_session_path(self, uuid: str) -> Path | None:
         return next(iter(self._claude_code_session_paths(uuid)), None)
 
-    def find_agent(self, uuid: str, agent_id: str) -> tuple[Path, AgentFile] | None:
+    def find_agent(
+        self, uuid: str, agent_id: str, *, internal: bool = False
+    ) -> tuple[Path, AgentFile] | None:
         """``(session file, agent)`` of the Claude Code session ``uuid``, through discovery.
 
-        A live session can have lost an agent file that its archive copy keeps.
+        Internal runs only with ``internal``. A live session can have lost an
+        agent file that its archive copy keeps.
         """
         if not is_valid_agent_id(agent_id):
             return None
         for session_file in self._claude_code_session_paths(uuid):
-            agent = find_agent(session_file, agent_id)
+            agent = next((a for a in discover_agents(session_file, include_internal=internal)
+                          if a.agent_id == agent_id), None)
             if agent is not None:
                 return session_file, agent
         return None
 
-    def get_agent_conversation(self, uuid: str, agent_id: str) -> ConversationDetail | None:
-        """The agent transcript as a ``ConversationDetail`` with ``uuid`` = the session's."""
+    def get_agent_conversation(
+        self, uuid: str, agent_id: str, *, internal: bool = False
+    ) -> ConversationDetail | None:
+        """The agent transcript as a ``ConversationDetail`` with ``uuid`` = the session's.
+
+        ``internal=True`` is the agent route's and the export's view (issue #46,
+        P1-13): internal runs open too (``is_internal``, the kind as the title),
+        a ghost of the graph opens with ``transcript_state: "missing"`` and no
+        messages, and the detail carries the graph node's invocations. MCP keeps
+        the default until it follows the toggle (P1-28b).
+        """
         clear_label_memo()
-        found = self.find_agent(uuid, agent_id)
+        found = self.find_agent(uuid, agent_id, internal=internal)
         if found is None:
-            return self._get_cowork_agent_conversation(uuid, agent_id)
+            detail = self._get_cowork_agent_conversation(uuid, agent_id, internal=internal)
+            return detail if detail is not None or not internal else self._ghost_detail(uuid, agent_id)
         session_file, agent = found
         data = read_agent_conversation(session_file, agent)
         if data is None:
@@ -1461,11 +1532,64 @@ class ConversationStore:
         detail = self._build_detail_from_data(data, agent.path, None)
         link_detail_model(detail, self._peer_links(detail.uuid, detail.agent_id, detail.source))
         detail.state = self.state_for(detail.source, detail.updated_at, agent.path, None)
+        if internal:
+            _with_node(detail, _cc_node(session_file, agent_id))
+            if agent.is_internal:
+                detail.is_internal, detail.internal_kind = True, agent.internal_kind
+                detail.name = _INTERNAL_TITLES.get(agent.internal_kind or "", detail.name)
         return detail
 
-    def get_agent_conversation_dict(self, uuid: str, agent_id: str) -> dict[str, Any] | None:
+    def _ghost_detail(self, uuid: str, agent_id: str) -> ConversationDetail | None:
+        """A ghost of the session's graph: an agent whose transcript is not on disk (A11)."""
+        from .cc_subagent_graph import build_graph
+        from .cc_subagents import _session_cwd
+        from .fork_links import LinkIndex
+
+        for session_file in self._claude_code_session_paths(uuid):
+            # The cached graph: an unknown id reads no agent transcript (D3).
+            graph = build_graph(session_file, LinkIndex(()))
+            node = next((n for n in graph.agents if n.id == agent_id), None)
+            if node is not None and node.kind == "ghost":
+                return self._ghost_from_node(uuid, node, "CLAUDE_CODE", _session_cwd(session_file))
+        for session_dir, _graph, node in self._cowork_nodes(uuid, agent_id):
+            if node.kind == "ghost":
+                from .cowork_reader import read_session_sidecar
+
+                return self._ghost_from_node(uuid, node, "CLAUDE_COWORK", read_session_sidecar(session_dir).get("cwd"))
+        return None
+
+    def _ghost_from_node(
+        self, uuid: str, node: SubagentNode, source: str, cwd: str | None
+    ) -> ConversationDetail:
+        when = node.started_at or node.last_write_at
+        stamp = when.isoformat() if when else None
+        detail = self._build_detail_from_data({
+            "uuid": uuid, "source": source, "agent_id": node.id, "agent_description": node.description,
+            "name": node.description or node.title or f"Agent {node.id}",
+            "created_at": stamp, "updated_at": stamp, "project_path": cwd or None, "chat_messages": [],
+        }, None, None)
+        return _with_node(detail, node)
+
+    def _cowork_nodes(self, uuid: str, agent_id: str) -> list[tuple[Path, SubagentGraph, SubagentNode]]:
+        """``(session folder, graph, node)`` of ``agent_id`` in each copy of the Cowork session ``uuid``."""
+        from .cowork_reader import find_cowork_session_dirs
+        from .cowork_subagents import graph_of_session_dir
+
+        out = []
+        for session_dir in find_cowork_session_dirs(
+            self.cowork_root, self.remote_cowork_root, uuid, self._cowork_archive_roots()
+        ):
+            graph = graph_of_session_dir(session_dir, uuid)
+            node = next((n for n in graph.agents if n.id == agent_id), None)
+            if node is not None:
+                out.append((session_dir, graph, node))
+        return out
+
+    def get_agent_conversation_dict(
+        self, uuid: str, agent_id: str, *, internal: bool = False
+    ) -> dict[str, Any] | None:
         """:meth:`get_agent_conversation` as JSON, with the subagent refs of its own calls."""
-        detail = self.get_agent_conversation(uuid, agent_id)
+        detail = self.get_agent_conversation(uuid, agent_id, internal=internal)
         return self._enrich(detail.model_dump(mode="json")) if detail is not None else None
 
     def _enrich(self, detail: dict[str, Any]) -> dict[str, Any]:
@@ -1527,8 +1651,13 @@ class ConversationStore:
                 _ENRICHED_CACHE.popitem(last=False)
         return out
 
-    def _get_cowork_agent_conversation(self, uuid: str, agent_id: str) -> ConversationDetail | None:
-        """A Cowork subagent's transcript (issue #46): its inline rows, or its inner transcript."""
+    def _get_cowork_agent_conversation(
+        self, uuid: str, agent_id: str, *, internal: bool = False
+    ) -> ConversationDetail | None:
+        """A Cowork subagent's transcript (issue #46): its inline rows, or its inner transcript.
+
+        ``internal``: the route's view, with the graph node's facts (see :meth:`get_agent_conversation`).
+        """
         from .cowork_reader import find_cowork_session_dirs
         from .cowork_subagents import read_cowork_agent
 
@@ -1542,7 +1671,119 @@ class ConversationStore:
                 audit = session_dir / "audit.jsonl"
                 detail = self._build_detail_from_data(data, audit, None)
                 detail.state = self.state_for(detail.source, detail.updated_at, audit, None)
+                if internal:
+                    from .cowork_subagents import graph_of_session_dir
+
+                    node = next((n for n in graph_of_session_dir(session_dir, uuid).agents
+                                 if n.id == agent_id), None)
+                    _with_node(detail, node)
+                    if node is not None and node.kind == "internal":
+                        detail.is_internal, detail.internal_kind = True, node.internal_kind
+                        detail.name = _INTERNAL_TITLES.get(node.internal_kind or "", detail.name)
                 return detail
+        return None
+
+    # ----- Subagent graph and steps (issue #46, P1-13) -----
+
+    def subagent_graph(
+        self, uuid: str, resolve: str | None = None, *, links: Any = None
+    ) -> SubagentGraph | None:
+        """The ``SubagentGraph`` of the conversation ``uuid``; None when it is unknown,
+        or when ``resolve`` names no node of its graph.
+
+        Claude Code: the cached graph (evidence revision, P1-10); ``resolve``
+        reads the ancestry of that agent (P1-08). Codex: any thread of a tree
+        gives its root's graph. Cowork: the session folder's graph. Desktop:
+        an empty graph (the source has no subagents).
+
+        ``links``: the ``fork_links.LinkIndex`` for the fork and continuation
+        nodes. P1-29 passes the store's index; None reads the evidence of the
+        session's project folder (Claude Code).
+        """
+        from . import cc_subagent_graph as ccg
+
+        session_file = self._claude_code_session_path(uuid)
+        if session_file is not None:
+            graph = ccg.build_graph(session_file, links)
+            node = _node_named(graph, resolve)
+            if node is None:
+                return None
+            if isinstance(node, SubagentNode) and node.locator.agent_id == resolve:
+                return ccg.resolve(session_file, resolve, links)
+            return graph
+        graph = self._codex_or_cowork_graph(uuid)
+        if graph is None:
+            if self._find_desktop(uuid) is None:
+                return None
+            graph = SubagentGraph(session_uuid=uuid, source="CLAUDE_AI")
+        return graph if _node_named(graph, resolve) is not None else None
+
+    def _codex_or_cowork_graph(self, uuid: str) -> SubagentGraph | None:
+        from .cc_subagent_enrich import cowork_revision
+        from .codex.subagents import build_codex_graph
+        from .cowork_reader import find_cowork_session_dirs
+        from .cowork_subagents import build_cowork_graph
+
+        codex = get_adapter_or_none("CODEX", self)
+        if codex is not None:
+            # Any thread file write changes the token; a tree's graph reads several threads.
+            graph = _cached_graph((uuid, "CODEX"), codex._threads_token(),  # type: ignore[attr-defined]
+                                  lambda: build_codex_graph(codex, uuid))  # type: ignore[arg-type]
+            if graph is not None:
+                return graph
+        cowork = get_adapter_or_none("CLAUDE_COWORK", self)
+        if cowork is None:
+            return None
+        # The candidate folders and their stamps: a cache hit opens no file. Only a miss
+        # runs find(), which reads the copies to pick the one the list shows.
+        dirs = find_cowork_session_dirs(self.cowork_root, self.remote_cowork_root, uuid,
+                                        self._cowork_archive_roots())
+        if not dirs:
+            return None
+        revision = "|".join(f"{d}:{cowork_revision(d)}" for d in dirs)
+        return _cached_graph((uuid, "CLAUDE_COWORK"), revision,
+                             lambda: build_cowork_graph(cowork, uuid))  # type: ignore[arg-type]
+
+    def steps_page(
+        self, uuid: str, agent_id: str | None = None, *, cursor: str | None = None,
+        limit: int = 50, from_end: bool = False, batch: str | None = None,
+    ) -> StepsPage | None:
+        """One page of the tool calls of ``agent_id`` (None = the conversation's own calls).
+
+        None when the conversation or the agent is unknown, or the source has no
+        steps (Desktop). A Codex thread is a conversation: it has no ``agent_id``.
+        Raises ValueError on a bad cursor.
+        """
+        from . import cc_steps
+
+        kw = {"cursor": cursor, "limit": limit, "from_end": from_end, "batch": batch}
+        paths = self._claude_code_session_paths(uuid)
+        if paths:
+            for session_file in paths if agent_id is not None else paths[:1]:
+                key = (uuid, agent_id, str(session_file), cursor, limit, from_end, batch)
+                revision = evidence_revision(session_file)
+                with _DETAIL_DICT_CACHE_LOCK:
+                    hit = _STEPS_CACHE.get(key)
+                if hit is not None and hit[0] == revision:
+                    page = hit[1]
+                else:
+                    page = cc_steps.cc_steps(session_file, agent_id, **kw)  # type: ignore[arg-type]
+                    with _DETAIL_DICT_CACHE_LOCK:
+                        _STEPS_CACHE[key] = (revision, page)
+                        _STEPS_CACHE.move_to_end(key)
+                        while len(_STEPS_CACHE) > _STEPS_CACHE_MAX:
+                            _STEPS_CACHE.popitem(last=False)
+                if page is not None:
+                    return page
+            return None
+        codex = get_adapter_or_none("CODEX", self)
+        hit = codex.find(uuid) if codex is not None else None
+        if hit is not None:
+            return cc_steps.codex_steps(hit[0], **kw) if agent_id is None else None  # type: ignore[arg-type]
+        cowork = get_adapter_or_none("CLAUDE_COWORK", self)
+        hit = cowork.find(uuid) if cowork is not None else None
+        if hit is not None:
+            return cc_steps.cowork_steps(hit[1].parent, agent_id, **kw)  # type: ignore[arg-type]
         return None
 
     def get_agent_conversations_raw(self, source: SourceFilter = "all") -> list[dict[str, Any]]:

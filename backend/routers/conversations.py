@@ -4,12 +4,15 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
+from ..cc_steps import DEFAULT_LIMIT
 from ..cc_subagents import AGENT_ID_PATTERN
 from ..deps import get_store
 from ..models import (
     ConversationDetail,
     ConversationListItem,
     ConversationTree,
+    StepsPage,
+    SubagentGraph,
 )
 from ..responses import OrjsonResponse
 from ..sources.ids import SourceFilter
@@ -124,10 +127,62 @@ async def get_conversation(
 
 
 @router.get(
+    "/{uuid}/subagents",
+    response_model=SubagentGraph,
+    response_class=OrjsonResponse,
+    summary="Get the subagent graph of a conversation",
+)
+async def get_subagent_graph(
+    uuid: str,
+    resolve: str | None = Query(
+        None, pattern=AGENT_ID_PATTERN,
+        description="A node (agent id, workflow run id, Codex thread uuid) whose ancestry to read",
+    ),
+    store: ConversationStore = Depends(get_store),
+) -> OrjsonResponse:
+    """Issue #46 (P1-13): the ``SubagentGraph`` of the session.
+
+    Any Codex thread of a tree gives its root's graph; Desktop gives an empty
+    graph. ``resolve`` must name a node of this graph (else 404): the agent is
+    found through the graph, never from a path built from the request.
+    """
+    # P1-29: pass the store's fork-link index here (links=...); None reads the project folder.
+    graph = store.subagent_graph(uuid, resolve, links=None)
+    if graph is None:
+        raise HTTPException(status_code=404, detail="Conversation or agent not found")
+    return OrjsonResponse(content=graph.model_dump(mode="json"))
+
+
+@router.get(
+    "/{uuid}/steps",
+    response_model=StepsPage,
+    response_class=OrjsonResponse,
+    summary="Get one page of the tool calls of a conversation or one of its agents",
+)
+async def get_steps(
+    uuid: str,
+    agent_id: str | None = Query(None, pattern=AGENT_ID_PATTERN, description="The agent; none = the root's own calls"),
+    cursor: str | None = Query(None, max_length=32, description="A page's cursor_before or cursor_after"),
+    limit: int = Query(DEFAULT_LIMIT, description="Items per page (1 to 200)"),
+    from_: Literal["end"] | None = Query(None, alias="from", description="end: the last page first"),
+    batch: str | None = Query(None, max_length=200, description="Page the calls of this one batch (parallel_group)"),
+    store: ConversationStore = Depends(get_store),
+) -> OrjsonResponse:
+    """Issue #46 (P1-13): the ``StepsPage`` (models.md §4.12-§4.14). A bad cursor is 400."""
+    try:
+        page = store.steps_page(uuid, agent_id, cursor=cursor, limit=limit, from_end=from_ == "end", batch=batch)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Bad steps cursor") from None
+    if page is None:
+        raise HTTPException(status_code=404, detail="Conversation or agent not found")
+    return OrjsonResponse(content=page.model_dump(mode="json"))
+
+
+@router.get(
     "/{uuid}/subagents/{agent_id}",
     response_model=ConversationDetail,
     response_class=OrjsonResponse,
-    summary="Get one subagent transcript of a Claude Code session",
+    summary="Get one subagent transcript (or internal run, or ghost) of a session",
 )
 async def get_subagent_transcript(
     uuid: str,
@@ -137,11 +192,12 @@ async def get_subagent_transcript(
     """Issue #96: the agent transcript, ``ConversationDetail``-shaped.
 
     ``uuid`` is the session's and ``agent_id`` is set (plan §4.5). The agent
-    is found only through the session's discovery, never from a path built
-    from the request; an unknown agent, or a file outside the session's
-    project directory, gives 404.
+    is found only through the session's discovery and graph, never from a
+    path built from the request; an unknown agent, or a file outside the
+    session's project directory, gives 404. Issue #46: an internal run opens
+    with ``is_internal``; a ghost gives 200 with ``transcript_state: "missing"``.
     """
-    detail = store.get_agent_conversation_dict(uuid, agent_id)
+    detail = store.get_agent_conversation_dict(uuid, agent_id, internal=True)
     if detail is None:
         raise HTTPException(status_code=404, detail="Subagent transcript not found")
     return OrjsonResponse(content=detail)

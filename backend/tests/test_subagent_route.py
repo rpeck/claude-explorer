@@ -4,8 +4,9 @@
   ``agent_id`` and ``agent_description`` are set (plan #46 §4.5, Step 1.2).
 * ``agent_id`` must match ``^[A-Za-z0-9_-]{1,64}$``, else 422.
 * The route finds the agent only through discovery, never by a path built
-  from the request: an unknown id, an internal run, an agent of another
-  session, and a symlink outside the project give 404.
+  from the request: an unknown id, an agent of another session, and a
+  symlink outside the project give 404. Issue #46 (P1-13, IR3): an internal
+  run opens, with ``is_internal`` and its kind.
 * Code Mode runs fold as in a session.
 * The export routes take ``agent_id`` and export the agent transcript.
 
@@ -221,13 +222,18 @@ def test_the_longest_valid_id_reaches_the_lookup(client: Any) -> None:
     assert _get(client, SESSION, "a" * 64).status_code == 404
 
 
-@pytest.mark.parametrize("agent", ["aunknown0000096", COMPACT_RUN, ASIDE_RUN, ESCAPE_AGENT,
+@pytest.mark.parametrize("agent", ["aunknown0000096", ESCAPE_AGENT,
                                    OTHER_LEGACY_AGENT, NO_OWNER_LEGACY_AGENT],
-                         ids=["unknown", "compact-run", "aside-run", "symlink-outside", "other-session",
-                              "no-owner"])
+                         ids=["unknown", "symlink-outside", "other-session", "no-owner"])
 def test_an_agent_that_discovery_does_not_list_is_404(client: Any, agent: str) -> None:
     _route_works(client)
     assert _get(client, SESSION, agent).status_code == 404
+
+
+@pytest.mark.parametrize(("run", "kind"), [(COMPACT_RUN, "compact"), (ASIDE_RUN, "aside_question")])
+def test_an_internal_run_opens_with_its_kind(client: Any, run: str, kind: str) -> None:
+    detail = _detail(client, SESSION, run)
+    assert (detail.agent_id, detail.is_internal, detail.internal_kind) == (run, True, kind)
 
 
 def test_an_agent_of_another_session_is_404_under_this_session(client: Any) -> None:
