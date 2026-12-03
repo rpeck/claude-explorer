@@ -72,7 +72,7 @@ beforeEach(() => {
     http.patch('/api/preferences', () => HttpResponse.json({ version: 1, data: {} })),
     http.get('/api/conversations', () => HttpResponse.json([])),
     http.get('/api/orgs', () => HttpResponse.json([])),
-    http.get('/api/bookmarks', () => HttpResponse.json([])),
+    http.get('/api/bookmarks', () => HttpResponse.json({ bookmarks: [] })),
   )
 })
 

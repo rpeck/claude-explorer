@@ -159,7 +159,7 @@ export function textOf(container: HTMLElement): string {
 /** Stub the routes that the providers call, so MSW never errors. */
 export function installQuietHandlers() {
   server.use(
-    http.get('/api/bookmarks', () => HttpResponse.json([])),
+    http.get('/api/bookmarks', () => HttpResponse.json({ bookmarks: [] })),
     http.get('/api/preferences', () => HttpResponse.json({ version: 1, data: {} })),
     http.patch('/api/preferences', () => HttpResponse.json({ version: 1, data: {} })),
   )
