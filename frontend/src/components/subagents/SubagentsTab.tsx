@@ -1,8 +1,10 @@
 /**
  * The Subagents tab of the Activity page (issue #46; UX.md §23 "Subagents
  * tab"). P1-18 builds the session scope: the controls and the Tree. P1-19
- * draws the Graph, P1-21 the list scope. Without `center`, or with
- * `scope=list`, the tab shows the list scope.
+ * draws the Graph, P1-21 the list scope (ListActivityView). Without
+ * `center`, or with `scope=list`, the tab shows the list scope. The scope
+ * switch ("This session", "This list") pushes a history entry; "This list"
+ * drops `focus` and keeps the center.
  *
  * - A Desktop center shows "Activity is not available for this source" and
  *   sends no graph request (AT3). The source comes from the loaded list;
@@ -13,17 +15,21 @@
  *   stored value gives the default (Subagents on, Tool calls off, and R18:
  *   the Graph for 50 agents or fewer, the Tree above). A saved view wins.
  */
-import { useCallback } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
+import { useSettings } from '@/contexts/SettingsContext'
+import { ListEmptyState } from '@/components/conversation/ConversationList'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { buildActivityHref } from '@/lib/activityUrl'
 import { queryKeys } from '@/lib/queryClient'
 import type { ConversationSource, SubagentNode } from '@/lib/types'
-import { useConversationListView } from '@/hooks/useConversationListView'
+import { useConversationListView, type ConversationListView } from '@/hooks/useConversationListView'
+import { useSetListProjectFilter } from '@/hooks/useUrlFilters'
 import { usePreferences } from '@/hooks/usePreferences'
 import { useSubagentGraph } from '@/hooks/useSubagentGraph'
-import { ActivityControls } from './ActivityControls'
+import { ActivityControls, ScopeSwitch, SHOW_SUBAGENTS_PREF, SHOW_TOOL_CALLS_PREF, type SubagentsScope } from './ActivityControls'
+import { ListActivityView } from './ListActivityView'
 import { AgentGraph } from './AgentGraph'
 import { AgentTree } from './AgentTree'
 import { nodeHref } from './agentTreeModel'
@@ -37,16 +43,50 @@ export interface SubagentsTabProps {
 }
 
 const SUBAGENTS_VIEW_PREF = 'activity:subagentsView'
-const SHOW_SUBAGENTS_PREF = 'activity:showSubagents'
-const SHOW_TOOL_CALLS_PREF = 'activity:showToolCalls'
 
 export function SubagentsTab({ center, scope, focus }: SubagentsTabProps) {
   const session = center !== null && scope !== 'list'
+  const navigate = useNavigate()
+  const onScopeChange = useCallback(
+    (next: SubagentsScope) => navigate(buildActivityHref({ tab: 'subagents', center, scope: next === 'list' ? 'list' : null })),
+    [navigate, center],
+  )
   return (
     <div data-testid="subagents-tab" data-scope={session ? 'session' : 'list'} className="min-h-0 flex-1 overflow-auto">
-      {session && <SessionScope center={center} focus={focus} />}
+      {session ? <SessionScope center={center} focus={focus} onScopeChange={onScopeChange} /> : <ListScope center={center} onScopeChange={onScopeChange} />}
     </div>
   )
+}
+
+/** The list scope: the shared list view's rows, read once here and passed down as props. */
+function ListScope({ center, onScopeChange }: { center: string | null; onScopeChange: (s: SubagentsScope) => void }) {
+  const list = useConversationListView()
+  const navigate = useNavigate()
+  const onOpenSession = useCallback((uuid: string) => navigate(`/conversations/${uuid}`), [navigate])
+  if (!list || list.isLoading || list.error || !list.ordered) {
+    return (
+      <div className="flex flex-col gap-3">
+        <ScopeSwitch scope="list" hasCenter={center !== null} onScopeChange={onScopeChange} />
+        {list?.error ? <p className="text-sm text-red-500">Failed to load conversations</p> : <p className="text-xs text-zinc-500">Loading…</p>}
+      </div>
+    )
+  }
+  return (
+    <ListActivityView
+      conversations={list.ordered}
+      folders={list.folders}
+      center={center}
+      onOpenSession={onOpenSession}
+      empty={list.ordered.length === 0 ? <ListScopeEmpty view={list} /> : null}
+    />
+  )
+}
+
+/** The Conversation List's empty states, with the clear actions of the sidebar. */
+function ListScopeEmpty({ view }: { view: ConversationListView }) {
+  const { setListRecentOnly } = useSettings()
+  const setListProjectFilter = useSetListProjectFilter()
+  return <ListEmptyState view={view} onShowAllProjects={() => setListProjectFilter({})} onShowOlder={() => setListRecentOnly(false)} />
 }
 
 function useCenterSource(center: string): { source: ConversationSource | undefined; settled: boolean } {
@@ -63,7 +103,7 @@ function useCenterSource(center: string): { source: ConversationSource | undefin
   return { source, settled: source !== undefined || detail.isError }
 }
 
-function SessionScope({ center, focus }: { center: string; focus: string | null }) {
+function SessionScope({ center, focus, onScopeChange }: { center: string; focus: string | null; onScopeChange: (s: SubagentsScope) => void }) {
   const navigate = useNavigate()
   const { source, settled } = useCenterSource(center)
   const unsupported = source === 'CLAUDE_AI'
@@ -79,15 +119,22 @@ function SessionScope({ center, focus }: { center: string; focus: string | null 
   const onFocus = useCallback((id: string | null) => navigate(buildActivityHref({ tab: 'subagents', center, focus: id })), [navigate, center])
   const onShowCalls = useCallback(() => setShowToolCalls(true), [setShowToolCalls])
 
+  // Without a graph, the scope switch shows alone, so "This list" stays reachable.
+  const alone = (note: ReactNode) => (
+    <div className="flex flex-col gap-3">
+      <ScopeSwitch scope="session" hasCenter onScopeChange={onScopeChange} />
+      {note}
+    </div>
+  )
   if (unsupported) {
-    return (
+    return alone(
       <p data-testid="activity-unavailable" className="text-sm text-zinc-500">
         Activity is not available for this source
-      </p>
+      </p>,
     )
   }
-  if (isError) return <p className="text-xs text-red-600">Could not load the subagents.</p>
-  if (!graph) return <p className="text-xs text-zinc-500">Loading…</p>
+  if (isError) return alone(<p className="text-xs text-red-600">Could not load the subagents.</p>)
+  if (!graph) return alone(<p className="text-xs text-zinc-500">Loading…</p>)
 
   const view = rawView === 'graph' || rawView === 'tree' ? rawView : graph.agents.length <= GRAPH_DEFAULT_MAX_AGENTS ? 'graph' : 'tree'
   const props = {
@@ -102,6 +149,9 @@ function SessionScope({ center, focus }: { center: string; focus: string | null 
   return (
     <div className="flex flex-col gap-3">
       <ActivityControls
+        scope="session"
+        hasCenter
+        onScopeChange={onScopeChange}
         view={view}
         onViewChange={setView}
         showSubagents={showSubagents}

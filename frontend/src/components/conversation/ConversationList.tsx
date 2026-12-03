@@ -146,6 +146,81 @@ function StandaloneConversationList({
   return <ConversationListBody view={view} onShowAllProjects={onShowAllProjects} onShowOlder={onShowOlder} />
 }
 
+/**
+ * The empty states of the shared list view: every row hidden by a filter
+ * (with the clear actions that apply), or no conversations. The Conversation
+ * List and the Activity page's list scope (issue #46 P1-21) both show it.
+ */
+export function ListEmptyState({
+  view,
+  onShowAllProjects,
+  onShowOlder,
+}: {
+  view: ConversationListView
+  onShowAllProjects?: () => void
+  onShowOlder?: () => void
+}) {
+  const { inventory } = view
+  const { searchQuery, projectSlug, projectPath, recentHours, titleFilter } = view.params
+  const { filtersState, setActiveId } = useFilters()
+  // Whether an active filter is currently constraining the list (used for
+  // the "all hidden by filter" empty-state copy).
+  const activeNode = filtersState.activeId ? filtersState.nodes[filtersState.activeId] : null
+  const hasActiveFilter = Boolean(activeNode && activeNode.enabled)
+  // The loaded rows that the typed search keeps: the other filters hid them.
+  const totalLoaded = inventory?.filter((c) => matchesSearch(c, searchQuery)).length ?? 0
+  const hiddenBy = [
+    hasActiveFilter && `filter "${activeNode?.name}"`,
+    titleFilter && 'a URL title filter',
+    projectSlug && `project=${projectSlug}`,
+    projectPath && `path=${projectPath}`,
+    recentHours != null && `last ${recentLabel(true, recentHours)}`,
+  ].filter(Boolean)
+  if (totalLoaded > 0 && hiddenBy.length > 0) {
+    const buttonClass =
+      'rounded border border-zinc-300 bg-white px-3 py-1 text-xs hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800'
+    return (
+      <div className="p-4 text-sm text-zinc-600 dark:text-zinc-400">
+        <div className="mb-2">
+          All {totalLoaded} conversations hidden by {hiddenBy.join(' and ')}.
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {hasActiveFilter && (
+            <button type="button" onClick={() => setActiveId(null)} className={buttonClass}>
+              Clear active filter
+            </button>
+          )}
+          {(projectSlug || projectPath) && onShowAllProjects && (
+            <button
+              type="button"
+              onClick={onShowAllProjects}
+              className={buttonClass}
+              data-testid="list-empty-clear-project"
+            >
+              Show all projects
+            </button>
+          )}
+          {recentHours != null && onShowOlder && (
+            <button
+              type="button"
+              onClick={onShowOlder}
+              className={buttonClass}
+              data-testid="list-empty-show-older"
+            >
+              Show older sessions
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className="p-4 text-sm text-zinc-500">
+      {searchQuery ? 'No conversations found' : 'No conversations yet'}
+    </div>
+  )
+}
+
 function ConversationListBody({
   view,
   onShowAllProjects,
@@ -155,8 +230,7 @@ function ConversationListBody({
   onShowAllProjects?: () => void
   onShowOlder?: () => void
 }) {
-  const { rows: conversations, inventory, folders, ordered, isLoading, error } = view
-  const { searchQuery, projectSlug, projectPath, recentHours, titleFilter } = view.params
+  const { rows: conversations, folders, ordered, isLoading, error } = view
   const { uuid: selectedUuid } = useParams()
   const navigate = useNavigate()
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
@@ -171,12 +245,7 @@ function ConversationListBody({
     (conv: ConvListItem) => navigate(buildActivityHref({ tab: 'subagents', center: conv.uuid })),
     [navigate],
   )
-  const { filtersState, setActiveId } = useFilters()
   const { scope: pinScope } = useSearchPin()
-  // Whether an active filter is currently constraining the list (used for
-  // the "all hidden by filter" empty-state copy).
-  const activeNode = filtersState.activeId ? filtersState.nodes[filtersState.activeId] : null
-  const hasActiveFilter = Boolean(activeNode && activeNode.enabled)
 
   // The pin is not a filter: it only dims the rows outside its scope.
   const isInScope = (conv: ConvListItem): boolean => {
@@ -234,58 +303,7 @@ function ConversationListBody({
   }
 
   if (!conversations || conversations.length === 0) {
-    // The loaded rows that the typed search keeps: the other filters hid them.
-    const totalLoaded = inventory?.filter((c) => matchesSearch(c, searchQuery)).length ?? 0
-    const hiddenBy = [
-      hasActiveFilter && `filter "${activeNode?.name}"`,
-      titleFilter && 'a URL title filter',
-      projectSlug && `project=${projectSlug}`,
-      projectPath && `path=${projectPath}`,
-      recentHours != null && `last ${recentLabel(true, recentHours)}`,
-    ].filter(Boolean)
-    if (totalLoaded > 0 && hiddenBy.length > 0) {
-      const buttonClass =
-        'rounded border border-zinc-300 bg-white px-3 py-1 text-xs hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800'
-      return (
-        <div className="p-4 text-sm text-zinc-600 dark:text-zinc-400">
-          <div className="mb-2">
-            All {totalLoaded} conversations hidden by {hiddenBy.join(' and ')}.
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {hasActiveFilter && (
-              <button type="button" onClick={() => setActiveId(null)} className={buttonClass}>
-                Clear active filter
-              </button>
-            )}
-            {(projectSlug || projectPath) && onShowAllProjects && (
-              <button
-                type="button"
-                onClick={onShowAllProjects}
-                className={buttonClass}
-                data-testid="list-empty-clear-project"
-              >
-                Show all projects
-              </button>
-            )}
-            {recentHours != null && onShowOlder && (
-              <button
-                type="button"
-                onClick={onShowOlder}
-                className={buttonClass}
-                data-testid="list-empty-show-older"
-              >
-                Show older sessions
-              </button>
-            )}
-          </div>
-        </div>
-      )
-    }
-    return (
-      <div className="p-4 text-sm text-zinc-500">
-        {searchQuery ? 'No conversations found' : 'No conversations yet'}
-      </div>
-    )
+    return <ListEmptyState view={view} onShowAllProjects={onShowAllProjects} onShowOlder={onShowOlder} />
   }
 
   // Toggle group collapse
