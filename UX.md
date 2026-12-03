@@ -736,6 +736,9 @@ both ways, for Claude Code and Codex (`ConversationLinkRows` in
 - A Codex subagent thread links to its parent through the breadcrumb
   above its title (§19), not through these rows. The rows replace the
   Codex "Parent:" and "Forks and subagents:" rows of 1.2.0.
+- **Until the backend sends `fork_of` and `forks` (P1-29),** a Codex
+  thread keeps the old "Parent:" and "Forks and subagents:" rows. The two
+  kinds of row never show together.
 
 When Explorer can rebuild the history of a compaction, a rollback, or a
 history base, the session shows no "incomplete:" notice for it. A

@@ -180,10 +180,10 @@ describe('G9: agent blocks do not re-render on a context flip', () => {
     await act(async () => c().search.toggle())
     await act(async () => c().search.setContextSize(c().search.contextSize === 'full' ? 'snippet' : 'full'))
     await act(async () => c().bookmarks.reload())
+    // Each flip reached the context subscribers. Wait for it: the bookmarks reload is a
+    // request, and under load it ends after any fixed delay (the old 50 ms settle flaked).
+    await waitFor(() => expect(canary.renders - before.canary).toBeGreaterThanOrEqual(5))
     await settle()
-
-    // Each flip reached the context subscribers.
-    expect(canary.renders - before.canary).toBeGreaterThanOrEqual(5)
     // ...and no block.
     expect(totalCommits() - before.commits).toBe(0)
 
