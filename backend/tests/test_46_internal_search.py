@@ -555,8 +555,12 @@ def test_turning_the_toggle_on_then_off_adds_then_removes_the_rows_in_one_drift_
     }
 
 
-def _wait_for(check: Any, timeout: float = 20.0) -> bool:
-    """The drift pass may run on the watcher's debounce thread: poll for its result."""
+def _wait_for(check: Any, timeout: float = 60.0) -> bool:
+    """The drift pass may run on the watcher's debounce thread: poll for its result.
+
+    60 s, not 20: under a full parallel check on a loaded machine, 20 s once ran out.
+    The wait ends as soon as the check passes, so a pass costs no more.
+    """
     end = time.monotonic() + timeout
     while True:
         if check():

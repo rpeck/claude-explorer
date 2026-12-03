@@ -56,7 +56,9 @@ async function openSourceItems(trigger: HTMLElement) {
   return screen.findAllByRole('option')
 }
 
-describe('Sidebar source filter items', () => {
+// Each test renders the full Sidebar; the first one alone takes about 2 s, and under a heavily
+// loaded machine (parallel check runs) it passed vitest's 5 s default and failed.
+describe('Sidebar source filter items', { timeout: 20_000 }, () => {
   it('real registry: "All Agents", then each label in registry order', async () => {
     const trigger = await renderSidebar('all', null)
     const items = await openSourceItems(trigger)
@@ -108,7 +110,7 @@ describe('Sidebar source filter items', () => {
   })
 })
 
-describe('Sidebar group-by-project toggle reads has_projects', () => {
+describe('Sidebar group-by-project toggle reads has_projects', { timeout: 20_000 }, () => {
   it.each([
     ['all', true],
     ['CLAUDE_CODE', true],
@@ -136,7 +138,7 @@ describe('Sidebar group-by-project toggle reads has_projects', () => {
   })
 })
 
-describe('Sidebar Archived toggle reads has_archive_state', () => {
+describe('Sidebar Archived toggle reads has_archive_state', { timeout: 20_000 }, () => {
   it.each([
     ['all', true],
     ['CLAUDE_COWORK', true],
