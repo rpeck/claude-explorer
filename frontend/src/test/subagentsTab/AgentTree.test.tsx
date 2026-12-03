@@ -56,7 +56,7 @@ beforeEach(() => {
 })
 
 describe('G1: the Tree renders the graph (46 P1-18)', () => {
-  it.fails('one row per node, except the folded internal runs', async () => {
+  it('one row per node, except the folded internal runs', async () => {
     const graph = ccGraph()
     renderTree({ graph })
     await findTree()
@@ -65,7 +65,7 @@ describe('G1: the Tree renders the graph (46 P1-18)', () => {
     }
   })
 
-  it.fails('nests rows by the topology edges', async () => {
+  it('nests rows by the topology edges', async () => {
     renderTree({ graph: ccGraph() })
     await findTree()
     // spawned: A -> B
@@ -81,7 +81,7 @@ describe('G1: the Tree renders the graph (46 P1-18)', () => {
     expect(all.indexOf(rowOf(AGENT_B)!)).toBeGreaterThan(all.indexOf(rowOf(AGENT_A)!))
   })
 
-  it.fails('labels each node kind with the ui-words (§2)', async () => {
+  it('labels each node kind with the ui-words (§2)', async () => {
     renderTree({ graph: ccGraph() })
     await findTree()
     const a = ownText(rowOf(AGENT_A)!)
@@ -102,7 +102,7 @@ describe('G1: the Tree renders the graph (46 P1-18)', () => {
     expect(cont).not.toMatch(/fork/i)
   })
 
-  it.fails('a workflow run without a name is "Workflow"', async () => {
+  it('a workflow run without a name is "Workflow"', async () => {
     const graph = ccGraph()
     graph.workflows[0].name = null
     renderTree({ graph })
@@ -110,7 +110,7 @@ describe('G1: the Tree renders the graph (46 P1-18)', () => {
     expect(parentRow(rowOf(WF_AGENT)!)).toBe(rowByText(/^Workflow\b(?!:)/))
   })
 
-  it.fails('shows outcomes with the ui-words (§3): never "running"', async () => {
+  it('shows outcomes with the ui-words (§3): never "running"', async () => {
     renderTree({ graph: ccGraph() })
     await findTree()
     expect(ownText(rowOf(AGENT_A)!)).toContain('completed')
@@ -121,7 +121,7 @@ describe('G1: the Tree renders the graph (46 P1-18)', () => {
 })
 
 describe('Groups (46 P1-18)', () => {
-  it.fails('"Unlinked" holds only agents with no call link', async () => {
+  it('"Unlinked" holds only agents with no call link', async () => {
     renderTree({ graph: ccGraph() })
     await findTree()
     const group = unlinkedGroup()
@@ -131,7 +131,7 @@ describe('Groups (46 P1-18)', () => {
     }
   })
 
-  it.fails('no "Unlinked" group when every agent is linked', async () => {
+  it('no "Unlinked" group when every agent is linked', async () => {
     const graph = ccGraph()
     graph.agents = graph.agents.filter((a) => a.id !== UNLINKED)
     renderTree({ graph })
@@ -140,7 +140,7 @@ describe('Groups (46 P1-18)', () => {
     expect(unlinkedGroup()).toBeUndefined()
   })
 
-  it.fails('Codex nodes nest by their spawn edges; a review thread shows under its parent, not in "Unlinked"', async () => {
+  it('Codex nodes nest by their spawn edges; a review thread shows under its parent, not in "Unlinked"', async () => {
     renderTree({ graph: codexGraph() })
     await findTree()
     expect(ownText(rowOf(CODEX_CHILD)!)).toContain('Count the tests')
@@ -153,7 +153,7 @@ describe('Groups (46 P1-18)', () => {
     expect(ownText(internalGroup()!)).toContain('Internal runs (1)')
   })
 
-  it.fails('FK6 (Tree): a fork node has its own icon, unlike an agent', async () => {
+  it('FK6 (Tree): a fork node has its own icon, unlike an agent', async () => {
     renderTree({ graph: ccGraph() })
     await findTree()
     const fork = svgClasses(rowOf(FORK)!)
@@ -164,7 +164,7 @@ describe('Groups (46 P1-18)', () => {
 })
 
 describe('IR5: "Internal runs (N)" (46 P1-18)', () => {
-  it.fails('starts folded, with its count, and never in "Unlinked"', async () => {
+  it('starts folded, with its count, and never in "Unlinked"', async () => {
     renderTree({ graph: ccGraph() })
     await findTree()
     const group = internalGroup()
@@ -175,7 +175,7 @@ describe('IR5: "Internal runs (N)" (46 P1-18)', () => {
     expect(rowOf(ASIDE)).toBeUndefined()
   })
 
-  it.fails('opens for a session with only internal runs, with their kind labels', async () => {
+  it('opens for a session with only internal runs, with their kind labels', async () => {
     renderTree({ graph: internalOnlyGraph() })
     await findTree()
     const group = internalGroup()
@@ -186,7 +186,7 @@ describe('IR5: "Internal runs (N)" (46 P1-18)', () => {
     expect(unlinkedGroup()).toBeUndefined()
   })
 
-  it.fails('a Codex compact thread follows the same rule (one rule for both sources)', async () => {
+  it('a Codex compact thread follows the same rule (one rule for both sources)', async () => {
     const graph = codexGraph()
     graph.agents = graph.agents.filter((a) => a.id === CODEX_COMPACT)
     graph.edges = []
@@ -249,7 +249,7 @@ describe('G9 (Tree): the Tree does not follow the churning contexts (46 P1-18)',
     expect(commits - before).toBeGreaterThan(0)
   })
 
-  it.fails('flips of SettingsContext, SearchPanelContext, and BookmarksContext commit no Tree render; a prop change does', async () => {
+  it('flips of SettingsContext, SearchPanelContext, and BookmarksContext commit no Tree render; a prop change does', async () => {
     commits = 0
     canary.renders = 0
     const graph = wideGraph(N)
@@ -268,15 +268,24 @@ describe('G9 (Tree): the Tree does not follow the churning contexts (46 P1-18)',
     // The rows show their content: the test is not about an empty tree.
     expect(rows().filter((r) => r.getAttribute('data-node-id')).length).toBeGreaterThanOrEqual(N)
 
-    const before = { commits, canary: canary.renders }
+    const before = { commits }
     const c = () => canary.controls!
-    await act(async () => c().settings.setShowCodeMode(!c().settings.showCodeMode))
-    await act(async () => c().settings.setExpandAllTools(!c().settings.expandAllTools))
-    await act(async () => c().search.toggle())
-    await act(async () => c().search.setContextSize(c().search.contextSize === 'full' ? 'snippet' : 'full'))
-    await act(async () => c().bookmarks.reload())
+    const flips: [string, () => unknown][] = [
+      ['showCodeMode', () => c().settings.setShowCodeMode(!c().settings.showCodeMode)],
+      ['expandAllTools', () => c().settings.setExpandAllTools(!c().settings.expandAllTools)],
+      ['search panel', () => c().search.toggle()],
+      ['context size', () => c().search.setContextSize(c().search.contextSize === 'full' ? 'snippet' : 'full')],
+      ['bookmarks', () => c().bookmarks.reload()],
+    ]
+    // Each flip must reach the context subscribers (the canary) before the next one.
+    for (const [name, flip] of flips) {
+      const seen = canary.renders
+      await act(async () => {
+        await flip()
+      })
+      await waitFor(() => expect(canary.renders, name).toBeGreaterThan(seen))
+    }
     await settle()
-    expect(canary.renders - before.canary).toBeGreaterThanOrEqual(5)
     expect(commits - before.commits).toBe(0)
 
     // A prop change that changes the shown content re-renders.

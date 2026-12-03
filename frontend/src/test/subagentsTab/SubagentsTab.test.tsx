@@ -58,8 +58,7 @@ beforeEach(() => resetPrefs())
 const nodeIds = () => rows().map((r) => r.getAttribute('data-node-id')).filter((id): id is string => !!id && id !== SESSION && id !== CODEX_ROOT)
 
 describe('AT3: which centers have Activity (46 P1-18)', () => {
-  // Fails today: the skeleton renders no text.
-  it.fails('a Desktop center says "Activity is not available for this source" and requests no graph or steps', async () => {
+  it('a Desktop center says "Activity is not available for this source" and requests no graph or steps', async () => {
     const served = serve()
     renderActivity(subagentsUrl(DESKTOP))
     expect(await screen.findByText('Activity is not available for this source', {}, { timeout: 2000 })).toBeInTheDocument()
@@ -77,8 +76,7 @@ describe('AT3: which centers have Activity (46 P1-18)', () => {
     expect(screen.queryByText('Activity is not available for this source')).toBeNull()
   })
 
-  // Fails today: the skeleton sends no graph request.
-  it.fails('a Claude Code and a Cowork center request their graph (control)', async () => {
+  it('a Claude Code and a Cowork center request their graph (control)', async () => {
     const served = serve({ [SESSION]: ccGraph(), [COWORK]: { ...emptyGraph(), session_uuid: COWORK, source: 'CLAUDE_COWORK' } })
     const first = renderActivity(subagentsUrl(SESSION))
     await waitFor(() => expect(served.graph.map((u) => u.pathname)).toContain(`/api/conversations/${SESSION}/subagents`), { timeout: 2000 })
@@ -89,9 +87,8 @@ describe('AT3: which centers have Activity (46 P1-18)', () => {
   })
 })
 
-// Fails today: the skeleton renders no controls.
 describe('G3 A: when the Subagents switch is disabled (46 P1-18)', () => {
-  it.fails('disabled, with "This session has no subagents", only when the graph has no nodes; Tool calls still toggles', async () => {
+  it('disabled, with "This session has no subagents", only when the graph has no nodes; Tool calls still toggles', async () => {
     const served = serve({ [SESSION]: emptyGraph() })
     renderActivity(subagentsUrl(SESSION))
     await waitFor(() => expect(served.graph.length).toBeGreaterThan(0))
@@ -104,7 +101,7 @@ describe('G3 A: when the Subagents switch is disabled (46 P1-18)', () => {
     await waitFor(() => expect(isOn(queryControl('Tool calls')!)).toBe(!was))
   })
 
-  it.fails.each([
+  it.each([
     ['only internal runs', internalOnlyGraph],
     ['only ghost agents', ghostOnlyGraph],
   ])('enabled for a session with %s', async (_label, graph) => {
@@ -116,9 +113,8 @@ describe('G3 A: when the Subagents switch is disabled (46 P1-18)', () => {
   })
 })
 
-// Fails today: the skeleton renders no controls and no Tree.
 describe('S15: the two switches (46 P1-18)', () => {
-  it.fails('Subagents on, Tool calls off (the default): the hierarchy, and no steps request', async () => {
+  it('Subagents on, Tool calls off (the default): the hierarchy, and no steps request', async () => {
     const served = serve()
     renderActivity(subagentsUrl(SESSION))
     expect(isOn(await findControl('Subagents'))).toBe(true)
@@ -130,7 +126,7 @@ describe('S15: the two switches (46 P1-18)', () => {
     expect(served.steps).toHaveLength(0)
   })
 
-  it.fails('both on: the same hierarchy, and at most one scope loads its calls', async () => {
+  it('both on: the same hierarchy, and at most one scope loads its calls', async () => {
     const served = serve()
     renderActivity(subagentsUrl(SESSION))
     await chooseTree()
@@ -142,7 +138,7 @@ describe('S15: the two switches (46 P1-18)', () => {
     expect(new Set(served.steps.map((u) => u.searchParams.get('agent_id'))).size).toBeLessThanOrEqual(1)
   })
 
-  it.fails("Subagents off, Tool calls on: only the session's own calls, in order; an Agent call is a plain step", async () => {
+  it("Subagents off, Tool calls on: only the session's own calls, in order; an Agent call is a plain step", async () => {
     const served = serve()
     renderActivity(subagentsUrl(SESSION))
     await chooseTree()
@@ -159,7 +155,7 @@ describe('S15: the two switches (46 P1-18)', () => {
     expect(served.steps.every((u) => u.searchParams.get('agent_id') === null)).toBe(true)
   })
 
-  it.fails('both off: "Both layers are hidden", and no node', async () => {
+  it('both off: "Both layers are hidden", and no node', async () => {
     serve()
     renderActivity(subagentsUrl(SESSION))
     await chooseTree()
@@ -170,9 +166,8 @@ describe('S15: the two switches (46 P1-18)', () => {
   })
 })
 
-// Fails today: the skeleton sends no steps request and shows no chips.
 describe('G6 N: chips use only data that exists (46 P1-18)', () => {
-  it.fails('a node whose calls are not loaded shows "—", and no request fills it', async () => {
+  it('a node whose calls are not loaded shows "—", and no request fills it', async () => {
     const served = serve()
     renderActivity(subagentsUrl(SESSION))
     await chooseTree()
@@ -184,7 +179,7 @@ describe('G6 N: chips use only data that exists (46 P1-18)', () => {
     expect(ownText(rowOf(GHOST)!)).not.toMatch(/\b0\b/)
   })
 
-  it.fails('the focused agent shows its top 3 own-call chips and "more"; no cost, no subtree sum', async () => {
+  it('the focused agent shows its top 3 own-call chips and "more"; no cost, no subtree sum', async () => {
     const served = serve()
     renderActivity(subagentsUrl(SESSION, `&focus=${AGENT_A}`))
     await chooseTree()
@@ -204,9 +199,8 @@ describe('G6 N: chips use only data that exists (46 P1-18)', () => {
   })
 })
 
-// Fails today: the skeleton loads no steps and shows no notice.
 describe('G7 N: exact error words (46 P1-18)', () => {
-  it.fails('"No errors in inspected activity"; a null is_error is "no error reported" without a success color', async () => {
+  it('"No errors in inspected activity"; a null is_error is "no error reported" without a success color', async () => {
     serve()
     renderActivity(subagentsUrl(SESSION))
     await chooseTree()
@@ -224,7 +218,6 @@ describe('G7 N: exact error words (46 P1-18)', () => {
   })
 })
 
-// Fails today: the skeleton ignores `focus` and renders no Tree.
 describe('S11: focus in the URL (46 P1-18)', () => {
   let scrolled: Element[] = []
   beforeEach(() => {
@@ -235,7 +228,7 @@ describe('S11: focus in the URL (46 P1-18)', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
-  it.fails('`focus=` selects the node, opens its ancestors, and scrolls to it', async () => {
+  it('`focus=` selects the node, opens its ancestors, and scrolls to it', async () => {
     serve()
     renderActivity(subagentsUrl(SESSION, `&focus=${AGENT_B}`))
     await chooseTree()
@@ -244,14 +237,14 @@ describe('S11: focus in the URL (46 P1-18)', () => {
     expect(scrolled.some((el) => el === row || row.contains(el))).toBe(true)
   })
 
-  it.fails('focused with Tool calls off, the tab offers "Show calls"', async () => {
+  it('focused with Tool calls off, the tab offers "Show calls"', async () => {
     serve()
     renderActivity(subagentsUrl(SESSION, `&focus=${AGENT_A}`))
     await chooseTree()
     expect(await screen.findByRole('button', { name: 'Show calls' })).toBeInTheDocument()
   })
 
-  it.fails('a Codex center on a child thread shows the root graph with the child selected', async () => {
+  it('a Codex center on a child thread shows the root graph with the child selected', async () => {
     const served = serve({ [CODEX_ROOT]: codexGraph() })
     renderActivity(subagentsUrl(CODEX_CHILD))
     await chooseTree()
@@ -260,9 +253,8 @@ describe('S11: focus in the URL (46 P1-18)', () => {
   })
 })
 
-// Fails today: no controls, no Tree.
 describe('UI-controls rule: a switch applies to every node, also the focused or selected one (46 P1-18)', () => {
-  it.fails('Subagents off hides the focused node and its child too', async () => {
+  it('Subagents off hides the focused node and its child too', async () => {
     serve()
     renderActivity(subagentsUrl(SESSION, `&focus=${AGENT_B}`))
     await chooseTree()
@@ -272,7 +264,7 @@ describe('UI-controls rule: a switch applies to every node, also the focused or 
     expect(nodeIds()).toEqual([])
   })
 
-  it.fails('Subagents off hides the keyboard-selected row', async () => {
+  it('Subagents off hides the keyboard-selected row', async () => {
     serve()
     renderActivity(subagentsUrl(SESSION))
     await chooseTree()
@@ -285,8 +277,9 @@ describe('UI-controls rule: a switch applies to every node, also the focused or 
   })
 })
 
-// Fails today: no controls are rendered or saved.
 describe('G10 A: the view and the switches are optional and saved (46 P1-18)', () => {
+  // 46 P1-19: the Graph view and its default (R18) come with P1-19; until then the default is Tree.
+  // P1-19 turns this back into a plain `it`.
   it.fails('an old preferences record loads the defaults: Subagents on, Tool calls off, Graph for 50 agents or fewer', async () => {
     resetPrefs({ theme: 'dark', 'activity:lastTab': 'subagents' })
     serve()
@@ -297,14 +290,14 @@ describe('G10 A: the view and the switches are optional and saved (46 P1-18)', (
     expect(isOn(queryControl('Tree')!)).toBe(false)
   })
 
-  it.fails('the Tree is the default view above 50 agents (R18)', async () => {
+  it('the Tree is the default view above 50 agents (R18)', async () => {
     serve({ [SESSION]: wideGraph(60) })
     renderActivity(subagentsUrl(SESSION))
     await findTree()
     expect(isOn(await findControl('Tree'))).toBe(true)
   })
 
-  it.fails('a chosen view and switch state come back after a remount with a new query client', async () => {
+  it('a chosen view and switch state come back after a remount with a new query client', async () => {
     serve()
     const first = renderActivity(subagentsUrl(SESSION))
     await chooseTree()
@@ -322,7 +315,6 @@ describe('G10 A: the view and the switches are optional and saved (46 P1-18)', (
   })
 })
 
-// Fails today: no Tree.
 describe('R20: Tree keys (46 P1-18)', () => {
   async function openTree(prefs: Record<string, unknown> = {}) {
     resetPrefs(prefs)
@@ -334,7 +326,7 @@ describe('R20: Tree keys (46 P1-18)', () => {
   }
   const indexOfSelected = () => rows().indexOf(selectedRow()!)
 
-  it.fails('Arrow Down and Up move the selection', async () => {
+  it('Arrow Down and Up move the selection', async () => {
     await openTree()
     press('ArrowDown')
     const i = indexOfSelected()
@@ -345,7 +337,7 @@ describe('R20: Tree keys (46 P1-18)', () => {
     expect(indexOfSelected()).toBe(i)
   })
 
-  it.fails('Vim mode: j, k, g, G', async () => {
+  it('Vim mode: j, k, g, G', async () => {
     await openTree({ keyboardMode: 'vim' })
     press('j')
     const i = indexOfSelected()
@@ -360,7 +352,7 @@ describe('R20: Tree keys (46 P1-18)', () => {
     expect(indexOfSelected()).toBe(0)
   })
 
-  it.fails('Emacs mode: Ctrl+n and Ctrl+p', async () => {
+  it('Emacs mode: Ctrl+n and Ctrl+p', async () => {
     await openTree({ keyboardMode: 'emacs' })
     press('n', { ctrlKey: true })
     const i = indexOfSelected()
@@ -371,7 +363,7 @@ describe('R20: Tree keys (46 P1-18)', () => {
     expect(indexOfSelected()).toBe(i)
   })
 
-  it.fails('Right opens a group and Left folds it', async () => {
+  it('Right opens a group and Left folds it', async () => {
     await openTree()
     moveTo((r) => r === internalGroup())
     expect(internalGroup()!.getAttribute('aria-expanded')).toBe('false')
@@ -383,7 +375,7 @@ describe('R20: Tree keys (46 P1-18)', () => {
     expect(rowOf(COMPACT)).toBeUndefined()
   })
 
-  it.fails('Enter on an agent opens its route', async () => {
+  it('Enter on an agent opens its route', async () => {
     await openTree()
     moveTo((r) => r.getAttribute('data-node-id') === AGENT_A)
     press('Enter')
@@ -391,9 +383,8 @@ describe('R20: Tree keys (46 P1-18)', () => {
   })
 })
 
-// Fails today: no Tree.
 describe('Enter opens each node kind (IR5, FK6, Codex) (46 P1-18)', () => {
-  it.fails('IR5: Enter on an internal run opens its agent route', async () => {
+  it('IR5: Enter on an internal run opens its agent route', async () => {
     serve({ [SESSION]: internalOnlyGraph() })
     renderActivity(subagentsUrl(SESSION))
     await chooseTree()
@@ -404,7 +395,7 @@ describe('Enter opens each node kind (IR5, FK6, Codex) (46 P1-18)', () => {
     await waitFor(() => expect(currentPath()).toBe(`/conversations/${SESSION}/agents/${COMPACT}`))
   })
 
-  it.fails('FK6: Enter on a fork opens the fork conversation', async () => {
+  it('FK6: Enter on a fork opens the fork conversation', async () => {
     serve()
     renderActivity(subagentsUrl(SESSION))
     await chooseTree()
@@ -415,7 +406,7 @@ describe('Enter opens each node kind (IR5, FK6, Codex) (46 P1-18)', () => {
     await waitFor(() => expect(currentPath()).toBe(`/conversations/${FORK}`))
   })
 
-  it.fails('a Codex subagent opens its own conversation', async () => {
+  it('a Codex subagent opens its own conversation', async () => {
     serve({ [CODEX_ROOT]: codexGraph() })
     renderActivity(subagentsUrl(CODEX_ROOT))
     await chooseTree()

@@ -1474,15 +1474,24 @@ state chip and the Activity page answer that without opening each session.
   - **Switches:** "Tree" or "Graph"; "Subagents" (the hierarchy) and "Tool
     calls" (one page of the anchor's own calls, the last page first, with
     "Earlier" and "Later", and "No errors in inspected activity" when the
-    page has no error). Both off: "Both layers are hidden". "Subagents" is
-    disabled, with the tooltip "This session has no subagents", when the graph
-    has no node at all. The view and the switches are kept in the
-    preferences (defaults: Tree, Subagents on, Tool calls off).
+    page has no error). Above the calls, "own calls" and the anchor's top 3
+    tools as chips ("Read (5)", ...), then "more": only the anchor's own
+    calls, never a child's. "Subagents" is disabled, with the tooltip "This
+    session has no subagents", when the graph has no node at all. The view
+    and the switches are kept in the preferences (defaults: Tree, Subagents
+    on, Tool calls off).
+  - **The switches win over the focus** (no exceptions in UI controls):
+    Subagents off shows no node row at all, the focused one included. Tool
+    calls then shows the session's own calls, from one request without an
+    agent id, with an Agent call as a plain step. Both off: "Both layers are
+    hidden".
   - **Focus:** "Focus" on the selected row, or `focus=<id>` in the URL, makes
     the node the anchor: a breadcrumb shows its ancestors (a click on one
     moves the focus; "Session" leaves it), its children start folded, and
     "Show calls" turns Tool calls on. Leaving focus gives back the
-    session's folds and selection. An unknown `focus` shows the whole session.
+    session's folds and selection. A `focus` that names no node shows "No
+    subagent <id> in this session" and no tree.
+  - **Errors:** a failed graph request shows "Could not load the subagents."
   - **Keys:** Up/Down, `j`/`k`, and Ctrl+n/Ctrl+p move; `g`/`G`, Home/End,
     and Alt+</Alt+> go to the first and last row; Right unfolds; Left folds
     or goes to the parent; Enter opens the agent route or the conversation

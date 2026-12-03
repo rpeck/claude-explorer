@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { http, HttpResponse } from 'msw'
 import { server } from '../mocks/server'
+import { mockStepsPage } from '@/mocks/subagents'
 
 // Counts row renders: TreeRowView calls entryWords once per render.
 const rowRenders = vi.hoisted(() => ({ n: 0 }))
@@ -115,7 +116,7 @@ function renderTree(props: Partial<Parameters<typeof AgentTree>[0]> = {}) {
       <AgentTree graph={graph()} focus={null} showSubagents showToolCalls={false} onOpen={onOpen} onFocus={onFocus} onShowCalls={onShowCalls} {...props} />
     </QueryClientProvider>,
   )
-  return { onOpen, onFocus, onShowCalls, tree: screen.getByRole('tree') }
+  return { onOpen, onFocus, onShowCalls, get tree() { return screen.getByRole('tree') } }
 }
 
 beforeEach(() => {
@@ -249,25 +250,65 @@ describe('AgentTree', () => {
     expect(onFocus).toHaveBeenCalledWith(null)
   })
 
-  it('S11: the Focus action on the selected row; an unknown focus keeps the session', () => {
-    const { onFocus } = renderTree({ focus: 'nope' })
-    expect(screen.queryByTestId('agent-tree-breadcrumb')).toBeNull()
+  it('S11: the Focus action on the selected row', () => {
+    const { onFocus } = renderTree()
     fireEvent.click(row('g1'))
     fireEvent.click(within(row('g1')).getByRole('button', { name: 'Focus' }))
     expect(onFocus).toHaveBeenCalledWith('g1')
   })
 
-  it('S15: both layers off shows the anchor and "Both layers are hidden"', () => {
-    renderTree({ showSubagents: false })
-    expect(rowIds()).toEqual([S])
+  it('H7: an unknown focus names the id, with no tree', () => {
+    renderTree({ focus: 'nope' })
+    expect(screen.getByText('No subagent nope in this session')).toBeInTheDocument()
+    expect(rowIds()).toEqual([])
+    expect(screen.queryByTestId('agent-tree-breadcrumb')).toBeNull()
+  })
+
+  it('S15: both layers off shows no row and "Both layers are hidden", also while focused', () => {
+    renderTree({ showSubagents: false, focus: 'a1' })
+    expect(rowIds()).toEqual([])
+    expect(screen.queryByTestId('agent-tree-breadcrumb')).toBeNull()
     expect(screen.getByText('Both layers are hidden')).toBeInTheDocument()
   })
 
-  it('S15 and G7: Tool calls shows the anchor\'s own calls and the exact error words', async () => {
-    renderTree({ showSubagents: false, showToolCalls: true })
+  it('S15 and G7: Subagents off and Tool calls on: the session\'s own calls from one request with no agent_id, no node, also while focused', async () => {
+    const requests: URL[] = []
+    server.use(
+      http.get('/api/conversations/:uuid/steps', ({ request }) => {
+        requests.push(new URL(request.url))
+        const page = mockStepsPage(S, null)
+        page.items = [...page.items, { ...page.items[0], tool_use_id: 'toolu_agent', position: 1, name: 'Agent', input_summary: 'List the files', target: 'a1' }]
+        return HttpResponse.json(page)
+      }),
+    )
+    renderTree({ showSubagents: false, showToolCalls: true, focus: 'a1' })
     expect(await screen.findByText('No errors in inspected activity')).toBeInTheDocument()
-    expect(screen.getByTestId('agent-tree-step')).toHaveTextContent('Bash · ls src · no error reported')
+    expect(rowIds()).toEqual([])
+    expect(screen.getAllByTestId('agent-tree-step').map((li) => li.textContent)).toEqual([
+      'Bash · ls src · no error reported · —',
+      'Agent · List the files · a1 · no error reported · —',
+    ])
+    expect(requests).toHaveLength(1)
+    expect(requests[0].pathname).toBe(`/api/conversations/${S}/steps`)
+    expect(requests[0].searchParams.has('agent_id')).toBe(false)
     expect(screen.queryByText('Both layers are hidden')).toBeNull()
+  })
+
+  it('G6: a focused agent with Tool calls on: its own steps only, and its top 3 tools as "own calls" chips', async () => {
+    const requests: URL[] = []
+    server.use(
+      http.get('/api/conversations/:uuid/steps', ({ request }) => {
+        const url = new URL(request.url)
+        requests.push(url)
+        const page = mockStepsPage(S, url.searchParams.get('agent_id'))
+        page.aggregates.calls_by_tool = { Edit: 1, Grep: 2, Read: 5, Bash: 3 }
+        return HttpResponse.json(page)
+      }),
+    )
+    renderTree({ focus: 'a1', showToolCalls: true })
+    const chips = await screen.findByTestId('agent-tree-own-calls')
+    expect(chips.textContent).toBe('own callsRead (5)Bash (3)Grep (2)more')
+    expect(requests.map((u) => u.searchParams.get('agent_id'))).toEqual(['a1'])
   })
 
   it('G9: a re-render above the tree, with stable props, re-renders no row', () => {

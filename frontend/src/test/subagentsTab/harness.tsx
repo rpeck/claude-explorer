@@ -279,7 +279,7 @@ export function serve(graphs: Record<string, SubagentGraph> = { [SESSION]: ccGra
       Object.assign(serverPrefs, json.data ?? {})
       return HttpResponse.json({ version: 1, data: serverPrefs })
     }),
-    http.get('/api/bookmarks', () => HttpResponse.json([])),
+    http.get('/api/bookmarks', () => HttpResponse.json({ bookmarks: [] })),
     http.get('/api/orgs', () => HttpResponse.json([])),
     http.get('/api/search', () => HttpResponse.json({ results: [], total_messages_matched: 0, returned_messages: 0, truncated: false })),
     http.get('/api/conversations/:uuid/subagents', ({ params, request }) => {

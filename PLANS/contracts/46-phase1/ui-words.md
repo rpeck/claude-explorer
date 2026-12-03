@@ -23,6 +23,9 @@
 | Tool calls off while focused | "Show calls" |
 | Paging | "Earlier", "Later", "Next page" |
 | Error notice | "No errors in inspected activity" (never "No errors") |
+| Graph request failed (P1-18) | "Could not load the subagents." |
+| `focus` names no node of the graph (P1-18, H7) | "No subagent <id> in this session" |
+| Own-call chips of the anchor (P1-18, G6) | "own calls", then the top 3 tools as "<tool> (<N>)", then "more" when there are more tools |
 
 ## 2. Node kinds and groups
 

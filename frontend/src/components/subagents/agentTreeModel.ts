@@ -90,19 +90,18 @@ export interface TreeRow {
 /**
  * The rows that show, depth first, from the anchor (the session or the
  * focused node). The groups belong to the session, so they show only when
- * the session is the anchor. With Subagents off, only the anchor shows.
+ * the session is the anchor.
  */
 export function visibleRows(
   model: TreeModel,
   anchor: string,
   isExpanded: (key: string) => boolean,
-  showSubagents: boolean,
 ): TreeRow[] {
   const out: TreeRow[] = []
   const walk = (key: string, depth: number) => {
     const entry = model.entries.get(key)
     if (!entry) return
-    const kids = showSubagents ? (model.children.get(key) ?? []) : []
+    const kids = model.children.get(key) ?? []
     const expanded = kids.length > 0 && isExpanded(key)
     out.push({ key, entry, depth, hasChildren: kids.length > 0, expanded })
     if (expanded) for (const k of kids) walk(k, depth + 1)
@@ -110,7 +109,7 @@ export function visibleRows(
   walk(anchor, 0)
   // A group's parent is the root (for the breadcrumb), but it shows as a
   // top-level row after the session's own subtree.
-  if (showSubagents && anchor === model.root) for (const g of model.groups) walk(g, 0)
+  if (anchor === model.root) for (const g of model.groups) walk(g, 0)
   return out
 }
 

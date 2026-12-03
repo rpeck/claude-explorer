@@ -4,11 +4,13 @@
  *
  * - The anchor is the session, or the node in `focus` (S11): then a
  *   breadcrumb shows its ancestors, its children start folded, and the
- *   session's groups do not show. An unknown `focus` leaves the session as
- *   the anchor.
+ *   session's groups do not show.
  * - Switches (S15): Subagents shows the hierarchy under the anchor; Tool
- *   calls shows one page of the anchor's own calls. Both off: the anchor and
- *   "Both layers are hidden".
+ *   calls shows one page of the anchor's own calls, with its top 3 tools as
+ *   "own calls" chips. The switches win over the focus (the no-exceptions
+ *   rule for UI controls): Subagents off shows no node at all, and Tool calls
+ *   then shows the session's own calls. Both off: "Both layers are hidden".
+ * - An unknown `focus` shows "No subagent <id> in this session".
  * - Keys (R20): arrows, j/k, Ctrl+n/Ctrl+p move; g/G, Home/End, Alt+</Alt+>
  *   go to the first and last row; Right unfolds; Left folds or goes to the
  *   parent; Enter opens; Esc leaves focus. The tree owns these keys while it
@@ -49,7 +51,10 @@ const isFocusable = (e: TreeEntry | undefined) => e?.type === 'node' || e?.type 
 
 export const AgentTree = memo(function AgentTree({ graph, focus, showSubagents, showToolCalls, onOpen, onFocus, onShowCalls }: AgentTreeProps) {
   const model = useMemo(() => buildTreeModel(graph), [graph])
-  const focused = focus !== null && isFocusable(model.entries.get(focus))
+  // The switches win over the focus (no exceptions in UI controls): with
+  // Subagents off, no node shows, the focused one included.
+  const focused = showSubagents && focus !== null && isFocusable(model.entries.get(focus))
+  const unknownFocus = showSubagents && focus !== null && focus !== model.root && !focused
   const anchor = focused ? focus : model.root
   const [views, setViews] = useState<Record<string, AnchorView>>({})
   const view = views[anchor] ?? { toggled: NO_KEYS, selected: anchor }
@@ -60,7 +65,7 @@ export const AgentTree = memo(function AgentTree({ graph, focus, showSubagents, 
     (key: string) => (key === INTERNAL ? model.internalOnly : !focused || key === anchor) !== view.toggled.has(key),
     [model, focused, anchor, view.toggled],
   )
-  const rows = useMemo(() => visibleRows(model, anchor, isExpanded, showSubagents), [model, anchor, isExpanded, showSubagents])
+  const rows = useMemo(() => visibleRows(model, anchor, isExpanded), [model, anchor, isExpanded])
 
   const update = useCallback(
     (fn: (v: AnchorView) => AnchorView) =>
@@ -93,6 +98,7 @@ export const AgentTree = memo(function AgentTree({ graph, focus, showSubagents, 
   }, [view.selected])
 
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
+    if (!showSubagents) return // no node rows: nothing to move to or open
     const i = rows.findIndex((r) => r.key === view.selected)
     const row = rows[i]
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey
@@ -150,36 +156,49 @@ export const AgentTree = memo(function AgentTree({ graph, focus, showSubagents, 
           )}
         </nav>
       )}
-      <ul
-        role="tree"
-        aria-label="Subagents"
-        tabIndex={0}
-        aria-activedescendant={rowId(view.selected)}
-        onKeyDown={onKeyDown}
-        className="flex flex-col text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
-      >
-        {rows.map((r) => (
-          <TreeRowView
-            key={r.key}
-            entry={r.entry}
-            depth={r.depth}
-            hasChildren={r.hasChildren}
-            expanded={r.expanded}
-            selected={r.key === view.selected}
-            canFocus={r.key !== anchor && isFocusable(r.entry)}
-            onSelect={select}
-            onToggle={toggle}
-            onOpen={open}
-            onFocus={onFocus}
-          />
-        ))}
-      </ul>
+      {unknownFocus && (
+        <p data-testid="agent-tree-unknown-focus" className="text-sm text-zinc-500">
+          No subagent {focus} in this session
+        </p>
+      )}
+      {(showSubagents || showToolCalls) && !unknownFocus && (
+        <ul
+          role="tree"
+          aria-label="Subagents"
+          tabIndex={0}
+          aria-activedescendant={showSubagents ? rowId(view.selected) : undefined}
+          onKeyDown={onKeyDown}
+          className="flex flex-col text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+        >
+          {showSubagents &&
+            rows.map((r) => (
+              <TreeRowView
+                key={r.key}
+                entry={r.entry}
+                depth={r.depth}
+                hasChildren={r.hasChildren}
+                expanded={r.expanded}
+                selected={r.key === view.selected}
+                canFocus={r.key !== anchor && isFocusable(r.entry)}
+                onSelect={select}
+                onToggle={toggle}
+                onOpen={open}
+                onFocus={onFocus}
+              />
+            ))}
+          {/* The anchor's own calls belong to it in the tree; with Subagents off, the session's. */}
+          {showToolCalls && anchorEntry && (
+            <li role="none">
+              <AnchorCalls key={anchor} entry={anchorEntry} session={graph.session_uuid} />
+            </li>
+          )}
+        </ul>
+      )}
       {!showSubagents && !showToolCalls && (
         <p data-testid="agent-tree-both-hidden" className="text-sm text-zinc-500">
           Both layers are hidden
         </p>
       )}
-      {showToolCalls && anchorEntry && <AnchorCalls key={anchor} entry={anchorEntry} session={graph.session_uuid} />}
     </div>
   )
 })
@@ -292,17 +311,30 @@ function AnchorCalls({ entry, session }: { entry: TreeEntry; session: string }) 
   if (!target) return null
   if (isPending) return <div className={MUTED}>Loading steps…</div>
   if (isError || !data) return <div className={MUTED}>Steps unavailable</div>
+  // The anchor's own calls only (never a child's, never a subtree sum), top 3 by count.
+  const tools = Object.entries(data.aggregates.calls_by_tool).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   return (
     <div data-testid="agent-tree-calls" className={`flex flex-col gap-1 ${MUTED}`}>
+      {tools.length > 0 && (
+        <div data-testid="agent-tree-own-calls" className="flex flex-wrap items-center gap-1">
+          <span>own calls</span>
+          {tools.slice(0, 3).map(([name, count]) => (
+            <span key={name} data-testid="agent-tree-chip" className="rounded bg-zinc-100 px-1.5 dark:bg-zinc-800">
+              {`${name} (${count})`}
+            </span>
+          ))}
+          {tools.length > 3 && <span>more</span>}
+        </div>
+      )}
       {!data.items.some((s) => s.is_error === true) && <div data-testid="agent-tree-no-errors">No errors in inspected activity</div>}
       {data.cursor_before && (
         <button type="button" className="self-start hover:underline" onClick={() => setCursor(data.cursor_before)}>
           Earlier
         </button>
       )}
-      <ol className="flex flex-col gap-0.5 font-mono">
+      <ol role="group" className="flex flex-col gap-0.5 font-mono">
         {data.items.map((s) => (
-          <li key={`${s.tool_use_id}-${s.position}`} data-testid="agent-tree-step">
+          <li key={`${s.tool_use_id}-${s.position}`} role="treeitem" aria-selected={false} data-testid="agent-tree-step">
             {[
               s.batch_size != null ? `${s.name} ×${s.batch_size}` : s.name,
               s.input_summary,
