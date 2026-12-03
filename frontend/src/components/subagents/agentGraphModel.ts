@@ -105,10 +105,13 @@ export function layoutAgentGraph(graph: SubagentGraph, model: TreeModel, rows: T
   const byEntry = [...rows].sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0))
   for (const r of byEntry) g.setNode(r.key, clusters.has(r.key) ? {} : { width: NODE_W, height: NODE_H })
   for (const [member, group] of clusterOf) g.setParent(member, group)
-  // Only the topology links that the model placed: never an invalid, cyclic, or annotation edge.
-  for (const e of graph.edges) {
-    if (!TOPOLOGY.has(e.kind) || !shown.has(e.target) || model.parent.get(e.target) !== e.source || !shown.has(e.source)) continue
-    if (!g.hasEdge(e.source, e.target)) g.setEdge(e.source, e.target, { kind: e.kind })
+  // Only the topology links that the model placed: never an invalid, cyclic, or annotation edge. A
+  // workflow's `agent_ids` place its agents as its `member` edges do.
+  const topo: [string, string, SubagentEdgeKind][] = graph.edges.filter((e) => TOPOLOGY.has(e.kind)).map((e) => [e.source, e.target, e.kind])
+  for (const w of graph.workflows) for (const id of w.agent_ids) topo.push([w.run_id, id, 'member'])
+  for (const [from, to, kind] of topo) {
+    if (!shown.has(to) || model.parent.get(to) !== from || !shown.has(from)) continue
+    if (!g.hasEdge(from, to)) g.setEdge(from, to, { kind })
   }
   const stepRanksShown = calls && shown.has(calls.scope) ? calls.ranks : []
   stepRanksShown.forEach((rank, r) =>

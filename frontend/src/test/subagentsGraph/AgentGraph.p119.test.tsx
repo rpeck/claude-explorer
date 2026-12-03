@@ -369,3 +369,48 @@ describe('P1-19 combine: the anchor calls, cycles, and annotation edges', () => 
     expect(screen.getAllByTestId('agent-graph-edge').filter((x) => x.getAttribute('data-kind') === 'forked')).toHaveLength(1)
   })
 })
+
+describe('P1-19 fix: workflow agents sit under their workflow node', () => {
+  // One workflow placed by member edges, one by its agent_ids only; both spawned by the session.
+  function wfGraph(): SubagentGraph {
+    return {
+      session_uuid: S,
+      source: 'CLAUDE_CODE',
+      agents: [
+        n('lead', { description: 'Map the parser' }),
+        n('wa1', { kind: 'workflow', description: 'Lint', workflow_run_id: 'wf-a' }),
+        n('wa2', { kind: 'workflow', description: 'Review', workflow_run_id: 'wf-a' }),
+        n('wb1', { kind: 'workflow', description: 'Fix', workflow_run_id: 'wf-b' }),
+        n(FORK, { kind: 'fork', title: 'Try the other parser', locator: { session_uuid: FORK, agent_id: null, message_uuid: null } }),
+      ],
+      workflows: [
+        { run_id: 'wf-a', name: 'review-pipeline', summary: '2 phases', tool_use_id: null, agent_ids: ['wa1', 'wa2'] },
+        { run_id: 'wf-b', name: 'fix-pipeline', summary: null, tool_use_id: null, agent_ids: ['wb1'] },
+      ],
+      edges: [
+        e('spawned', S, 'lead'),
+        e('spawned', S, 'wf-a'),
+        e('member', 'wf-a', 'wa1'),
+        e('member', 'wf-a', 'wa2'),
+        e('spawned', S, 'wf-b'),
+        e('forked', S, FORK),
+      ],
+      diagnostics: [],
+    }
+  }
+
+  it('every workflow agent is below its workflow node, and its member edge is drawn', () => {
+    const g = wfGraph()
+    const model = buildTreeModel(g)
+    const laid = layoutAgentGraph(g, model, visibleRows(model, model.root, () => true))
+    const at = (k: string) => laid.nodes.find((x) => x.key === k)!
+    for (const [wf, agent] of [['wf-a', 'wa1'], ['wf-a', 'wa2'], ['wf-b', 'wb1']]) {
+      expect(at(agent).y, agent).toBeGreaterThan(at(wf).y)
+      expect(at(wf).y, wf).toBeGreaterThan(at(S).y)
+      expect(laid.edges.some((x) => x.topology && x.kind === 'member' && x.key === `${wf}>${agent}`), agent).toBe(true)
+    }
+    expect(laid.nodes.every((x) => !x.cluster)).toBe(true) // no frame here: no group, and the fork stands alone
+    renderGraph({ graph: g })
+    expect(screen.getAllByTestId('agent-graph-edge').filter((x) => x.getAttribute('data-kind') === 'member')).toHaveLength(3)
+  })
+})
