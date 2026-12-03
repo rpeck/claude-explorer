@@ -76,6 +76,7 @@
         "files_v2": [],
         "is_command_marker": false,
         "is_prelude": false,
+        "message_id": "msg_0096-t1",
         "model": "claude-sonnet-5-5",
         "model_from_conversation": false,
         "notice_kind": null,
