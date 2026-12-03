@@ -77,8 +77,8 @@ def read_cowork_conversation(session_dir: Path) -> dict | None:
     ``.../local_<uuid>/``). The sidecar JSON lives at
     ``<session_dir>.json`` (a SIBLING file, not inside the dir).
 
-    A subagent's rows are left out (issue #46); the search index adds them
-    back (``cowork_subagents.with_subagent_messages``).
+    A subagent's rows are left out (issue #46); the search index gives each
+    agent its own entry (``cowork_subagents.with_index_entries``).
 
     Returns ``None`` for:
       * an empty / missing audit.jsonl;

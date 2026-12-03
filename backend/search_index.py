@@ -87,6 +87,7 @@ from .compact_prefixes import (
 )
 from .config import get_settings
 from .long_paths import fs_path
+from .preferences_store import include_internal_runs
 from .search_text import _extract_code_mode_text, _extract_searchable_text
 from .sources.ids import SourceFilter
 from .sources.registry import get_adapter, get_adapter_or_none, get_adapters
@@ -306,6 +307,30 @@ logger = logging.getLogger(__name__)
 SCHEMA_VERSION = 18
 
 
+def _internal_filter() -> list[str]:
+    """The query clause that leaves internal runs out while the toggle is off.
+
+    Read at query time (plan §9 H2): the drift pass that drops their rows may
+    not have run yet, and the MCP server runs none.
+    """
+    if include_internal_runs():
+        return []
+    return ["conv_uuid NOT IN (SELECT conv_uuid FROM index_entries WHERE internal_kind IS NOT NULL)"]
+
+
+def internal_kind_of(conv: dict[str, Any]) -> str | None:
+    """The kind of an internal run (issue #46, plan U-f), else None.
+
+    Claude Code and Cowork set ``internal_kind`` on an ``acompact-*`` or
+    ``aside_question-*`` agent; a Codex compact thread has ``subagent_kind``
+    ``compact``. Codex review threads are rows, not internal runs (Q3).
+    """
+    kind = conv.get("internal_kind")
+    if isinstance(kind, str) and kind:
+        return kind
+    return "compact" if conv.get("subagent_kind") == "compact" else None
+
+
 def index_key(session_uuid: str, agent_id: str | None) -> str:
     """The ``conv_uuid`` of an indexed source: a session, or one agent of it."""
     return f"{session_uuid}::agent::{agent_id}" if agent_id else session_uuid
@@ -380,6 +405,31 @@ CREATE TABLE IF NOT EXISTS source_projection_versions (
     version INTEGER NOT NULL
 )
 """
+
+# ``index_entries`` (issue #46, P1-28a) names the file of each indexed entry
+# (``conv_uuid`` key). One file can give several entries: a Cowork
+# ``audit.jsonl`` gives the session's main stream and one entry per agent
+# whose rows are inline. ``indexed_files`` keeps one row per file (its main
+# key), so an upsert or ``delete_by_path`` finds every entry of a file here.
+# ``internal_kind`` marks an internal run (Claude Code ``acompact-*`` and
+# ``aside_question-*``, Codex compact threads): the query filter leaves them
+# out while the internal-runs toggle is off, and a change of the toggle marks
+# their files stale. An internal entry is listed even when the toggle kept its
+# rows out. Additive: no SCHEMA_VERSION bump; code from before it ignores it,
+# and :meth:`SearchIndex.prepare_drift` drops the entries of files that such
+# code deleted.
+INDEX_ENTRIES_SQL = """
+CREATE TABLE IF NOT EXISTS index_entries (
+    conv_uuid TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    internal_kind TEXT
+);
+CREATE INDEX IF NOT EXISTS index_entries_path ON index_entries (path);
+"""
+
+#: The ``source_projection_versions`` key of the internal-runs toggle that the
+#: index holds now (1 on, 0 off).
+_INTERNAL_TOGGLE_KEY = "include_internal_runs"
 
 # ``peer_messages`` (issue #91) holds the keys of the messages between sessions:
 # one row per sent or received message, and one row per Codex thread with its
@@ -765,7 +815,7 @@ class SearchIndex:
         with self._write_lock, self._write_conn:
             self._write_conn.execute(COWORK_SIDECAR_MTIMES_SQL)
             self._write_conn.execute(SOURCE_PROJECTION_VERSIONS_SQL)
-            for statement in (PEER_MESSAGES_SQL + TICKET_SQL).split(";"):
+            for statement in (PEER_MESSAGES_SQL + TICKET_SQL + INDEX_ENTRIES_SQL).split(";"):
                 if statement.strip():
                     self._write_conn.execute(statement)
             have = {r[1] for r in self._write_conn.execute("PRAGMA table_info(ticket_refs)")}
@@ -1138,6 +1188,7 @@ class SearchIndex:
                 # clean — every upsert will repopulate it row-by-row.
                 cur.execute("DROP TABLE IF EXISTS conversations")
                 cur.execute("DROP TABLE IF EXISTS message_rowids")
+                cur.execute("DROP TABLE IF EXISTS index_entries")
                 cur.executescript(SCHEMA_SQL)
                 cur.execute(
                     "INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,)
@@ -1165,6 +1216,10 @@ class SearchIndex:
             ("CLAUDE_CODE", cc_peer_messages.CC_PEER_PROJECTION_VERSION),
         ):
             SearchIndex._mark_stale_source(cur, source, version)
+        # Issue #46 P1-28a, once: Cowork agents get their own entries, and Codex
+        # compact threads get their internal-run mark.
+        SearchIndex._mark_stale_source(cur, "CLAUDE_COWORK", 1, key="cowork_agent_entries")
+        SearchIndex._mark_stale_source(cur, codex.DESCRIPTOR.id, 1, key="codex_internal_runs")
         # Issue #93: every source, under its own key. A changed "ticket_keys" re-indexes too.
         SearchIndex._mark_stale_source(
             cur, None, tickets.keys_version(get_settings().ticket_keys), key="tickets"
@@ -1533,19 +1588,73 @@ class SearchIndex:
         file_path: Path,
         mtime: float,
         sidecar_mtime: float | None = None,
+        include_internal: bool | None = None,
     ) -> int:
-        """Insert all messages for one conversation; replace any existing rows.
+        """Insert all messages for one file; replace any existing rows.
 
         ``sidecar_mtime`` is the mtime of a Cowork session's sidecar, or
         ``None`` when it has no sidecar (and for the other sources).
+
+        The file gives ``conv`` and each entry in ``conv["extra_index_entries"]``
+        (issue #46: a Cowork ``audit.jsonl`` and its inline agents). The rows
+        of every entry that the file gave before are replaced, so an entry that
+        left the file leaves the index. An internal run (``internal_kind``)
+        gets rows only while the internal-runs toggle is on;
+        ``include_internal`` None reads it.
 
         Wrapped in a single transaction so a crash mid-upsert leaves either
         the OLD state (rolled back) or the NEW state — never a half-deleted
         conversation. Returns the count of message rows written.
         """
+        if not conv.get("uuid", ""):
+            return 0
+        if include_internal is None:
+            include_internal = include_internal_runs()
+        entries: list[dict[str, Any]] = []
+        for c in [conv, *(conv.get("extra_index_entries") or [])]:
+            entry = self._entry_rows(c)
+            if entry is not None and all(e["key"] != entry["key"] for e in entries):
+                entries.append(entry)
+        path = str(file_path)
+        written = 0
+        # The connection context auto-COMMITs or ROLLBACKs. BEGIN IMMEDIATE
+        # takes the write lock first, so no other process changes
+        # ``messages`` between the map check and the writes.
+        with self._write_lock, self._write_conn:
+            self._write_conn.execute("BEGIN IMMEDIATE")
+            self._sync_message_rowids(self._write_conn)
+            for key in self._keys_of_path(self._write_conn, path) | {e["key"] for e in entries}:
+                self._delete_entry(self._write_conn, key)
+            for entry in entries:
+                self._write_conn.execute(
+                    "INSERT INTO index_entries (conv_uuid, path, internal_kind) VALUES (?, ?, ?)",
+                    (entry["key"], path, entry["internal_kind"]),
+                )
+                if entry["internal_kind"] and not include_internal:
+                    continue
+                self._write_entry(entry)
+                written += len(entry["rows"])
+            # v12 (2026-05-25): also persist the conv_uuid so
+            # delete_by_path can resolve it via a SQL lookup
+            # instead of the stem heuristic that silently failed
+            # for Cowork (``local_<uuid>/audit.jsonl`` ⇒ stem ==
+            # "audit", DELETE no-op). The main entry's key: code from
+            # before ``index_entries`` deletes the file by it.
+            self._write_conn.execute(
+                "INSERT OR REPLACE INTO indexed_files "
+                "(path, mtime, indexed_at, conv_uuid) "
+                "VALUES (?, ?, ?, ?)",
+                (path, float(mtime), int(time.time()), entries[0]["key"]),
+            )
+            self._set_sidecar_mtime(file_path, sidecar_mtime)
+
+        return written
+
+    def _entry_rows(self, conv: dict[str, Any]) -> dict[str, Any] | None:
+        """The rows of one index entry, built outside the write lock; None without a uuid."""
         session_uuid = conv.get("uuid", "")
         if not session_uuid:
-            return 0
+            return None
         # Issue #96: an agent transcript is its own source under its own key.
         agent_id = conv.get("agent_id") or ""
         agent_description = conv.get("agent_description") or ""
@@ -1646,121 +1755,104 @@ class SearchIndex:
                 )
             )
 
-        # The connection context auto-COMMITs or ROLLBACKs. BEGIN IMMEDIATE
-        # takes the write lock first, so no other process changes
-        # ``messages`` between the map check and the writes.
-        with self._write_lock, self._write_conn:
-            self._write_conn.execute("BEGIN IMMEDIATE")
-            self._sync_message_rowids(self._write_conn)
-            self._delete_messages_of(self._write_conn, conv_uuid)
-            mapped: list[tuple[int, str]] = []
-            for row in rows:
-                cur = self._write_conn.execute(
-                    "INSERT INTO messages "
-                    "(conv_uuid, message_uuid, sender, created_at, source, "
-                    " project_path, organization_id, conv_created_at, "
-                    " conv_updated_at, is_compaction_summary, "
-                    " title, body, body_text, body_code, session_uuid, agent_id) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    row,
-                )
-                mapped.append((cur.lastrowid, conv_uuid))
-            self._write_conn.executemany(
-                "INSERT INTO message_rowids (msg_rowid, conv_uuid) VALUES (?, ?)",
-                mapped,
-            )
-            self._write_conn.execute("DELETE FROM peer_messages WHERE conv_uuid = ?", (conv_uuid,))
-            self._write_conn.executemany(
-                "INSERT INTO peer_messages (msg_id, conv_uuid, message_uuid, block_id, direction, "
-                " peer_name, because_uuid, because_text, session_uuid, agent_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [(r[0], conv_uuid, *r[1:], session_uuid, agent_id) for r in peer_rows],
-            )
-            self._delete_tickets_of(self._write_conn, conv_uuid)
-            self._write_conn.executemany(
-                "INSERT INTO ticket_refs (system, repo, prefix, number, message_uuid, kind, snippet, url, "
-                " created_at, pos, conv_uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [(*r, conv_uuid) for r in ticket_refs],
-            )
-            self._write_conn.executemany(
-                "INSERT INTO ticket_prs (number, repository, url, timestamp, conv_uuid) VALUES (?, ?, ?, ?, ?)",
-                [(*p, conv_uuid) for p in ticket_prs],
-            )
-            if not agent_id:
-                self._write_conn.execute(
-                    "INSERT INTO ticket_sessions (conv_uuid, project_path, repo) VALUES (?, ?, ?)",
-                    (conv_uuid, project_path, own_repo),
-                )
-            # v10 title projection (2026-05-23). INSERT OR REPLACE
-            # keeps one-row-per-conv invariant on title renames /
-            # re-upserts. Same transaction as the messages writes
-            # so a crash mid-upsert rolls both back — no split-brain
-            # "projection updated, messages stale" state.
-            #
-            # v14 (2026-05-26): also write ``is_compaction_titled``
-            # so the title-sweep helpers can filter out compaction-
-            # derived titles when Show Compactions is OFF. The
-            # ``is_compaction_prefix_text`` shared helper applies
-            # the canonical anchored ``.lstrip().startswith()``
-            # check — same predicate as
-            # ``cowork_reader._extract_cowork_compact_markers``.
-            # User-renamed sessions (``/rename`` writes a
-            # ``custom-title`` row that WINS over the fallback in
-            # ``cc_message_transforms``) get the new title here, so
-            # this flag re-evaluates correctly on the next upsert.
-            is_compaction_titled = 1 if is_compaction_prefix_text(title) else 0
-            # v18: row index 13 is body_code.
-            has_code_runs = 1 if any(row[13] for row in rows) else 0
-            self._write_conn.execute(
-                "INSERT OR REPLACE INTO conversations "
-                "(conv_uuid, title, conv_created_at, conv_updated_at, "
-                " project_path, source, organization_id, "
-                " is_compaction_titled, session_uuid, agent_id, agent_description, "
-                " has_code_runs) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    conv_uuid,
-                    title,
-                    conv_created_at,
-                    conv_updated_at,
-                    project_path,
-                    source,
-                    organization_id,
-                    is_compaction_titled,
-                    session_uuid,
-                    agent_id,
-                    agent_description,
-                    has_code_runs,
-                ),
-            )
-            # v12 (2026-05-25): also persist the conv_uuid so
-            # delete_by_path can resolve it via a SQL lookup
-            # instead of the stem heuristic that silently failed
-            # for Cowork (``local_<uuid>/audit.jsonl`` ⇒ stem ==
-            # "audit", DELETE no-op).
-            self._write_conn.execute(
-                "INSERT OR REPLACE INTO indexed_files "
-                "(path, mtime, indexed_at, conv_uuid) "
-                "VALUES (?, ?, ?, ?)",
-                (str(file_path), float(mtime), int(time.time()), conv_uuid),
-            )
-            self._set_sidecar_mtime(file_path, sidecar_mtime)
+        return {
+            "key": conv_uuid, "rows": rows, "peer_rows": peer_rows, "ticket_refs": ticket_refs,
+            "ticket_prs": ticket_prs, "own_repo": own_repo, "session_uuid": session_uuid,
+            "agent_id": agent_id, "agent_description": agent_description, "title": title,
+            "source": source, "project_path": project_path, "organization_id": organization_id,
+            "conv_created_at": conv_created_at, "conv_updated_at": conv_updated_at,
+            "internal_kind": internal_kind_of(conv),
+        }
 
-        return len(rows)
+    def _write_entry(self, e: dict[str, Any]) -> None:
+        """Write one entry's rows; call it in the write transaction, after its delete."""
+        conv_uuid, rows, session_uuid, agent_id = e["key"], e["rows"], e["session_uuid"], e["agent_id"]
+        title, project_path = e["title"], e["project_path"]
+        mapped: list[tuple[int, str]] = []
+        for row in rows:
+            cur = self._write_conn.execute(
+                "INSERT INTO messages "
+                "(conv_uuid, message_uuid, sender, created_at, source, "
+                " project_path, organization_id, conv_created_at, "
+                " conv_updated_at, is_compaction_summary, "
+                " title, body, body_text, body_code, session_uuid, agent_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                row,
+            )
+            mapped.append((cur.lastrowid, conv_uuid))
+        self._write_conn.executemany(
+            "INSERT INTO message_rowids (msg_rowid, conv_uuid) VALUES (?, ?)",
+            mapped,
+        )
+        self._write_conn.executemany(
+            "INSERT INTO peer_messages (msg_id, conv_uuid, message_uuid, block_id, direction, "
+            " peer_name, because_uuid, because_text, session_uuid, agent_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(r[0], conv_uuid, *r[1:], session_uuid, agent_id) for r in e["peer_rows"]],
+        )
+        self._write_conn.executemany(
+            "INSERT INTO ticket_refs (system, repo, prefix, number, message_uuid, kind, snippet, url, "
+            " created_at, pos, conv_uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(*r, conv_uuid) for r in e["ticket_refs"]],
+        )
+        self._write_conn.executemany(
+            "INSERT INTO ticket_prs (number, repository, url, timestamp, conv_uuid) VALUES (?, ?, ?, ?, ?)",
+            [(*p, conv_uuid) for p in e["ticket_prs"]],
+        )
+        if not agent_id:
+            self._write_conn.execute(
+                "INSERT INTO ticket_sessions (conv_uuid, project_path, repo) VALUES (?, ?, ?)",
+                (conv_uuid, project_path, e["own_repo"]),
+            )
+        # v10 title projection (2026-05-23). INSERT OR REPLACE
+        # keeps one-row-per-conv invariant on title renames /
+        # re-upserts. Same transaction as the messages writes
+        # so a crash mid-upsert rolls both back — no split-brain
+        # "projection updated, messages stale" state.
+        #
+        # v14 (2026-05-26): also write ``is_compaction_titled``
+        # so the title-sweep helpers can filter out compaction-
+        # derived titles when Show Compactions is OFF. The
+        # ``is_compaction_prefix_text`` shared helper applies
+        # the canonical anchored ``.lstrip().startswith()``
+        # check — same predicate as
+        # ``cowork_reader._extract_cowork_compact_markers``.
+        # User-renamed sessions (``/rename`` writes a
+        # ``custom-title`` row that WINS over the fallback in
+        # ``cc_message_transforms``) get the new title here, so
+        # this flag re-evaluates correctly on the next upsert.
+        is_compaction_titled = 1 if is_compaction_prefix_text(title) else 0
+        # v18: row index 13 is body_code.
+        has_code_runs = 1 if any(row[13] for row in rows) else 0
+        self._write_conn.execute(
+            "INSERT OR REPLACE INTO conversations "
+            "(conv_uuid, title, conv_created_at, conv_updated_at, "
+            " project_path, source, organization_id, "
+            " is_compaction_titled, session_uuid, agent_id, agent_description, "
+            " has_code_runs) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                conv_uuid,
+                title,
+                e["conv_created_at"],
+                e["conv_updated_at"],
+                project_path,
+                e["source"],
+                e["organization_id"],
+                is_compaction_titled,
+                session_uuid,
+                agent_id,
+                e["agent_description"],
+                has_code_runs,
+            ),
+        )
 
     def delete_conversation(self, conv_uuid: str, file_path: Path | None = None) -> None:
         """Remove a conversation's rows from the index."""
         with self._write_lock, self._write_conn:
             self._write_conn.execute("BEGIN IMMEDIATE")
             self._sync_message_rowids(self._write_conn)
-            self._delete_messages_of(self._write_conn, conv_uuid)
-            # v10: purge the projection row alongside. Otherwise the
-            # title sweep would still surface a deleted conversation.
-            self._write_conn.execute(
-                "DELETE FROM conversations WHERE conv_uuid = ?", (conv_uuid,)
-            )
-            self._write_conn.execute("DELETE FROM peer_messages WHERE conv_uuid = ?", (conv_uuid,))
-            self._delete_tickets_of(self._write_conn, conv_uuid)
+            self._delete_entry(self._write_conn, conv_uuid)
             if file_path is not None:
                 self._write_conn.execute(
                     "DELETE FROM indexed_files WHERE path = ?", (str(file_path),)
@@ -1794,36 +1886,90 @@ class SearchIndex:
         "audit" matches no real conv_uuid), which is the same safety
         story as pre-v12 for that branch — the migration has already
         purged any orphans by the time this fallback would fire.
+
+        Issue #46 (P1-28a): a file can hold several entries (a Cowork
+        ``audit.jsonl`` and its inline agents); ``index_entries`` lists them,
+        and every one goes.
         """
         with self._write_lock, self._write_conn:
             self._write_conn.execute("BEGIN IMMEDIATE")
             self._sync_message_rowids(self._write_conn)
-            row = self._write_conn.execute(
-                "SELECT conv_uuid FROM indexed_files WHERE path = ?",
-                (str(file_path),),
-            ).fetchone()
-            if row is not None and row[0]:
-                conv_uuid = row[0]
-            else:
+            has_row = self._write_conn.execute(
+                "SELECT 1 FROM indexed_files WHERE path = ?", (str(file_path),)
+            ).fetchone() is not None
+            keys = self._keys_of_path(self._write_conn, str(file_path))
+            if not has_row and not keys:
                 # No indexed_files row → fall back to the historical
                 # stem heuristic. Correct for CC/Desktop; no-op for
                 # Cowork (acceptable: the migration purged orphans;
                 # any post-migration Cowork upsert wrote conv_uuid
                 # so the primary lookup above succeeds).
-                conv_uuid = file_path.stem
-            self._delete_messages_of(self._write_conn, conv_uuid)
-            # v10: same uuid scope applies to the projection;
-            # leave-no-trace contract matches delete_conversation.
-            self._write_conn.execute(
-                "DELETE FROM conversations WHERE conv_uuid = ?",
-                (conv_uuid,),
-            )
-            self._write_conn.execute("DELETE FROM peer_messages WHERE conv_uuid = ?", (conv_uuid,))
-            self._delete_tickets_of(self._write_conn, conv_uuid)
+                keys = {file_path.stem}
+            for key in keys:
+                self._delete_entry(self._write_conn, key)
             self._write_conn.execute(
                 "DELETE FROM indexed_files WHERE path = ?", (str(file_path),)
             )
             self._set_sidecar_mtime(file_path, None)
+
+    @staticmethod
+    def _keys_of_path(conn: sqlite3.Connection, path: str) -> set[str]:
+        """The keys of every entry that the file ``path`` gave to the index.
+
+        ``index_entries`` lists them. A file indexed by code from before that
+        table has only its ``indexed_files`` key, which counts unless another
+        file now owns it.
+        """
+        keys = {r[0] for r in conn.execute("SELECT conv_uuid FROM index_entries WHERE path = ?", (path,))}
+        row = conn.execute("SELECT conv_uuid FROM indexed_files WHERE path = ?", (path,)).fetchone()
+        if row is not None and row[0] and row[0] not in keys and conn.execute(
+            "SELECT 1 FROM index_entries WHERE conv_uuid = ?", (row[0],)
+        ).fetchone() is None:
+            keys.add(row[0])
+        return keys
+
+    @staticmethod
+    def _delete_entry(conn: sqlite3.Connection, conv_uuid: str) -> None:
+        """Delete every row of one entry; call it in the write transaction, after the map sync."""
+        SearchIndex._delete_messages_of(conn, conv_uuid)
+        # v10: purge the projection row alongside. Otherwise the
+        # title sweep would still surface a deleted conversation.
+        conn.execute("DELETE FROM conversations WHERE conv_uuid = ?", (conv_uuid,))
+        conn.execute("DELETE FROM peer_messages WHERE conv_uuid = ?", (conv_uuid,))
+        SearchIndex._delete_tickets_of(conn, conv_uuid)
+        conn.execute("DELETE FROM index_entries WHERE conv_uuid = ?", (conv_uuid,))
+
+    def prepare_drift(self, include_internal: bool) -> None:
+        """Start of a drift pass (issue #46, P1-28a); every pass reads the toggle fresh.
+
+        * The toggle changed since the index last saw it: mark the files of
+          the internal entries stale, so the pass writes or drops their rows.
+          (Claude Code and Cowork internal runs also enter or leave the file
+          list; a Codex compact thread is a normal file, so only this re-reads it.)
+        * Drop the entries of files that are no longer indexed: code from
+          before ``index_entries`` deleted such a file by its main key only.
+        """
+        with self._write_lock, self._write_conn:
+            self._write_conn.execute("BEGIN IMMEDIATE")
+            row = self._write_conn.execute(
+                "SELECT version FROM source_projection_versions WHERE source = ?", (_INTERNAL_TOGGLE_KEY,)
+            ).fetchone()
+            if row is None or row[0] != int(include_internal):
+                self._write_conn.execute(
+                    "UPDATE indexed_files SET mtime = -1 WHERE path IN "
+                    "(SELECT path FROM index_entries WHERE internal_kind IS NOT NULL)"
+                )
+                self._write_conn.execute(
+                    "INSERT OR REPLACE INTO source_projection_versions (source, version) VALUES (?, ?)",
+                    (_INTERNAL_TOGGLE_KEY, int(include_internal)),
+                )
+            orphans = [r[0] for r in self._write_conn.execute(
+                "SELECT conv_uuid FROM index_entries WHERE path NOT IN (SELECT path FROM indexed_files)"
+            )]
+            if orphans:
+                self._sync_message_rowids(self._write_conn)
+                for key in orphans:
+                    self._delete_entry(self._write_conn, key)
 
     @staticmethod
     def _delete_tickets_of(conn: sqlite3.Connection, conv_uuid: str) -> None:
@@ -1925,6 +2071,7 @@ class SearchIndex:
             self._write_conn.execute("DELETE FROM cowork_sidecar_mtimes")
             self._write_conn.execute("DELETE FROM conversations")
             self._write_conn.execute("DELETE FROM peer_messages")
+            self._write_conn.execute("DELETE FROM index_entries")
             for table in _TICKET_TABLES:
                 self._write_conn.execute(f"DELETE FROM {table}")
             self._write_conn.execute("UPDATE ticket_generation SET gen = gen + 1")
@@ -2062,6 +2209,7 @@ class SearchIndex:
         # (the same vector v13 closed on the fast paths).
         if not include_compactions:
             clauses.append("is_compaction_summary = 0")
+        clauses.extend(_internal_filter())
 
         sql = (
             "SELECT conv_uuid, message_uuid, sender, created_at "
@@ -2204,6 +2352,7 @@ class SearchIndex:
         # See PLANS / Decision Records 2026-05-26.
         if not include_compactions:
             clauses.append("is_compaction_summary = 0")
+        clauses.extend(_internal_filter())
 
         return " AND ".join(clauses), params, use_allowed_join
 
@@ -2572,6 +2721,7 @@ class SearchIndex:
         # gate) — this filter only suppresses the title pseudo-message.
         if not include_compactions:
             title_clauses.append("is_compaction_titled = 0")
+        title_clauses.extend(_internal_filter())
 
         # Per-conv metadata (timestamps, project_path) returned alongside
         # the marked title so the caller can build SearchResult objects
@@ -2703,6 +2853,7 @@ class SearchIndex:
         # :meth:`title_match_snippets`. See that method for rationale.
         if not include_compactions:
             title_sql_clauses.append("is_compaction_titled = 0")
+        title_sql_clauses.extend(_internal_filter())
 
         try:
             conn = self._get_read_conn()
@@ -3225,6 +3376,8 @@ def build_full_index(
     if stop is not None and stop.is_set():
         return (0, 0)
 
+    include_internal = include_internal_runs()
+    index.prepare_drift(include_internal)
     drifted, missing = _drift_first_scan(store, index)
 
     # Cleanup pass first (cheap, no content reads).
@@ -3285,7 +3438,7 @@ def build_full_index(
             mtime = mtime_before
         try:
             messages_indexed += index.upsert_conversation(
-                conv, path, mtime, sidecar_mtime
+                conv, path, mtime, sidecar_mtime, include_internal
             )
             files_indexed += 1
             index._forget_unloadable(path)
@@ -3334,6 +3487,8 @@ def update_drifted_files(
     if index is None:
         return 0
 
+    include_internal = include_internal_runs()
+    index.prepare_drift(include_internal)
     drifted, missing = _drift_first_scan(store, index)
 
     # Cleanup pass.
@@ -3376,7 +3531,7 @@ def update_drifted_files(
             )
             continue
         try:
-            index.upsert_conversation(conv, path, mtime_before, sidecar_mtime)
+            index.upsert_conversation(conv, path, mtime_before, sidecar_mtime, include_internal)
             updated += 1
             index._forget_unloadable(path)
         except sqlite3.Error:

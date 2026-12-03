@@ -25,6 +25,7 @@ from typing import Any, Literal
 
 from .compact_prefixes import is_compaction_prefix_text
 from .models import MessageSnippet, SearchResponse, SearchResult, SnippetFragment
+from .preferences_store import include_internal_runs
 from .search_text import (
     _TOOL_PLACEHOLDER_RE,
     _extract_searchable_text,
@@ -1112,6 +1113,12 @@ def _search_via_linear_scan(
     results = []
 
     sessions = store.get_all_conversations_raw(source=source)
+    # Issue #46 (P1-28a): Codex compact threads are internal runs; they follow
+    # the toggle (the agent list below already does).
+    from .search_index import internal_kind_of
+
+    if not include_internal_runs():
+        sessions = [c for c in sessions if not internal_kind_of(c)]
     # Issue #96: each agent transcript is its own result, named after its session.
     session_names = {c.get("uuid"): c.get("name") for c in sessions}
     # A store stand-in without agents (tests, other callers) has none.

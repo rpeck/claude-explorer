@@ -471,6 +471,25 @@ source of truth.
   export default, search panel context size / sort, right-pane tab) is
   per-user.
 
+### Include internal runs in search and MCP (issue #46)
+
+- **Key:** `includeInternalRuns` in `preferences.json`. Only a JSON `true`
+  turns it on; a missing key, another value, or a broken file means off.
+  Default: off.
+- **What it covers:** the runs that an agent starts by itself: Claude Code
+  compactions (`acompact-*`) and side questions (`aside_question-*`), also
+  inside a Cowork session, and Codex compact threads. One toggle, the same
+  for every source. Codex review threads are rows of the list, so search
+  always covers them.
+- **Off:** search leaves internal runs out, and the index holds no rows for
+  them. **On:** search finds them, each as an agent of its session (a Codex
+  compact thread as its own thread).
+- **A change:** search follows it at once, because every query reads the
+  setting. The PATCH or PUT that changes it also starts a drift pass, which
+  adds or drops the rows.
+- The backend reads it through `backend/preferences_store.py` (no FastAPI),
+  so the watcher and the MCP server read the same setting.
+
 ---
 
 ### The About section
@@ -912,7 +931,8 @@ and searches these transcripts like a session.
   `<project>/<session>/subagents/agent-<id>.jsonl` and the older
   `<project>/agent-<id>.jsonl` whose first `sessionId` is the session.
   - Compaction runs (`acompact-*`) and side questions (`aside_question-*`)
-    are Claude Code's own runs, so they are left out.
+    are Claude Code's own runs (internal runs). Search covers them only while
+    "Include internal runs in search and MCP" is on (§10).
   - A file whose real path is outside the session's project folder is left
     out (a symlink that points elsewhere).
 - **The agent page:** `/conversations/<session>/agents/<agent>` shows the
@@ -964,7 +984,14 @@ and searches these transcripts like a session.
     notification stays a folded notice.
   - **Agent route view, breadcrumb, "Forked from" and "Forks":** (P1-17, to be written.)
   - **Subagent badge on list rows:** (P1-20, to be written.)
-  - **Internal runs in search and MCP (the toggle):** (P1-28a, to be written.)
+  - **Internal runs in search (the toggle, §10):** off by default. When it is
+    on, a hit inside a Claude Code `acompact-*` or `aside_question-*` run
+    carries the run's id as `agent_id` and opens it like an agent; a Codex
+    compact thread is its own result. MCP follows the same toggle (P1-28b).
+  - **Cowork subagents in search:** each Cowork subagent is its own result,
+    with the agent id, as for Claude Code: the rows inline in `audit.jsonl`,
+    else the inner transcript. A hit opens the agent route. The session's
+    result holds the main stream (the call and its result stay there).
 - **Bookmarks:** a bookmark made on an agent page holds the agent id and
   opens the agent page (§15).
 - Code: `backend/cc_subagents.py`, the route in

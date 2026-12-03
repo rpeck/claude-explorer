@@ -13,9 +13,12 @@ Plan: ``PLANS/2026.11.29-subagent-viewer-phase1-on-main.md`` §3 P1-05, §9 M7,
 
 Internal runs of Claude Code (``acompact-*``, ``aside_question-*``) are not
 agents that the user launched. :func:`discover_session_files` returns them,
-tagged ``is_internal`` with their kind; :func:`discover_agents`,
-:func:`iter_agent_files`, and :func:`owner_of` leave them out by default, so
-search, ``subagents_found``, and the peer graph do not show them.
+tagged ``is_internal`` with their kind; :func:`discover_agents` and
+:func:`iter_agent_files` leave them out by default, so ``subagents_found``
+and the peer graph do not show them. :func:`owner_of` gives the owner of an
+internal run too (tagged), so the index reads it as an agent of its session,
+never as a session; the internal-runs toggle decides whether search lists it
+(plan P1-28a, §9 H4).
 
 Containment (decision R12, §9 M7): every file, metas and journals too, must
 resolve to a real path under the session's project directory, checked before
@@ -492,9 +495,10 @@ def owner_of(path: Path) -> tuple[Path, AgentFile] | None:
     """``(session file, agent)`` of one agent file, or None with no known session.
 
     The transcript's containment is checked before any read, and the meta's
-    before the meta's read (§9 M7).
+    before the meta's read (§9 M7). An internal run gets its owner too, with
+    ``is_internal`` set (§9 H4).
     """
-    agent_id = _agent_id_of(path)
+    agent_id = _any_agent_id(path)
     if agent_id is None:
         return None
     run_id: str | None = None
@@ -520,11 +524,6 @@ def owner_of(path: Path) -> tuple[Path, AgentFile] | None:
     if not fs_path(session_file).is_file():
         return None
     return session_file, _agent(path, real, agent_id, layout, project_dir, [], run_id)
-
-
-def is_agent_file(path: Path) -> bool:
-    """The name of a user agent's transcript (not an internal run)."""
-    return _agent_id_of(path) is not None
 
 
 def agent_display_name(agent: AgentFile) -> str:

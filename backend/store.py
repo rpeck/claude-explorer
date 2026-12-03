@@ -55,6 +55,7 @@ from .models import (
     SubagentSummary,
 )
 from .parsing import parse_datetime as _parse_datetime
+from .preferences_store import include_internal_runs
 from .session_state import SessionState, cc_file_ended, live_session_ids, state_of
 from .sources.base import SourceAdapter
 from .sources.ids import SourceFilter
@@ -874,24 +875,32 @@ class ConversationStore:
         return pick_copies([discover_jsonl_files(r) for r in roots], key=lambda p: p.stem)
 
     def _cc_agent_files(self) -> list[Path]:
-        """The agent files: live, then the archive copies of the other agents."""
+        """The agent files: live, then the archive copies of the other agents.
+
+        Internal runs only while the internal-runs toggle is on (plan P1-28a):
+        when it goes off, the drift pass finds them missing and drops their rows.
+        """
         roots = (self.claude_dir, *self._cc_archive_roots())
-        return live_first([iter_agent_files(r) for r in roots], key=_agent_key)
+        internal = include_internal_runs()
+        return live_first([iter_agent_files(r, include_internal=internal) for r in roots], key=_agent_key)
 
     def _discover_claude_code(self) -> list[Path]:
         return self._cc_session_files()
 
     def _discover_cowork(self) -> list[Path]:
-        """The ``audit.jsonl`` of each session; it shares ``.jsonl`` with Claude Code."""
+        """The ``audit.jsonl`` of each session (it shares ``.jsonl`` with Claude
+        Code), and its inner agent transcripts (issue #46): each is an index entry.
+        Inner internal runs only while the internal-runs toggle is on."""
         from .cowork_reader import iter_cowork_session_dirs
+        from .cowork_subagents import inner_agent_files
 
-        audits = (
-            d / "audit.jsonl"
-            for d in iter_cowork_session_dirs(
-                self.cowork_root, self.remote_cowork_root, self._cowork_archive_roots()
-            )
-        )
-        return [a for a in audits if fs_path(a).exists()]
+        internal = include_internal_runs()
+        out: list[Path] = []
+        for d in iter_cowork_session_dirs(self.cowork_root, self.remote_cowork_root, self._cowork_archive_roots()):
+            if fs_path(d / "audit.jsonl").exists():
+                out.append(d / "audit.jsonl")
+                out.extend(inner_agent_files(d, include_internal=internal))
+        return out
 
     @staticmethod
     def _load_claude_code_for_index(path: Path) -> dict[str, Any] | None:
@@ -903,12 +912,14 @@ class ConversationStore:
 
     @staticmethod
     def _load_cowork_for_index(path: Path) -> dict[str, Any] | None:
+        """``audit.jsonl``: the main stream plus one entry per inline agent; an
+        inner agent file: that agent's entry (P1-28a)."""
         from . import cowork_reader
-        from .cowork_subagents import with_subagent_messages
+        from .cowork_subagents import read_inner_agent_for_index, with_index_entries
 
-        # shortcut: a subagent's rows stay in the session's index rows, so they
-        # stay searchable; per-agent index rows (as for Claude Code) need a key per agent.
-        return with_subagent_messages(path.parent, cowork_reader.read_cowork_conversation(path.parent))
+        if path.name != "audit.jsonl":
+            return read_inner_agent_for_index(path)
+        return with_index_entries(path.parent, cowork_reader.read_cowork_conversation(path.parent))
 
     def _cowork_summaries(self) -> list[dict[str, Any]]:
         """Cached summaries of every Cowork session; see the cache notes above."""
@@ -1449,15 +1460,24 @@ class ConversationStore:
         return None
 
     def get_agent_conversations_raw(self, source: SourceFilter = "all") -> list[dict[str, Any]]:
-        """Every agent transcript with an owner, in the session identity (linear search)."""
-        if source not in ("all", "CLAUDE_CODE"):
-            return []
+        """Every agent transcript with an owner, in the session identity (linear search).
+
+        Claude Code and Cowork agents; internal runs only while the toggle is on.
+        """
         out = []
-        for path in self._cc_agent_files():
-            owner = owner_of(path)
-            data = read_agent_conversation(*owner) if owner is not None else None
-            if data is not None:
-                out.append(data)
+        if source in ("all", "CLAUDE_CODE"):
+            for path in self._cc_agent_files():
+                owner = owner_of(path)
+                data = read_agent_conversation(*owner) if owner is not None else None
+                if data is not None:
+                    out.append(data)
+        if source in ("all", "CLAUDE_COWORK"):
+            from .cowork_reader import iter_cowork_session_dirs
+            from .cowork_subagents import agent_conversations
+
+            internal = include_internal_runs()
+            for d in iter_cowork_session_dirs(self.cowork_root, self.remote_cowork_root, self._cowork_archive_roots()):
+                out.extend(agent_conversations(d, include_internal=internal))
         return out
 
     def get_conversation(self, uuid: str, leaf_override: str | None = None) -> ConversationDetail | None:
