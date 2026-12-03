@@ -9,6 +9,7 @@ import { CloudSyncGateBanner } from './CloudSyncGateBanner'
 import { Button } from '@/components/ui/button'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { cn } from '@/lib/utils'
+import { ConversationListViewProvider } from '@/hooks/useConversationListView'
 
 export function RootLayout() {
   const isMobile = useMediaQuery('(max-width: 768px)')
@@ -20,7 +21,10 @@ export function RootLayout() {
     if (!isMobile) setDrawerOpen(false)
   }, [isMobile])
 
+  // One shared list view for the sidebar and the routed pages (Activity).
+  // It holds the title search, so typing does not re-render this component.
   return (
+    <ConversationListViewProvider>
     <div className="flex h-screen flex-col bg-white dark:bg-zinc-950">
       {/* Layer 3 of PLANS/2026.05.18-config-corruption-safe-mode.md:
           renders at the very top of the app shell so the corruption
@@ -89,5 +93,6 @@ export function RootLayout() {
       <SearchPanel />
       </div>
     </div>
+    </ConversationListViewProvider>
   )
 }

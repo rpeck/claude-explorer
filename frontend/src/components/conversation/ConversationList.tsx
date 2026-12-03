@@ -2,11 +2,11 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { Star, GitBranch, ChevronRight, Bot, FolderCode, ChevronDown } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useConversations } from '@/hooks/useConversations'
+import { useListViewOf, useConversationListView, type ConversationListView } from '@/hooks/useConversationListView'
 import { useKeyboardNavigation } from '@/contexts/KeyboardNavigationContext'
 import { Badge } from '@/components/ui/badge'
 import { cn, formatDate } from '@/lib/utils'
-import { applyActiveFilterToItem, patternMatches, type FilterMode } from '@/lib/filterEngine'
+import type { FilterMode } from '@/lib/filterEngine'
 import { SessionStateChip } from '@/components/messages/SessionStateChip'
 import { useFilters } from '@/contexts/FilterContext'
 import { useSearchPin } from '@/contexts/SearchPinContext'
@@ -16,18 +16,7 @@ import { MachineChip } from '@/components/settings/MachineChip'
 import { sourceHas } from '@/lib/sources'
 import { TitleText } from '@/components/TitleText'
 import { modelDisplayName } from '@/lib/modelName'
-import { useNow } from '@/hooks/useNow'
-import {
-  buildFolders,
-  displayOrder,
-  nameFolderOf,
-  pathFolderOf,
-  groupingApplies,
-  isRecent,
-  listQueryFilters,
-  matchesProjectFilter,
-  recentLabel,
-} from '@/lib/conversationListView'
+import { displayOrder, matchesSearch, recentLabel } from '@/lib/conversationListView'
 // Import the skinny list-payload type under an alias to avoid colliding
 // with the `ConversationListItem` component defined below in this file.
 // The post-split `/api/conversations` returns ConversationListItem[]
@@ -42,6 +31,8 @@ import type {
   SortOrder,
 } from '@/lib/types'
 
+// The filter props apply only outside ConversationListViewProvider (unit
+// tests); in the app the shared list view decides the rows.
 interface ConversationListProps {
   searchQuery?: string
   sourceFilter?: SourceFilter
@@ -116,25 +107,56 @@ function buildFlatItems(
   return items
 }
 
-export function ConversationList({
-  searchQuery,
-  sourceFilter,
-  includePhantom,
-  showArchived,
+/**
+ * The Conversation List. In the app it shows the shared list view that
+ * RootLayout mounts (useConversationListView), and its filter props are
+ * unused. Outside that provider (unit tests) it computes the same view from
+ * its props.
+ */
+export function ConversationList(props: ConversationListProps) {
+  const shared = useConversationListView()
+  if (shared) {
+    return (
+      <ConversationListBody view={shared} onShowAllProjects={props.onShowAllProjects} onShowOlder={props.onShowOlder} />
+    )
+  }
+  return <StandaloneConversationList {...props} />
+}
+
+function StandaloneConversationList({
+  onShowAllProjects,
+  onShowOlder,
   sortField = 'updated_at',
   sortOrder = 'desc',
   groupByProject = false,
-  projectSlug,
-  projectPath,
   recentHours = null,
+  projectKey = 'path',
+  titleFilterMode = 'glob',
+  ...rest
+}: ConversationListProps) {
+  const view = useListViewOf({
+    ...rest,
+    sortField,
+    sortOrder,
+    groupByProject,
+    recentHours,
+    projectKey,
+    titleFilterMode,
+  })
+  return <ConversationListBody view={view} onShowAllProjects={onShowAllProjects} onShowOlder={onShowOlder} />
+}
+
+function ConversationListBody({
+  view,
   onShowAllProjects,
   onShowOlder,
-  projectKey = 'path',
-  homeDir,
-  titleFilter,
-  titleFilterMode = 'glob',
-  organizationId,
-}: ConversationListProps) {
+}: {
+  view: ConversationListView
+  onShowAllProjects?: () => void
+  onShowOlder?: () => void
+}) {
+  const { rows: conversations, inventory, folders, ordered, isLoading, error } = view
+  const { searchQuery, projectSlug, projectPath, recentHours, titleFilter } = view.params
   const { uuid: selectedUuid } = useParams()
   const navigate = useNavigate()
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
@@ -146,71 +168,12 @@ export function ConversationList({
   const activeNode = filtersState.activeId ? filtersState.nodes[filtersState.activeId] : null
   const hasActiveFilter = Boolean(activeNode && activeNode.enabled)
 
+  // The pin is not a filter: it only dims the rows outside its scope.
   const isInScope = (conv: ConvListItem): boolean => {
     if (pinScope.kind === 'none') return true
     if (pinScope.kind === 'conversation') return conv.uuid === pinScope.uuid
     return (conv.project_path ?? '') === pinScope.path
   }
-  const filters = listQueryFilters({
-    searchQuery,
-    sourceFilter,
-    includePhantom,
-    showArchived,
-    organizationId,
-    sortField,
-    sortOrder,
-  })
-  const { data: rawConversations, isLoading, error } = useConversations(filters)
-  // The inventory for folder labels: the same query without the local
-  // title search (one cache entry), so typing a search does not rename
-  // the folders.
-  const { data: inventory } = useConversations({ ...filters, search: undefined })
-  const now = useNow(recentHours != null)
-  // The list groups only where the checkbox shows (Sidebar): a hidden
-  // checkbox must not keep the list grouped under Desktop or Cowork.
-  const grouped = groupingApplies(groupByProject, sourceFilter)
-
-  const conversations = useMemo(() => {
-    if (!rawConversations) return rawConversations
-    let list = rawConversations
-    if (projectSlug || projectPath) {
-      const projectFilter = { project: projectSlug ?? '', path: projectPath ?? '' }
-      list = list.filter((c) => matchesProjectFilter(c, projectFilter))
-    }
-    if (recentHours != null) {
-      list = list.filter((c) => isRecent(c, now, recentHours))
-    }
-    if (titleFilter) {
-      list = list.filter((c) => patternMatches(c.name, titleFilter, titleFilterMode))
-    }
-    // CF1: composable-graph evaluator. applyActiveFilter handles the null
-    // active id, missing/disabled active node, and cycle defense.
-    list = list.filter((c) =>
-      applyActiveFilterToItem(
-        {
-          name: c.name,
-          project: c.project_name,
-          source: c.source,
-          updatedAt: c.updated_at,
-          state: c.state,
-          tickets: c.tickets,
-          entrypoint: c.entrypoint,
-          machine: c.machine_label ?? c.machine_id,
-        },
-        filtersState,
-      ),
-    )
-    return list
-  }, [rawConversations, projectSlug, projectPath, recentHours, now, titleFilter, titleFilterMode, filtersState])
-
-  const folders = useMemo(
-    () => {
-      if (!grouped || !conversations) return null
-      const folderOf = projectKey === 'path' ? pathFolderOf(inventory ?? conversations, homeDir) : nameFolderOf
-      return buildFolders(conversations, sortField, sortOrder, folderOf)
-    },
-    [grouped, conversations, sortField, sortOrder, projectKey, inventory, homeDir],
-  )
 
   // Row UUIDs in display order. Keyboard navigation (j/k, arrows) walks
   // this list, so it must match what the user sees: folder by folder
@@ -220,13 +183,10 @@ export function ConversationList({
   // `conversations` array once a minute, and a new ID array each time
   // would re-run the sync below and undo the user's keyboard selection.
   const orderedIdsKey = useMemo(() => {
-    if (!conversations) return null
+    if (!ordered) return null
     if (folders) return displayOrder(folders, collapsedGroups).join('\n')
-    return [
-      ...conversations.filter((c) => c.is_starred),
-      ...conversations.filter((c) => !c.is_starred),
-    ].map((c) => c.uuid).join('\n')
-  }, [conversations, folders, collapsedGroups])
+    return ordered.map((c) => c.uuid).join('\n')
+  }, [ordered, folders, collapsedGroups])
   const orderedIds = useMemo(
     () => (orderedIdsKey === null ? null : orderedIdsKey ? orderedIdsKey.split('\n') : []),
     [orderedIdsKey],
@@ -264,7 +224,8 @@ export function ConversationList({
   }
 
   if (!conversations || conversations.length === 0) {
-    const totalLoaded = rawConversations?.length ?? 0
+    // The loaded rows that the typed search keeps: the other filters hid them.
+    const totalLoaded = inventory?.filter((c) => matchesSearch(c, searchQuery)).length ?? 0
     const hiddenBy = [
       hasActiveFilter && `filter "${activeNode?.name}"`,
       titleFilter && 'a URL title filter',

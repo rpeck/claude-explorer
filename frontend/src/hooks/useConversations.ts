@@ -2,6 +2,7 @@ import { useMemo, useState, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/queryClient'
+import { matchesSearch } from '@/lib/conversationListView'
 import type { ConversationFilters, SortField, SortOrder, SourceFilter } from '@/lib/types'
 
 export function useConversations(
@@ -52,11 +53,7 @@ export function useConversations(
   // This mirrors the backend `(data.get(k) or "").lower()` invariant.
   const data = useMemo(() => {
     if (!search?.trim() || !query.data) return query.data
-    const lower = search.toLowerCase()
-    return query.data.filter(c =>
-      (c.name ?? '').toLowerCase().includes(lower) ||
-      (c.project_path ?? '').toLowerCase().includes(lower)
-    )
+    return query.data.filter((c) => matchesSearch(c, search))
   }, [query.data, search])
 
   return { ...query, data }

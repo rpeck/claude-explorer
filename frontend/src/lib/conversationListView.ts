@@ -8,6 +8,7 @@
  */
 import type { ConversationFilters, ConversationListItem, SortField, SortOrder, SourceFilter } from './types'
 import { sourceHas } from './sources'
+import { applyActiveFilterToItem, patternMatches, type FilterMode, type FiltersState } from './filterEngine'
 
 /**
  * The `/api/conversations` query of the list. ConversationList and the
@@ -32,6 +33,87 @@ export function listQueryFilters(o: {
     sort: o.sortField,
     sortOrder: o.sortOrder,
   }
+}
+
+/**
+ * The sidebar's typed search ("Search titles and projects"): the title or
+ * the project path contains the text, ignoring case. Never the summary.
+ * Null-safe: an older JSON can hold a null name.
+ */
+export function matchesSearch(conv: ConversationListItem, search: string | undefined): boolean {
+  if (!search?.trim()) return true
+  const lower = search.toLowerCase()
+  return (conv.name ?? '').toLowerCase().includes(lower) || (conv.project_path ?? '').toLowerCase().includes(lower)
+}
+
+/**
+ * The local steps of the Conversation List's filter. Source, workspace,
+ * "Empty", and "Archived" are not here: they are parameters of the
+ * `/api/conversations` query (listQueryFilters), so the server applies them.
+ */
+export interface VisibleParams {
+  /** The typed search of the sidebar. */
+  search?: string
+  /** `?project=` or `/projects/<slug>`. */
+  project?: string
+  /** `?path=`. */
+  path?: string
+  /** The "Last:" window in hours; null = "Forever". */
+  recentHours?: number | null
+  /** The clock of the "Last:" window, in ms. */
+  now: number
+  /** `?title=` with `?filterMode=`. */
+  title?: string
+  titleMode?: FilterMode
+  /** The named filters; their active one applies. */
+  filtersState: FiltersState
+}
+
+/**
+ * The rows the Conversation List shows, in their input order. No row is
+ * exempt: the open conversation obeys every filter too. The search pin is
+ * not a filter (it only dims rows), so it is not here.
+ */
+export function visibleConversations(
+  convs: ConversationListItem[],
+  p: VisibleParams,
+): ConversationListItem[] {
+  const projectFilter = { project: p.project ?? '', path: p.path ?? '' }
+  const byProject = !!(projectFilter.project || projectFilter.path)
+  const recentHours = p.recentHours ?? null
+  return convs.filter(
+    (c) =>
+      matchesSearch(c, p.search) &&
+      (!byProject || matchesProjectFilter(c, projectFilter)) &&
+      (recentHours == null || isRecent(c, p.now, recentHours)) &&
+      (!p.title || patternMatches(c.name, p.title, p.titleMode ?? 'glob')) &&
+      // The active named filter; it handles a null, missing, or disabled id.
+      applyActiveFilterToItem(
+        {
+          name: c.name,
+          project: c.project_name,
+          source: c.source,
+          updatedAt: c.updated_at,
+          state: c.state,
+          tickets: c.tickets,
+          entrypoint: c.entrypoint,
+          machine: c.machine_label ?? c.machine_id,
+        },
+        p.filtersState,
+      ),
+  )
+}
+
+/**
+ * Rows in display order: folder by folder when the list groups (collapsed
+ * folders included), else starred rows first, each part in input order.
+ */
+export function orderedConversations(
+  convs: ConversationListItem[],
+  folders: Folder[] | null,
+): ConversationListItem[] {
+  if (folders) return folders.flatMap((f) => f.convs)
+  return [...convs.filter((c) => c.is_starred), ...convs.filter((c) => !c.is_starred)]
 }
 
 export interface Folder {
