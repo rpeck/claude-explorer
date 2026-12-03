@@ -152,6 +152,8 @@ def _merge_entries_to_message(entries: list[dict]) -> dict | None:
         "attachments": [],
         "files": [],
         "model": model,
+        # Issue #46 (R5): the Anthropic message.id; parallel calls of one reply share it.
+        "message_id": (first_entry.get("message") or {}).get("id") if entry_type == "assistant" else None,
     }
 
 

@@ -141,10 +141,10 @@ async def get_subagent_transcript(
     from the request; an unknown agent, or a file outside the session's
     project directory, gives 404.
     """
-    detail = store.get_agent_conversation(uuid, agent_id)
+    detail = store.get_agent_conversation_dict(uuid, agent_id)
     if detail is None:
         raise HTTPException(status_code=404, detail="Subagent transcript not found")
-    return OrjsonResponse(content=detail.model_dump(mode="json"))
+    return OrjsonResponse(content=detail)
 
 
 @router.get(

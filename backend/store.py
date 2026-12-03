@@ -18,6 +18,7 @@ from .cc_subagents import (
     AgentFile,
     agent_display_name,
     discover_agents,
+    evidence_revision,
     find_agent,
     is_valid_agent_id,
     iter_agent_files,
@@ -111,6 +112,11 @@ _DETAIL_DICT_CACHE_MAX = 32
 _DETAIL_DICT_CACHE: OrderedDict[tuple[str, str], tuple[float, dict[str, Any]]] = OrderedDict()
 _DETAIL_DICT_CACHE_LOCK = threading.RLock()
 
+# Issue #46 (P1-12): the enriched detail, outside the dict cache:
+# ``(uuid, agent_id, file path) -> (base dict, evidence revision, facts, enriched dict)``.
+# The facts are reused while the revision holds; the enriched dict while the base is the same.
+_ENRICHED_CACHE: OrderedDict[tuple[Any, Any, str], tuple[dict, str, dict, dict]] = OrderedDict()
+
 
 def _agent_key(path: Path) -> tuple[str, str]:
     """An agent file's identity across roots: its session (or project) and its path under it.
@@ -131,11 +137,9 @@ def invalidate_detail_dict_cache(uuid: str | None = None) -> None:
     and the CC watcher when it detects out-of-band file changes).
     """
     with _DETAIL_DICT_CACHE_LOCK:
-        if uuid is None:
-            _DETAIL_DICT_CACHE.clear()
-        else:
-            for key in [k for k in _DETAIL_DICT_CACHE if k[0] == uuid]:
-                del _DETAIL_DICT_CACHE[key]
+        for cache in (_DETAIL_DICT_CACHE, _ENRICHED_CACHE):
+            for key in [k for k in cache if uuid is None or k[0] == uuid]:
+                del cache[key]
 
 
 def _safe_int(raw: Any, *, default: int = 0, field: str = "?",
@@ -1459,6 +1463,70 @@ class ConversationStore:
         detail.state = self.state_for(detail.source, detail.updated_at, agent.path, None)
         return detail
 
+    def get_agent_conversation_dict(self, uuid: str, agent_id: str) -> dict[str, Any] | None:
+        """:meth:`get_agent_conversation` as JSON, with the subagent refs of its own calls."""
+        detail = self.get_agent_conversation(uuid, agent_id)
+        return self._enrich(detail.model_dump(mode="json")) if detail is not None else None
+
+    def _enrich(self, detail: dict[str, Any]) -> dict[str, Any]:
+        """``detail`` with subagent refs and task notifications (issue #46, P1-12).
+
+        Cached on the evidence revision, outside the dict cache; ``detail``
+        (the dict cache's shared dict) is not changed. A failure gives
+        ``detail`` as it is: the page still shows its messages.
+        """
+        from . import cc_subagent_enrich as enrich
+
+        source, uuid, agent_id = detail.get("source"), detail.get("uuid"), detail.get("agent_id")
+        file_path = detail.get("file_path")
+        if not file_path or source not in ("CLAUDE_CODE", "CODEX", "CLAUDE_COWORK"):
+            return detail
+        path = Path(file_path)
+        try:
+            if source == "CLAUDE_CODE":
+                found = self.find_agent(uuid, agent_id) if agent_id else None
+                if agent_id and found is None:
+                    return detail
+                session_file = found[0] if found else path
+                revision = evidence_revision(session_file)
+                def build() -> dict[str, Any]:
+                    return enrich.cc_facts(session_file, agent_id)
+            elif source == "CODEX":
+                from .codex.subagents import build_codex_graph
+
+                adapter = get_adapter_or_none("CODEX", self)
+                if adapter is None:
+                    return detail
+                revision = adapter.cache_token(path)
+                def build() -> dict[str, Any]:
+                    return enrich.graph_facts(build_codex_graph(adapter, uuid), codex=True)
+            else:
+                from .cowork_subagents import graph_of_session_dir
+
+                session_dir = path.parent
+                revision = enrich.cowork_revision(session_dir)
+                def build() -> dict[str, Any]:
+                    return enrich.graph_facts(graph_of_session_dir(session_dir, uuid))
+            key = (uuid, agent_id, file_path)
+            with _DETAIL_DICT_CACHE_LOCK:
+                hit = _ENRICHED_CACHE.get(key)
+            if hit is not None and hit[1] == revision and hit[0] is detail:
+                with _DETAIL_DICT_CACHE_LOCK:
+                    if key in _ENRICHED_CACHE:
+                        _ENRICHED_CACHE.move_to_end(key)
+                return hit[3]
+            facts = hit[2] if hit is not None and hit[1] == revision else build()
+            out = enrich.apply(detail, facts)
+        except Exception:
+            logger.exception("enrichment failed for %s (%s)", uuid, agent_id)
+            return detail
+        with _DETAIL_DICT_CACHE_LOCK:
+            _ENRICHED_CACHE[key] = (detail, revision, facts, out)
+            _ENRICHED_CACHE.move_to_end(key)
+            while len(_ENRICHED_CACHE) > _DETAIL_DICT_CACHE_MAX:
+                _ENRICHED_CACHE.popitem(last=False)
+        return out
+
     def _get_cowork_agent_conversation(self, uuid: str, agent_id: str) -> ConversationDetail | None:
         """A Cowork subagent's transcript (issue #46): its inline rows, or its inner transcript."""
         from .cowork_reader import find_cowork_session_dirs
@@ -1530,14 +1598,17 @@ class ConversationStore:
         return detail
 
     def get_conversation_dict(
-        self, uuid: str, leaf_override: str | None = None
+        self, uuid: str, leaf_override: str | None = None, *, enrich: bool = True
     ) -> dict[str, Any] | None:
         """:meth:`_get_conversation_dict_cached`, plus a session's ``subagents_found``.
 
         Discovery runs on each call, outside the dict cache: a new agent file
-        does not change the session file's mtime.
+        does not change the session file's mtime. ``enrich``: the subagent
+        refs and task notifications (:meth:`_enrich`).
         """
         detail = self._get_conversation_dict_cached(uuid, leaf_override)
+        if detail and enrich:
+            detail = self._enrich(detail)
         if detail and detail.get("machine_id"):
             # A label can change after the dict was cached (#92).
             clear_label_memo()
@@ -1783,7 +1854,7 @@ class ConversationStore:
             if "::agent::" not in conv and conv in keys:
                 wanted.setdefault(conv, set()).add(mu)
         for conv, mus in wanted.items():
-            detail = self.get_conversation_dict(conv) or {}
+            detail = self.get_conversation_dict(conv, enrich=False) or {}
             for m in detail.get("messages") or []:
                 ref = m.get("peer_ref") or {}
                 if m.get("uuid") not in mus or ref.get("kind") != "idle_notice":
@@ -1835,7 +1906,7 @@ class ConversationStore:
                 agent = self.get_agent_conversation(uuid, agent_id)
                 messages = agent.model_dump()["messages"] if agent else []
             else:
-                messages = (self.get_conversation_dict(uuid) or {}).get("messages") or []
+                messages = (self.get_conversation_dict(uuid, enrich=False) or {}).get("messages") or []
             inputs = {
                 b.get("id"): b.get("input")
                 for m in messages for b in m.get("content") or []

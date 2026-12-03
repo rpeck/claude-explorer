@@ -81,8 +81,8 @@ class _Transcript:
     calls: list[_Call] = field(default_factory=list)
     #: ``tool_use_id -> (toolUseResult, is_error)``.
     results: dict[str, tuple[Any, bool]] = field(default_factory=dict)
-    #: Raw text of user rows that may be ``<task-notification>`` rows, in order.
-    notes: list[str] = field(default_factory=list)
+    #: ``(row uuid, raw text)`` of user rows that may be ``<task-notification>`` rows, in order.
+    notes: list[tuple[Any, str]] = field(default_factory=list)
     #: ``type: progress`` rows with ``data.type == "agent_progress"``.
     progress: list[dict[str, Any]] = field(default_factory=list)
 
@@ -92,6 +92,12 @@ class _Built:
     graph: SubagentGraph
     #: Ghost id -> its verified progress records (old plan C2).
     progress: dict[str, list[dict[str, Any]]]
+    #: What the enrichment reads (``cc_subagent_enrich``): the read transcripts by owner,
+    #: the paired results, the node id -> linked call, and the discovered agents.
+    loaded: dict[str, _Transcript] = field(default_factory=dict)
+    results: dict[str, tuple[Any, bool]] = field(default_factory=dict)
+    links: dict[str, _Call] = field(default_factory=dict)
+    files: dict[str, AgentFile] = field(default_factory=dict)
 
 
 def _diag(code: str, detail: str, node_id: str | None = None) -> SubagentDiagnostic:
@@ -161,7 +167,7 @@ def _load(path: Path, owner: str, diags: list[SubagentDiagnostic], name: str) ->
                     t.results[tid] = (row.get("toolUseResult") if len(results) == 1 else None, b.get("is_error") is True)
             text = None if results else _user_text(row)
             if text is not None:
-                t.notes.append(text)
+                t.notes.append((row.get("uuid"), text))
         elif kind == "progress":
             data = row.get("data")
             if isinstance(data, dict) and data.get("type") == "agent_progress":
@@ -397,7 +403,7 @@ def _build(session_file: Path, focus: str | None = None) -> _Built:
                                           tool_use_id=c.tool_use_id, message_uuid=c.message_uuid))
     notes: dict[str, TaskNotification] = {}  # tool_use_id -> the newest notification
     for t in loaded.values():
-        for text in t.notes:
+        for _, text in t.notes:
             note = parse_task_notification(text, linkable)
             if note is None:
                 continue
@@ -455,7 +461,7 @@ def _build(session_file: Path, focus: str | None = None) -> _Built:
 
     graph = SubagentGraph(session_uuid=root, source="CLAUDE_CODE", agents=list(nodes.values()),
                           workflows=workflows, edges=edges, diagnostics=diags)
-    return _Built(graph, progress)
+    return _Built(graph, progress, loaded, results, link, by_id)
 
 
 def _str(value: Any) -> str | None:
