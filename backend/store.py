@@ -40,6 +40,7 @@ from .claude_code_reader import (
     read_claude_code_conversation,  # noqa: F401  (re-export for tests)
 )
 from .config import get_settings
+from .fork_links import LinkIndex, cc_evidence, codex_evidence, project_evidence
 from .long_paths import fs_path
 from .machines import clear_label_memo, shown_labels
 from .model_names import CONVERSATION_MODEL_SOURCES
@@ -117,6 +118,13 @@ _DETAIL_DICT_CACHE_LOCK = threading.RLock()
 # The facts are reused while the revision holds; the enriched dict while the base is the same.
 _ENRICHED_CACHE: OrderedDict[tuple[Any, Any, str], tuple[dict, str, dict, dict]] = OrderedDict()
 
+# Issue #46 (P1-29): the fork and continuation links of an archive, keyed on
+# ``(claude_dir, data_dir)``: one ``LinkIndex`` and the titles. Every metadata
+# list of all sources rebuilds it from its rows (each file's evidence is cached
+# on its stamp), so a detail reads no other session file.
+_LINK_INDEXES: dict[tuple[str, str], tuple[LinkIndex, dict[str, str | None]]] = {}
+_LINK_INDEXES_MAX = 4
+
 
 def _agent_key(path: Path) -> tuple[str, str]:
     """An agent file's identity across roots: its session (or project) and its path under it.
@@ -140,6 +148,8 @@ def invalidate_detail_dict_cache(uuid: str | None = None) -> None:
         for cache in (_DETAIL_DICT_CACHE, _ENRICHED_CACHE):
             for key in [k for k in cache if uuid is None or k[0] == uuid]:
                 del cache[key]
+        if uuid is None:
+            _LINK_INDEXES.clear()
 
 
 def _safe_int(raw: Any, *, default: int = 0, field: str = "?",
@@ -839,7 +849,69 @@ class ConversationStore:
                 conversations.extend(
                     adapter.list_rows(full_content=full_content, include_phantom=include_phantom)
                 )
+        if source == "all" and not full_content:
+            self._remember_links(conversations)
         return conversations
+
+    # ----- Fork and continuation links (issue #46, P1-29) -----
+
+    def _remember_links(self, rows: list[dict[str, Any]]) -> tuple[LinkIndex, dict[str, str | None]]:
+        """Build the link index from metadata rows and keep it for this archive."""
+        # Claude Code: each session file's evidence, cached on its stamp (only changed files are
+        # read). Codex: from its list row. The rows themselves stay as the adapters give them.
+        evidence = [*cc_evidence(self._discover_claude_code()),
+                    *(codex_evidence(r) for r in rows if r.get("source") == "CODEX")]
+        evidence = [e for e in evidence if e is not None]
+        titles = {r["uuid"]: r.get("name") or None for r in rows if r.get("uuid")}
+        built = (LinkIndex(evidence), titles)
+        key = (str(self.claude_dir), str(self.data_dir))
+        with _DETAIL_DICT_CACHE_LOCK:
+            _LINK_INDEXES.pop(key, None)
+            _LINK_INDEXES[key] = built
+            while len(_LINK_INDEXES) > _LINK_INDEXES_MAX:
+                del _LINK_INDEXES[next(iter(_LINK_INDEXES))]
+        return built
+
+    def _links(self) -> tuple[LinkIndex, dict[str, str | None]]:
+        with _DETAIL_DICT_CACHE_LOCK:
+            hit = _LINK_INDEXES.get((str(self.claude_dir), str(self.data_dir)))
+        if hit is not None:
+            return hit
+        # No list ran yet in this process: the metadata list of all sources builds and keeps it.
+        self._get_all_conversations_data("all")
+        with _DETAIL_DICT_CACHE_LOCK:
+            return _LINK_INDEXES[(str(self.claude_dir), str(self.data_dir))]
+
+    def link_index(self) -> LinkIndex:
+        """The fork and continuation links among the Claude Code sessions and Codex
+        threads (for the detail and the graph route, P1-13).
+
+        Freshness: the last metadata list of all sources built it, or this call
+        when none ran yet. A Claude Code detail also adds its project folder's
+        evidence, so a /branch fork shows at once there; other links refresh with
+        the next list.
+        """
+        return self._links()[0]
+
+    def link_title(self, uuid: str) -> str | None:
+        """The title of a linked conversation (``title_of`` of ``build_graph``)."""
+        return self._links()[1].get(uuid)
+
+    def _fork_links(self, uuid: str, agent_id: str | None, source: str | None) -> dict[str, Any]:
+        """``fork_of``, ``forks``, ``continued_from``, ``continued_in`` of a session; outside
+        the dict cache, because they change when another session changes."""
+        if agent_id or source not in ("CLAUDE_CODE", "CODEX"):
+            return {}
+        try:
+            index, titles = self._links()
+            if source == "CLAUDE_CODE" and (session_file := self._claude_code_session_path(uuid)):
+                # The project folder's evidence (stat each sibling, read only changed ones):
+                # a /branch fork or a continuation made since the last list shows at once.
+                index = index.with_evidence(project_evidence(session_file))
+            return index.links(uuid, titles.get)
+        except Exception:  # the page still shows its messages
+            logger.exception("fork links failed for %s", uuid)
+            return {}
 
     # ----- Bridge methods of the source adapters (backend/sources/) -----
     # The per-source code stays here, so that the patch points of the
@@ -1589,6 +1661,8 @@ class ConversationStore:
                 SubagentFound(**a) for a in subagents_found(file_path)
             ]
         link_detail_model(detail, self._peer_links(detail.uuid, detail.agent_id, detail.source))
+        for name, link in self._fork_links(detail.uuid, detail.agent_id, detail.source).items():
+            setattr(detail, name, link)
         detail.state = self.state_for(
             detail.source, detail.updated_at, file_path, None if detail.agent_id else detail.uuid
         )
@@ -1621,6 +1695,13 @@ class ConversationStore:
         if not detail:
             return detail
         detail = link_detail_dict(detail, self._peer_links(detail["uuid"], detail.get("agent_id"), detail.get("source")))
+        links = {
+            name: [x.model_dump(mode="json") for x in link] if isinstance(link, list) else link.model_dump(mode="json")
+            for name, link in self._fork_links(detail["uuid"], detail.get("agent_id"), detail.get("source")).items()
+            if link  # left out at its default, as ConversationDetail does
+        }
+        if links:
+            detail = {**detail, **links}
         # Outside the dict cache: the state changes with time and the live registry,
         # and the ticket fields (issue #93) change with the index.
         state = self.state_for(

@@ -62,7 +62,6 @@ import { AgentBreadcrumb } from '@/components/subagents/AgentBreadcrumb'
 import { AgentInvocations } from '@/components/subagents/AgentInvocations'
 import { ActivityLink } from '@/components/messages/ActivityLink'
 import { INTERNAL_WORDS } from '@/components/message/blocks/agentFormat'
-import { CodexHistoryLinks } from '@/components/conversation/CodexHistoryLinks'
 import { TitleText } from '@/components/TitleText'
 import { formatFullDate } from '@/lib/utils'
 import { modelDisplayName } from '@/lib/modelName'
@@ -223,11 +222,6 @@ export function ConversationHeader({ conversation, onOpenTree }: ConversationHea
             </div>
           )}
           <ConversationLinkRows conversation={conversation} />
-          {/* shortcut: until P1-29 sends fork_of and forks, the old Codex rows keep the parent and
-              child links; P1-29 deletes CodexHistoryLinks. Never both (plan H7). */}
-          {conversation.source === 'CODEX' && conversation.fork_of === undefined && conversation.forks === undefined && (
-            <CodexHistoryLinks conversation={conversation} />
-          )}
           {conversation.file_path && (
             <div className={DETAIL_ROW}>
               <span className="text-zinc-500">File:</span>
