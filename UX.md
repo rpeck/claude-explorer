@@ -1014,7 +1014,15 @@ and searches these transcripts like a session.
     (and a Codex child's "Thread ID:" row) has "Show in Activity", which
     opens the Subagents tab with the agent in focus. "Forked from",
     "Forks", "Continued from", and "Continued in": §16, "History links".
-  - **Subagent badge on list rows:** (P1-20, to be written.)
+  - **Subagent badge on list rows:** a Claude Code, Codex, or Cowork row
+    whose `subagent_count` is above 0 shows a badge with a robot icon and
+    the count (tooltip "Show <N> subagents in Activity"). A count of 0 or an
+    unknown count shows no badge. The badge is a link to
+    `/activity?tab=subagents&center=<uuid>` with the list parameters, so a
+    new-tab click works too. It does not select the row; the row's click
+    and Enter still open the conversation. The old expand list of agent
+    rows is gone (a Codex subagent thread stays a row of its own). Code:
+    `ConversationList.tsx`.
   - **Internal runs in search (the toggle, §10):** off by default. When it is
     on, a hit inside a Claude Code `acompact-*` or `aside_question-*` run
     carries the run's id as `agent_id` and opens it like an agent; a Codex
@@ -1801,6 +1809,10 @@ their work (AGENTS.md, "Guiding Principles").
   - a file with only metadata rows;
   - a remote task that was opened but never got a prompt.
 - The list, the viewer, and search agree: each one shows the same sessions.
+- Claude Code and Cowork agents are never rows; a Codex subagent thread
+  stays a row of its own. A session with subagents shows a badge with
+  their count, which opens the Activity page's Subagents tab (§19,
+  "Subagent badge on list rows").
 
 ### Emoji in titles
 
@@ -1815,7 +1827,7 @@ icons, so users did not read it as part of the title (issue #44).
   use the exact API title, emoji included.
 - **A hover shows the exact title** on the list row and on the header.
 - **Places that use `TitleText`:**
-  - the Conversation List row, and the subagent row;
+  - the Conversation List row;
   - the conversation header;
   - the search result card: the name line, and the snippet of a title match;
   - the pin chip and the "No matches … in <name>" line of the Search Pane;

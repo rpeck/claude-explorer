@@ -87,3 +87,11 @@
 - **Help text:** "Internal runs are runs that the agent starts by itself: Claude Code compactions and side questions, and Codex compactions. They always show in the Activity page's \"Internal runs\" group. Turn this on to search them and to let MCP clients list and read them, for example to have Claude Code study how old sessions were compacted."
 - **Default:** off.
 - **Where:** the Settings page, in a section titled "Search" (P1-28a).
+
+## 6. Conversation List (P1-20)
+
+| Where | Words |
+|---|---|
+| Subagent badge on a row (`data-testid="list-row-subagent-badge"`) | the robot icon and "<N>" |
+| Badge tooltip and accessible name | "Show <N> subagents in Activity"; for 1, "Show 1 subagent in Activity" |
+| Count 0 or unknown | no badge |

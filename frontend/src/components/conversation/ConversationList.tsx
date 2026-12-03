@@ -1,6 +1,6 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { memo, useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { Star, GitBranch, ChevronRight, Bot, FolderCode, ChevronDown } from 'lucide-react'
+import { Star, GitBranch, Bot, FolderCode, ChevronDown } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useListViewOf, useConversationListView, type ConversationListView } from '@/hooks/useConversationListView'
 import { useKeyboardNavigation } from '@/contexts/KeyboardNavigationContext'
@@ -17,6 +17,7 @@ import { sourceHas } from '@/lib/sources'
 import { TitleText } from '@/components/TitleText'
 import { modelDisplayName } from '@/lib/modelName'
 import { displayOrder, matchesSearch, recentLabel } from '@/lib/conversationListView'
+import { buildActivityHref } from '@/lib/activityUrl'
 // Import the skinny list-payload type under an alias to avoid colliding
 // with the `ConversationListItem` component defined below in this file.
 // The post-split `/api/conversations` returns ConversationListItem[]
@@ -25,7 +26,6 @@ import { displayOrder, matchesSearch, recentLabel } from '@/lib/conversationList
 import type { ProjectKey } from '@/lib/conversationListView'
 import type {
   ConversationListItem as ConvListItem,
-  SubagentSummary,
   SourceFilter,
   SortField,
   SortOrder,
@@ -161,6 +161,16 @@ function ConversationListBody({
   const navigate = useNavigate()
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
   const { selectedIndex, setSelectedIndex, setConversationIds, focusArea, setNavSource } = useKeyboardNavigation()
+  // Stable across context flips, so the memoized rows skip them (AGENTS.md,
+  // Performance Work rule 1). `navigate` changes only on a route change.
+  const selectConv = useCallback((conv: ConvListItem) => {
+    setNavSource('list')
+    navigate(`/conversations/${conv.uuid}`)
+  }, [navigate, setNavSource])
+  const openActivity = useCallback(
+    (conv: ConvListItem) => navigate(buildActivityHref({ tab: 'subagents', center: conv.uuid })),
+    [navigate],
+  )
   const { filtersState, setActiveId } = useFilters()
   const { scope: pinScope } = useSearchPin()
   // Whether an active filter is currently constraining the list (used for
@@ -361,7 +371,8 @@ function ConversationListBody({
                       conversation={conv}
                       isSelected={conv.uuid === selectedUuid}
                       isKeyboardSelected={isKeyboardSelected(conv.uuid)}
-                      onClick={() => { setNavSource('list'); navigate(`/conversations/${conv.uuid}`) }}
+                      onSelect={selectConv}
+                      onOpenActivity={openActivity}
                       showProject={false}
                       outOfScope={!isInScope(conv)}
                     />
@@ -380,7 +391,8 @@ function ConversationListBody({
     <VirtualizedFlatList
       conversations={conversations}
       selectedUuid={selectedUuid}
-      onClickConv={(conv) => { setNavSource('list'); navigate(`/conversations/${conv.uuid}`) }}
+      onClickConv={selectConv}
+      onOpenActivity={openActivity}
       isInScope={isInScope}
       isKeyboardSelected={isKeyboardSelected}
     />
@@ -395,6 +407,7 @@ interface VirtualizedFlatListProps {
   conversations: ConvListItem[]
   selectedUuid: string | undefined
   onClickConv: (conv: ConvListItem) => void
+  onOpenActivity: (conv: ConvListItem) => void
   isInScope: (conv: ConvListItem) => boolean
   isKeyboardSelected: (uuid: string) => boolean
 }
@@ -403,6 +416,7 @@ function VirtualizedFlatList({
   conversations,
   selectedUuid,
   onClickConv,
+  onOpenActivity,
   isInScope,
   isKeyboardSelected,
 }: VirtualizedFlatListProps) {
@@ -687,7 +701,8 @@ function VirtualizedFlatList({
               conversation={item.conv}
               isSelected={item.conv.uuid === selectedUuid}
               isKeyboardSelected={isKeyboardSelected(item.conv.uuid)}
-              onClick={() => onClickConv(item.conv)}
+              onSelect={onClickConv}
+              onOpenActivity={onOpenActivity}
               outOfScope={!isInScope(item.conv)}
             />
           )
@@ -746,7 +761,8 @@ function VirtualizedFlatList({
                   conversation={item.conv}
                   isSelected={item.conv.uuid === selectedUuid}
                   isKeyboardSelected={isKeyboardSelected(item.conv.uuid)}
-                  onClick={() => onClickConv(item.conv)}
+                  onSelect={onClickConv}
+                  onOpenActivity={onOpenActivity}
                   outOfScope={!isInScope(item.conv)}
                 />
               )}
@@ -762,23 +778,29 @@ interface ConversationListItemProps {
   conversation: ConvListItem
   isSelected: boolean
   isKeyboardSelected: boolean
-  onClick: () => void
+  // Both stable (useCallback in the parent), so the memoized row skips a
+  // context flip that does not change its own props. The parent navigates:
+  // the row reads no router context (AGENTS.md, Performance Work rule 1).
+  onSelect: (conv: ConvListItem) => void
+  onOpenActivity: (conv: ConvListItem) => void
   showProject?: boolean
   outOfScope?: boolean
 }
 
-function ConversationListItem({
+const ConversationListItem = memo(function ConversationListItem({
   conversation,
   isSelected,
   isKeyboardSelected,
-  onClick,
+  onSelect,
+  onOpenActivity,
   showProject = true,
   outOfScope = false,
 }: ConversationListItemProps) {
-  const [isExpanded, setIsExpanded] = useState(false)
   const itemRef = useRef<HTMLDivElement>(null)
-  const subagents = conversation.subagents || []
-  const hasSubagents = subagents.length > 0
+  const onClick = () => onSelect(conversation)
+  // Absent (unknown) or 0: no badge.
+  const subagentCount = conversation.subagent_count ?? 0
+  const activityTarget = { tab: 'subagents', center: conversation.uuid } as const
 
   // Scroll keyboard-selected item into view. Note: in the virtualized
   // flat-view path, the virtualizer's `scrollToIndex` has already
@@ -839,8 +861,8 @@ function ConversationListItem({
           and Enter/Space onKeyDown — fully keyboard-accessible. Oxlint's
           prefer-tag-over-role suggests converting to a real <button>,
           but the row needs a stable ref for scrollIntoView (above), and
-          the cell contains nested interactive children (the children
-          rendered below include a "view subagents" button). A <button>
+          the cell contains a nested interactive child (the subagent
+          badge link). A <button>
           element with nested interactive descendants is invalid HTML.
           Suppress with rationale. */}
       {/* react-doctor-disable-next-line react-doctor/prefer-tag-over-role */}
@@ -850,6 +872,8 @@ function ConversationListItem({
         tabIndex={0}
         onClick={onClick}
         onKeyDown={(e) => {
+          // Enter on the badge link is the link's, not the row's.
+          if (e.target !== e.currentTarget) return
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault()
             onClick()
@@ -906,55 +930,40 @@ function ConversationListItem({
           {/* #92: only the machine chip shrinks; these stay on one line. */}
           <span className="shrink-0 whitespace-nowrap">{formatDate(conversation.updated_at)}</span>
           <span className="shrink-0 whitespace-nowrap">{conversation.message_count} msgs</span>
-          {hasSubagents && (
-            <button
-              type="button"
+          {subagentCount > 0 && (
+            // The href is built again on pointer down and on click: the scope
+            // pin changes `?pin=` with replaceState, which re-renders no row.
+            <a
+              href={buildActivityHref(activityTarget)}
+              data-testid="list-row-subagent-badge"
+              title={subagentBadgeLabel(subagentCount)}
+              aria-label={subagentBadgeLabel(subagentCount)}
+              onPointerDown={(e) => { e.currentTarget.href = buildActivityHref(activityTarget) }}
               onClick={(e) => {
                 e.stopPropagation()
-                setIsExpanded(!isExpanded)
+                // A new-tab click follows the href that pointer down built.
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+                e.preventDefault()
+                onOpenActivity(conversation)
               }}
-              className="flex items-center gap-1 rounded px-1 py-0.5 text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-950"
+              className="flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-950"
             >
-              <ChevronRight className={cn("h-3 w-3 transition-transform", isExpanded && "rotate-90")} />
-              <Bot className="h-3 w-3" />
-              <span>{subagents.length}</span>
-            </button>
+              <Bot className="h-3 w-3" aria-hidden="true" />
+              <span>{subagentCount}</span>
+            </a>
           )}
         </div>
         <div className="truncate font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
           {conversation.uuid}
         </div>
       </div>
-      {isExpanded && hasSubagents && (
-        <div className="ml-6 border-l-2 border-purple-200 dark:border-purple-800">
-          {subagents.map((agent) => (
-            <SubagentListItem key={agent.uuid} agent={agent} />
-          ))}
-        </div>
-      )}
     </div>
   )
-}
+})
 
-interface SubagentListItemProps {
-  agent: SubagentSummary
-}
-
-function SubagentListItem({ agent }: SubagentListItemProps) {
-  return (
-    <div className="flex flex-col gap-0.5 px-4 py-2 text-left">
-      <div className="flex items-center gap-2">
-        <Bot className="h-3 w-3 text-purple-500" />
-        <span className="flex-1 truncate text-xs font-medium text-zinc-700 dark:text-zinc-300">
-          <TitleText text={agent.name} />
-        </span>
-      </div>
-      <div className="flex items-center gap-2 text-[10px] text-zinc-400 dark:text-zinc-500">
-        <span>{agent.message_count} msgs</span>
-        <span>{formatDate(agent.updated_at)}</span>
-      </div>
-    </div>
-  )
+/** The badge's tooltip and accessible name (ui-words.md §6). */
+function subagentBadgeLabel(n: number): string {
+  return `Show ${n} ${n === 1 ? 'subagent' : 'subagents'} in Activity`
 }
 
 function ConversationListSkeleton() {

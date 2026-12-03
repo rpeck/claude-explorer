@@ -79,6 +79,12 @@ async function openSearch(page: Page) {
 
 const breadcrumb = (page: Page) => page.getByRole('navigation', { name: 'Breadcrumb' })
 
+// A graph request can still be in emptyGraphUntilServed's route.fetch when a
+// short test ends; under load that failed the run as "route.fetch: Test ended".
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
 test.describe('Subagent transcripts (#96)', () => {
   test.beforeEach(async ({ page }) => {
     await mockWriters(page)

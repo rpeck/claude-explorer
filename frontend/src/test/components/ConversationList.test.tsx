@@ -258,45 +258,6 @@ describe('ConversationList', () => {
     expect(title).toHaveAttribute('title', '⚡ Weekly report');
   });
 
-  it('styles an emoji in a subagent name', async () => {
-    server.use(
-      http.get('/api/conversations', () =>
-        HttpResponse.json([
-          {
-            ...mockConversations[0],
-            name: 'Parent session',
-            subagents: [
-              {
-                uuid: 'sub-1',
-                agent_id: 'a1',
-                name: '🔍 Explore the parser',
-                model: 'claude-sonnet-4-6',
-                created_at: '2026-04-01T10:00:00Z',
-                updated_at: '2026-04-01T10:00:00Z',
-                message_count: 3,
-              },
-            ],
-          },
-        ]),
-      ),
-    );
-
-    render(<ConversationList />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Parent session')).toBeInTheDocument();
-    });
-    // The subagent toggle shows the count of subagents.
-    screen.getByRole('button', { name: '1' }).click();
-    const emoji = await waitFor(() => {
-      const el = document.querySelector('span.title-emoji');
-      expect(el).not.toBeNull();
-      return el as HTMLElement;
-    });
-    expect(emoji.textContent).toBe('🔍');
-    expect(emoji.parentElement?.textContent).toBe('🔍 Explore the parser');
-  });
-
   it('truncates long titles with ellipsis', async () => {
     server.use(
       http.get('/api/conversations', () => {
