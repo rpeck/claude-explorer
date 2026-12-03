@@ -14,6 +14,10 @@
 | Desktop center (AT3) | "Activity is not available for this source" |
 | Center hidden by the sidebar's filters (M4) | "This session is hidden by the Conversation List filters" |
 | List scope, every count 0 | "No subagent transcripts or internal runs reported in these <N> sessions. Expand a session to inspect its activity." |
+| List scope totals (P1-21) | "<N> sessions · <a> with subagent transcripts · <b> subagents · <c> internal runs" ("1 session"); a sum over an unknown count is "at least <N>". Plain numbers, no separators |
+| List scope session row (P1-21) | "<name>" ("Untitled" without one), then "<N> subagents · <N> internal runs · <last activity>" ("1 subagent", "1 internal run"; "—" for an unknown count; a Desktop chat counts 0) |
+| List scope pager (P1-21) | "Earlier", "Sessions <a>–<b> of <N>", "Later" |
+| List scope groups, accessible names (P1-21) | "Scope" (the scope switch), "Sessions" (the session rows) |
 | Empty list scope actions | "Show all projects", "Show older sessions", "Clear active filter" |
 | View switch | "Tree", "Graph" |
 | Layer switches | "Subagents", "Tool calls" |

@@ -82,3 +82,33 @@ cd frontend
 npx playwright test --project=chromium e2e/subagents-graph.spec.ts --workers=1 --reporter=line   # prints "P4 browser: ..."
 npx vitest run src/test/subagentsGraph -t P4                                                    # prints "P4 jsdom: ..."
 ```
+
+## P5: the list scope (P1-21)
+
+The Subagents tab's list scope with 3,100 synthetic Claude Code sessions and "Last:" set to Forever, in the Tree and the Graph. The real-corpus recheck is P1-23's.
+
+- **Machine:** the Apple M3 Max above, macOS 27.2.1, Chromium from Playwright 1.64.1, headless.
+- **Code:** `702c2b43` plus the P1-21 change. **Date:** 2026-12-03.
+- **Load average:** about 250 during the run (other test suites ran on the machine), so the numbers are an upper bound.
+- **Data:** 3,100 sessions in 40 projects; every 5th has 3 subagents, every 50th 1 internal run. No session is expanded, and the run makes no graph request.
+
+| Measurement | Tree | Graph |
+|---|---|---|
+| A click on the view until 50 session roots are drawn and the next frame runs (5 runs, ms) | 7, 22, 5, 6, 6 (median 6) | 8, 7, 20, 6, 13 (median 8) |
+| Elements in the Subagents tab | 318 | 318 |
+| Elements in the page (the sidebar list is virtualized) | 739 | 739 |
+
+| Measurement | Value |
+|---|---|
+| A sidebar search keystroke ("parser", then "") until the list scope's totals change, next frame included (ms) | 41, 63 |
+| JS heap after the run | 64.8 MiB |
+
+- **Budgets** (a later run must meet them): at most 2,000 elements in the tab with no session expanded (the spec asserts it), and a median view switch under 100 ms. A page holds 50 roots whatever the list size, so the element count does not grow with the list.
+- An expanded session adds its own Tree or Graph, under the P4 numbers and limits.
+
+### Rerun
+
+```bash
+cd frontend
+npx playwright test --project=chromium e2e/subagents-list-scope.spec.ts --workers=1 --reporter=line   # prints "P5 browser: ..."
+```
