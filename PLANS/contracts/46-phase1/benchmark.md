@@ -73,7 +73,7 @@ The render time of the Subagents Graph on synthetic data. The real-corpus check 
 | jsdom: layout plus the first React render (`src/test/subagentsGraph/AgentGraph.p119.test.tsx`) | 321.6 | — |
 
 - The limits hold: at most one scope shows its calls, one page of 50 calls, and never more than 200 call nodes (`MAX_STEP_NODES`). The Graph mounts one button per visible node, with no virtualization; 201 nodes take under 100 ms in the browser, so the R18 limit of 50 is a readability limit, not a speed limit.
-- Call nodes sit outside the dagre input (one row per rank), so they add no layout time.
+- The numbers above are with Tool calls off. With Tool calls on, one page of calls (at most 50; never more than 200 call nodes) joins the dagre input, hung from its scope node; P1-23 rechecks that case on the 426-call agent and the 14,485-call root.
 
 ### Rerun
 

@@ -1563,24 +1563,30 @@ state chip and the Activity page answer that without opening each session.
     the Graph), `ActivityControls.tsx`.
   - **Graph:** the same nodes, groups, folds, focus, and switches as the
     Tree, drawn as boxes in a pane with "+", "−", and "Fit" (a drag pans).
-    - **Layout:** "Session" on top, each node under its caller (by
-      `spawned` and `member` edges only). "Unlinked" and an open "Internal
-      runs (N)" are dashed frames around their members. Fork ("Fork", its
-      own icon, a dashed border), continuation, and SendMessage edges are
-      dashed lines in their own colors, drawn over the layout: they never
-      move a node.
+    - **Layout:** "Session" on top, each node under its caller, by `spawned`
+      and `member` edges only. "Unlinked" and an open "Internal runs (N)"
+      are dashed frames around their members. A fork ("Fork", its own
+      icon, a dashed border) or a continuation is its own node, never in a
+      frame. Fork, continuation, and SendMessage edges are dashed lines in
+      their own colors, drawn over the layout: they never move a node.
+    - **Invalid topology (both views):** a node with two topology parents, a
+      self-link, or a parent chain that runs in a cycle gets no parent: it
+      sits in "Unlinked", and its own children stay under it.
     - **Nodes:** each is a button named by its words, description, and
       outcome. A click or Enter opens the agent route or the conversation;
       on a workflow run or a group it folds or unfolds. The node under the
       pointer or the keyboard shows "Focus", "Expand" or "Collapse", and
       with Tool calls on, "Calls".
-    - **Tool calls:** one scope at a time shows its calls under the pane,
-      the anchor at first; "Calls" on another node moves them there (S16).
-      The calls of one page show top to bottom in recorded order (the
-      dashed connector means "recorded next"), the calls of one batch side
-      by side; at most 200 call nodes. "own calls" chips, "No errors in
-      inspected activity", "Earlier", and "Later" work as in the Tree. A
-      click on a call opens its transcript at that call.
+    - **Tool calls:** Tool calls on shows the anchor's own calls at once
+      (the focused node, else the session), from one request for the last
+      page. One scope at a time: a new focus, or "Calls" on another node,
+      moves the calls there (S16). The calls hang under their node in the
+      pane, top to bottom in recorded order (the dashed connector means
+      "recorded next"), the calls of one batch side by side; at most 200
+      call nodes. Under the pane: the scope's name, its "own calls" chips,
+      "No errors in inspected activity", and "Earlier" and "Later", which
+      replace the calls with the page before or after. A click on a call
+      opens its transcript at that call.
     - **Keys:** the Tree's keys move between the nodes (Up/Down, `j`/`k`,
       Home/End, Right unfolds, Left folds or goes to the parent, Esc leaves
       focus); Enter opens.

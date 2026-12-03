@@ -103,7 +103,9 @@ test.describe('Subagents tab: the Graph (P1-19)', () => {
     await setup(mockBackend)
     await withNetRetry(page, () => page.goto(`/activity?tab=subagents&center=${S}`))
     await expect(page.getByRole('button', { name: 'Graph', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    // Session, the agent, and the fork as its own node (no "Unlinked" frame).
     await expect(page.getByTestId('agent-graph-node')).toHaveCount(3)
+    await expect(page.getByTestId('agent-graph-frame')).toHaveCount(0)
     await expect(graphNode(page, AGENT)).toHaveAccessibleName('Agent: general-purpose · List the files, completed')
     await expect(page.locator('[data-testid="agent-graph-edge"][data-kind="forked"]')).toHaveAttribute('stroke-dasharray', '8 4')
     await expect(graphNode(page, FORK).getByTestId('agent-graph-fork-icon')).toHaveCount(1)

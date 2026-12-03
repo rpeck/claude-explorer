@@ -8,7 +8,16 @@
  *   curve within one), so they never move a node. An expanded group ("Unlinked", "Internal runs (N)") is a dagre
  *   cluster around its members (a parent, not an edge).
  * - The nodes are the Tree's visible rows (agentTreeModel), so both views
- *   share one rule set for placing, folding, and focus.
+ *   share one rule set for placing, folding, and focus. A fork or a
+ *   continuation sits under its source there; here it is a free node (no
+ *   edge, never in a group frame), joined to its source by its drawn edge.
+ *   Nodes enter dagre in one fixed order, so an annotation edge never moves
+ *   a node.
+ * - Call nodes (S10, S16): one scope's page, at most MAX_STEP_NODES. Each
+ *   hangs from the scope node by an edge whose `minlen` is its rank + 1, so
+ *   the calls of one batch share a rank and the next call takes the next
+ *   rank. No edge joins two calls: the "recorded next" connectors are drawn,
+ *   not laid out.
  */
 import { Graph, layout } from '@dagrejs/dagre'
 import type { Step, SubagentEdgeKind, SubagentGraph } from '@/lib/types'
@@ -24,6 +33,8 @@ export const NODE_W = 220
 export const NODE_H = 64
 /** The height of an expanded group's heading, in the cluster's top margin. */
 export const CLUSTER_HEAD = 22
+export const STEP_W = 200
+export const STEP_H = 28
 
 export interface Point {
   x: number
@@ -50,15 +61,35 @@ export interface LaidEdge {
   topology: boolean
 }
 
+export interface LaidStep {
+  key: string
+  step: Step
+  rank: number
+  /** Top left. */
+  x: number
+  y: number
+}
+
 export interface GraphLayout {
   width: number
   height: number
   nodes: LaidNode[]
   edges: LaidEdge[]
+  steps: LaidStep[]
+  /** "Recorded next" connectors between ranks of calls (SVG paths). */
+  connectors: string[]
 }
 
+/** The call nodes of one scope: the scope's node key and its page in ranks (stepRanks). */
+export interface StepScope {
+  scope: string
+  ranks: Step[][]
+}
+
+export const stepKey = (s: Step) => `step:${s.tool_use_id}:${s.position}`
+
 /** The Graph's layout of the visible rows. */
-export function layoutAgentGraph(graph: SubagentGraph, model: TreeModel, rows: TreeRow[]): GraphLayout {
+export function layoutAgentGraph(graph: SubagentGraph, model: TreeModel, rows: TreeRow[], calls: StepScope | null = null): GraphLayout {
   const g = new Graph({ compound: true })
   g.setGraph({ rankdir: 'TB', nodesep: 24, ranksep: 48, marginx: 8, marginy: 8 })
   g.setDefaultEdgeLabel(() => ({}))
@@ -66,16 +97,26 @@ export function layoutAgentGraph(graph: SubagentGraph, model: TreeModel, rows: T
   const clusterOf = new Map<string, string>()
   for (const r of rows) {
     const p = model.parent.get(r.key)
-    if (p !== undefined && shown.has(p) && model.entries.get(p)?.type === 'group') clusterOf.set(r.key, p)
+    const kind = r.entry.type === 'node' ? r.entry.node.kind : null
+    if (p !== undefined && shown.has(p) && model.entries.get(p)?.type === 'group' && kind !== 'fork' && kind !== 'continued') clusterOf.set(r.key, p)
   }
   const clusters = new Set(clusterOf.values())
-  for (const r of rows) g.setNode(r.key, clusters.has(r.key) ? {} : { width: NODE_W, height: NODE_H })
+  const order = new Map([...model.entries.keys()].map((k, i) => [k, i]))
+  const byEntry = [...rows].sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0))
+  for (const r of byEntry) g.setNode(r.key, clusters.has(r.key) ? {} : { width: NODE_W, height: NODE_H })
   for (const [member, group] of clusterOf) g.setParent(member, group)
   // Only the topology links that the model placed: never an invalid, cyclic, or annotation edge.
   for (const e of graph.edges) {
     if (!TOPOLOGY.has(e.kind) || !shown.has(e.target) || model.parent.get(e.target) !== e.source || !shown.has(e.source)) continue
     if (!g.hasEdge(e.source, e.target)) g.setEdge(e.source, e.target, { kind: e.kind })
   }
+  const stepRanksShown = calls && shown.has(calls.scope) ? calls.ranks : []
+  stepRanksShown.forEach((rank, r) =>
+    rank.forEach((st) => {
+      g.setNode(stepKey(st), { width: STEP_W, height: STEP_H })
+      g.setEdge(calls?.scope ?? '', stepKey(st), { kind: 'step', minlen: r + 1 })
+    }),
+  )
   layout(g)
 
   const nodes: LaidNode[] = rows.map((r) => {
@@ -83,7 +124,7 @@ export function layoutAgentGraph(graph: SubagentGraph, model: TreeModel, rows: T
     return { key: r.key, x: n.x - n.width / 2, y: n.y - n.height / 2, width: n.width, height: n.height, cluster: clusters.has(r.key) }
   })
   const box = new Map(nodes.map((n) => [n.key, n]))
-  const edges: LaidEdge[] = g.edges().map((e) => ({
+  const edges: LaidEdge[] = g.edges().filter((e) => (g.edge(e) as { kind: string }).kind !== 'step').map((e) => ({
     key: `${e.v}>${e.w}`,
     kind: (g.edge(e) as { kind: SubagentEdgeKind }).kind,
     d: ((g.edge(e) as { points?: Point[] }).points ?? []).map((p, i) => `${i ? 'L' : 'M'} ${p.x} ${p.y}`).join(' '),
@@ -105,7 +146,23 @@ export function layoutAgentGraph(graph: SubagentGraph, model: TreeModel, rows: T
     edges.push({ key: `${e.kind}:${e.source}>${e.target}`, kind: e.kind, d, topology: false })
   }
   const info = g.graph()
-  return { width: Math.max(1, info.width ?? 0), height: Math.max(1, info.height ?? 0), nodes, edges }
+  const steps: LaidStep[] = stepRanksShown.flatMap((rank, r) =>
+    rank.map((st) => {
+      const n = g.node(stepKey(st)) as { x: number; y: number }
+      return { key: stepKey(st), step: st, rank: r, x: n.x - STEP_W / 2, y: n.y - STEP_H / 2 }
+    }),
+  )
+  // From the scope to the first rank, then from each rank to the next.
+  const connectors: string[] = []
+  const scopeBox = calls ? box.get(calls.scope) : undefined
+  let from = scopeBox ? { x: scopeBox.x + scopeBox.width / 2, y: scopeBox.y + scopeBox.height } : null
+  for (const rank of stepRanksShown) {
+    const first = steps.find((x) => x.step === rank[0])
+    if (!first) continue
+    if (from) connectors.push(`M ${from.x} ${from.y} L ${first.x + STEP_W / 2} ${first.y}`)
+    from = { x: first.x + STEP_W / 2, y: first.y + STEP_H }
+  }
+  return { width: Math.max(1, info.width ?? 0), height: Math.max(1, info.height ?? 0), nodes, edges, steps, connectors }
 }
 
 /**

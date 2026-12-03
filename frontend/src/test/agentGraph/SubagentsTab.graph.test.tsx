@@ -40,7 +40,7 @@ beforeEach(() => {
 
 describe('G2: the default view by agent count (R18) (46 P1-19)', () => {
   // Fails today: the default is the Tree for every count.
-  it.fails('50 agents open in the Graph', async () => {
+  it('50 agents open in the Graph', async () => {
     serve({ [SESSION]: wideGraph(50) })
     renderActivity(subagentsUrl(SESSION))
     await waitFor(() => expect(isOn(queryControl('Graph')!)).toBe(true), { timeout: 2000 })
@@ -59,7 +59,7 @@ describe('G2: the default view by agent count (R18) (46 P1-19)', () => {
   })
 
   // Fails today: the Graph button shows the skeleton, which renders no graph.
-  it.fails('the user can switch both: 50 agents to the Tree, 51 agents to the Graph', async () => {
+  it('the user can switch both: 50 agents to the Tree, 51 agents to the Graph', async () => {
     serve({ [SESSION]: wideGraph(50) })
     const first = renderActivity(subagentsUrl(SESSION))
     await findGraph()
@@ -91,7 +91,7 @@ describe('G2: the default view by agent count (R18) (46 P1-19)', () => {
   })
 
   // Fails today: the saved Graph shows the skeleton, which renders no graph.
-  it.fails('a saved Graph wins for 60 agents', async () => {
+  it('a saved Graph wins for 60 agents', async () => {
     serve({ [SESSION]: wideGraph(60) })
     const first = renderActivity(subagentsUrl(SESSION))
     await setControl('Graph', true)
@@ -107,7 +107,7 @@ describe('G2: the default view by agent count (R18) (46 P1-19)', () => {
 
 describe('FK6 (Graph): Enter on a node opens it (46 P1-19)', () => {
   // Fails today: the Graph renders no node.
-  it.fails('Enter on a fork node opens the fork conversation', async () => {
+  it('Enter on a fork node opens the fork conversation', async () => {
     const user = userEvent.setup()
     serve()
     renderActivity(subagentsUrl(SESSION))
@@ -118,7 +118,7 @@ describe('FK6 (Graph): Enter on a node opens it (46 P1-19)', () => {
     await waitFor(() => expect(currentPath()).toBe(`/conversations/${FORK}`))
   })
 
-  it.fails('Enter on an agent node opens its agent route', async () => {
+  it('Enter on an agent node opens its agent route', async () => {
     const user = userEvent.setup()
     serve()
     renderActivity(subagentsUrl(SESSION))

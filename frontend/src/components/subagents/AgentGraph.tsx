@@ -14,21 +14,24 @@
  *   j/k, Home/End move; Right unfolds; Left folds or goes to the parent; Esc
  *   leaves focus. The node under the pointer or the keyboard shows its
  *   actions: "Focus", "Expand"/"Collapse", and with Tool calls on, "Calls".
- * - Tool calls (S15, S16): one scope at a time shows its calls
- *   (AgentGraphSteps), the anchor at first; opening another scope's calls
- *   closes the first. The switches win over the focus (no exceptions in UI
- *   controls): Subagents off shows only the session's own calls.
+ * - Tool calls (S15, S16): one scope at a time shows its calls as nodes
+ *   under it in the pane, the anchor at first (one steps request, the last
+ *   page); "Calls" on another node, or a new focus, moves them there. The
+ *   switches win over the focus (no exceptions in UI controls): Subagents
+ *   off shows only the session's own calls.
  * - Nodes are list-rendered (up to 295 agents): memoized, with stable props,
  *   and no useContext (AGENTS.md "Performance Work", invariant 1).
  */
 import { memo, useCallback, useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
+import { useNavigate } from 'react-router'
 import type { SubagentGraph, SubagentNode } from '@/lib/types'
+import { useSteps } from '@/hooks/useSteps'
 import { ZoomPanPane } from '@/components/graph/ZoomPanPane'
 import { outcomeClass, outcomeWords } from '@/components/message/blocks/agentFormat'
-import { buildTreeModel, entryWords, INTERNAL, isFocusable, nodeFacts, visibleRows, type TreeEntry } from './agentTreeModel'
-import { CLUSTER_HEAD, layoutAgentGraph, nodeAriaLabels, type LaidEdge } from './agentGraphModel'
-import { AgentGraphSteps } from './AgentGraphSteps'
+import { buildTreeModel, entryWords, INTERNAL, isFocusable, nodeFacts, visibleRows, type TreeEntry, type TreeRow } from './agentTreeModel'
+import { CLUSTER_HEAD, layoutAgentGraph, nodeAriaLabels, stepRanks, type LaidEdge } from './agentGraphModel'
+import { AgentGraphSteps, StepNode } from './AgentGraphSteps'
 import { EntryIcon, FocusPath } from './AgentTreeParts'
 
 export interface AgentGraphProps {
@@ -77,7 +80,6 @@ export const AgentGraph = memo(function AgentGraph({ graph, focus, showSubagents
     [model, focused, anchor, view.toggled],
   )
   const rows = useMemo(() => (showSubagents ? visibleRows(model, anchor, isExpanded) : []), [showSubagents, model, anchor, isExpanded])
-  const laid = useMemo(() => layoutAgentGraph(graph, model, rows), [graph, model, rows])
   const labels = useMemo(() => nodeAriaLabels(model, rows.map((r) => r.key)), [model, rows])
   const rowOf = useMemo(() => new Map(rows.map((r) => [r.key, r])), [rows])
 
@@ -106,11 +108,37 @@ export const AgentGraph = memo(function AgentGraph({ graph, focus, showSubagents
     [model, onOpen, toggle],
   )
   // Opening another scope's calls closes the first (S16).
-  const callsScope = !showToolCalls ? null : !showSubagents ? model.root : view.calls === undefined ? anchor : view.calls
+  const callsScope = !showToolCalls || unknownFocus ? null : !showSubagents ? model.root : view.calls === undefined ? anchor : view.calls
   const toggleCalls = useCallback(
     (key: string) => update((v) => ({ ...v, calls: (v.calls === undefined ? anchor : v.calls) === key ? null : key })),
     [update, anchor],
   )
+  const callsEntry = callsScope !== null ? model.entries.get(callsScope) : undefined
+  const callsTarget =
+    callsEntry?.type === 'root'
+      ? { uuid: graph.session_uuid, agentId: null }
+      : callsEntry?.type === 'node'
+        ? { uuid: callsEntry.node.locator.session_uuid, agentId: callsEntry.node.locator.agent_id }
+        : null
+  // One page of the scope's calls; "Earlier" and "Later" replace it. A new scope starts on its last page.
+  const [page, setPage] = useState<{ scope: string | null; cursor: string | null }>({ scope: null, cursor: null })
+  const steps = useSteps(callsTarget?.uuid ?? null, callsTarget?.agentId ?? null, page.scope === callsScope ? page.cursor : null, callsTarget !== null)
+  const onPage = useCallback((cursor: string) => setPage({ scope: callsScope, cursor }), [callsScope])
+  const ranks = useMemo(() => stepRanks(steps.data?.items ?? []), [steps.data])
+  // With Subagents off, the session node stays in the layout (unseen) as the calls' anchor.
+  const layoutRows = useMemo<TreeRow[]>(() => {
+    if (showSubagents) return rows
+    const entry = model.entries.get(model.root)
+    return entry ? [{ key: model.root, entry, depth: 0, hasChildren: false, expanded: false }] : []
+  }, [showSubagents, rows, model])
+  const laid = useMemo(
+    () => layoutAgentGraph(graph, model, layoutRows, callsScope !== null && callsTarget ? { scope: callsScope, ranks } : null),
+    // callsTarget follows callsScope.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [graph, model, layoutRows, callsScope, callsTarget !== null, ranks],
+  )
+  const navigate = useNavigate()
+  const openHref = useCallback((href: string) => navigate(href), [navigate])
 
   // After the pane's fit (which scrolls to the top left), bring the selected node into view.
   useEffect(() => {
@@ -146,16 +174,8 @@ export const AgentGraph = memo(function AgentGraph({ graph, focus, showSubagents
     e.stopPropagation()
   }
 
-  const callsEntry = callsScope !== null ? model.entries.get(callsScope) : undefined
-  const callsTarget =
-    callsEntry?.type === 'root'
-      ? { uuid: graph.session_uuid, agentId: null }
-      : callsEntry?.type === 'node'
-        ? { uuid: callsEntry.node.locator.session_uuid, agentId: callsEntry.node.locator.agent_id }
-        : null
-
   return (
-    <div data-testid="agent-graph-view" className="flex flex-col gap-2">
+    <div data-testid="agent-graph" className="flex flex-col gap-2">
       {focused && (
         <FocusPath model={model} anchor={anchor} showToolCalls={showToolCalls} onFocus={onFocus} onShowCalls={onShowCalls} prefix="agent-graph" />
       )}
@@ -164,10 +184,10 @@ export const AgentGraph = memo(function AgentGraph({ graph, focus, showSubagents
           No subagent {focus} in this session
         </p>
       )}
-      {showSubagents && !unknownFocus && (
+      {(showSubagents || callsTarget) && !unknownFocus && (
         // The keys of the nodes; Enter on a node opens it (G8, R20).
         <div role="group" aria-label="Subagent graph" className="h-[60vh] min-h-64 rounded border border-zinc-200 dark:border-zinc-800" onKeyDown={onKeyDown}>
-          <ZoomPanPane width={laid.width} height={laid.height} testId="agent-graph">
+          <ZoomPanPane width={laid.width} height={laid.height} testId="agent-graph-pane">
             {({ scale, guardClick }) => (
               <div style={{ width: laid.width * scale, height: laid.height * scale }} className="relative">
                 <div
@@ -181,6 +201,13 @@ export const AgentGraph = memo(function AgentGraph({ graph, focus, showSubagents
                   }}
                 >
                   <EdgeLayer edges={laid.edges} width={laid.width} height={laid.height} />
+                  {laid.connectors.length > 0 && (
+                    <svg width={laid.width} height={laid.height} className="pointer-events-none absolute left-0 top-0" aria-hidden>
+                      {laid.connectors.map((d) => (
+                        <path key={d} data-testid="agent-graph-step-connector" d={d} fill="none" strokeDasharray="3 3" className="stroke-zinc-400" />
+                      ))}
+                    </svg>
+                  )}
                   {laid.nodes.map((n) => {
                     const r = rowOf.get(n.key)
                     if (!r) return null
@@ -209,14 +236,17 @@ export const AgentGraph = memo(function AgentGraph({ graph, focus, showSubagents
                       />
                     )
                   })}
+                  {laid.steps.map((st) => (
+                    <StepNode key={st.key} step={st.step} rank={st.rank} x={st.x} y={st.y} onOpen={openHref} />
+                  ))}
                 </div>
               </div>
             )}
           </ZoomPanPane>
         </div>
       )}
-      {callsTarget && callsEntry && !unknownFocus && (
-        <AgentGraphSteps key={callsScope} sessionUuid={callsTarget.uuid} agentId={callsTarget.agentId} label={entryWords(callsEntry).label} />
+      {callsTarget && callsEntry && (
+        <AgentGraphSteps label={entryWords(callsEntry).label} data={steps.data} isPending={steps.isPending} isError={steps.isError} onPage={onPage} />
       )}
       {!showSubagents && !showToolCalls && (
         <p data-testid="agent-graph-both-hidden" className="text-sm text-zinc-500">

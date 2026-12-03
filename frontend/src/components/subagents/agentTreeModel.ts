@@ -10,8 +10,9 @@
  * - Internal runs go only to "Internal runs (N)" (IR2), never to Unlinked.
  * - A node or a workflow with no placed parent goes to "Unlinked".
  * - A link that would close a cycle is dropped, so every key shows once.
- * - A node with two topology parents gets no topology link (models.md §4.9),
- *   so it goes to "Unlinked" in both views.
+ * - A node with two topology parents, a self-link, or a topology parent
+ *   chain that runs in a cycle gets no topology link (models.md §4.9), so it
+ *   goes to "Unlinked" in both views. Its own children stay under it.
  */
 import type { InvocationUsage, SubagentGraph, SubagentNode, WorkflowNode } from '@/lib/types'
 import { usageParts } from '@/components/message/blocks/agentFormat'
@@ -66,7 +67,23 @@ export function buildTreeModel(graph: SubagentGraph): TreeModel {
   for (const e of graph.edges) if (TOPOLOGY.has(e.kind)) topo.push([e.source, e.target])
   for (const w of graph.workflows) for (const id of w.agent_ids) topo.push([w.run_id, id])
   for (const [from, to] of topo) topoParents.set(to, (topoParents.get(to) ?? new Set()).add(from))
-  for (const [from, to] of topo) if ((topoParents.get(to)?.size ?? 0) === 1) link(from, to)
+  // One parent each, then the nodes whose parent chain runs in a cycle.
+  const single = new Map<string, string>()
+  for (const [from, to] of topo) if (from !== to && topoParents.get(to)?.size === 1) single.set(to, from)
+  const inCycle = new Set<string>()
+  for (const start of single.keys()) {
+    const path: string[] = []
+    const onPath = new Set<string>()
+    for (let k: string | undefined = start; k !== undefined && !inCycle.has(k); k = single.get(k)) {
+      if (onPath.has(k)) {
+        for (const c of path.slice(path.indexOf(k))) inCycle.add(c)
+        break
+      }
+      onPath.add(k)
+      path.push(k)
+    }
+  }
+  for (const [to, from] of single) if (!inCycle.has(to)) link(from, to)
   for (const e of graph.edges) if (e.kind === 'forked' || e.kind === 'continued') link(e.source, e.target)
 
   const internal: string[] = []

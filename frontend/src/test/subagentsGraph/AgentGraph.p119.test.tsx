@@ -257,3 +257,115 @@ describe('AgentGraph', () => {
     console.info(`P4 jsdom: layout ${layoutMs.toFixed(1)} ms, layout + first render ${renderMs.toFixed(1)} ms`)
   })
 })
+
+describe('P1-19 combine: the anchor calls, cycles, and annotation edges', () => {
+  const requests: URL[] = []
+  const pageOf = (agentId: string | null, cursor: string | null) => {
+    const base = mockStepsPage(S, agentId)
+    // Last page (no cursor): two calls of one batch, then one call alone; the page before holds one call.
+    const items = cursor
+      ? [{ ...base.items[0], tool_use_id: 'toolu_old', position: 0, parallel_group: null, input_summary: 'old call' }]
+      : [
+          { ...base.items[0], tool_use_id: 'toolu_p1', position: 1, parallel_group: 'm1', input_summary: `${agentId ?? 'session'} first` },
+          { ...base.items[0], tool_use_id: 'toolu_p2', position: 2, parallel_group: 'm1', input_summary: `${agentId ?? 'session'} second` },
+          { ...base.items[0], tool_use_id: 'toolu_p3', position: 3, parallel_group: null, input_summary: `${agentId ?? 'session'} third` },
+        ]
+    return {
+      ...base,
+      items,
+      cursor_before: cursor ? null : 'c-before',
+      aggregates: { ...base.aggregates, calls_by_tool: { Read: 5, Bash: 3, Grep: 2, Edit: 1 } },
+    }
+  }
+  beforeEach(() => {
+    requests.length = 0
+    server.use(
+      http.get('/api/conversations/:uuid/steps', ({ request }) => {
+        const url = new URL(request.url)
+        requests.push(url)
+        return HttpResponse.json(pageOf(url.searchParams.get('agent_id'), url.searchParams.get('cursor')))
+      }),
+    )
+  })
+  const shownSteps = () => screen.queryAllByTestId('agent-graph-step').map((x) => x.textContent)
+
+  it('Tool calls on: one request for the focused anchor, step nodes with their input, ranks by batch, and its chips', async () => {
+    renderGraph({ showToolCalls: true, focus: 'a1' })
+    await waitFor(() => expect(shownSteps()).toHaveLength(3))
+    expect(requests).toHaveLength(1)
+    expect(requests[0].searchParams.get('agent_id')).toBe('a1')
+    expect(requests[0].searchParams.get('from')).toBe('end')
+    expect(Number(requests[0].searchParams.get('limit'))).toBeLessThanOrEqual(50)
+    expect(screen.getByText('a1 first')).toBeInTheDocument()
+    const rank = (t: string) => screen.getAllByTestId('agent-graph-step').find((x) => x.textContent?.includes(t))!
+    expect(rank('a1 first').style.top).toBe(rank('a1 second').style.top)
+    expect(rank('a1 third').style.top).not.toBe(rank('a1 second').style.top)
+    expect(rank('a1 third').getAttribute('data-rank')).toBe('1')
+    expect(within(screen.getByTestId('agent-graph')).getByTestId('agent-graph-own-calls').textContent).toBe('own callsRead (5)Bash (3)Grep (2)more')
+  })
+
+  it('"Earlier" replaces the steps; a new focus closes the first scope and opens its own', async () => {
+    const client = qc()
+    const ui = (focus: string) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <AgentGraph graph={graph()} focus={focus} showSubagents showToolCalls onOpen={() => {}} onFocus={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    const { rerender } = render(ui('a1'))
+    await waitFor(() => expect(shownSteps()).toHaveLength(3))
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier' }))
+    await waitFor(() => expect(shownSteps()).toEqual([expect.stringContaining('old call')]))
+    rerender(ui('a2'))
+    await waitFor(() => expect(shownSteps().filter((t) => t?.includes('a2'))).toHaveLength(3))
+    expect(shownSteps()).toHaveLength(3)
+    expect(requests.map((u) => [u.searchParams.get('agent_id'), u.searchParams.get('cursor')])).toEqual([
+      ['a1', null],
+      ['a1', 'c-before'],
+      ['a2', null],
+    ])
+  })
+
+  it('a cycle C <-> D: no layout edge for C or D, both in Unlinked, in the Tree model and the Graph', () => {
+    const g = graph()
+    g.agents.push(n('c1'), n('d1'), n('e1'))
+    g.edges.push(e('spawned', 'c1', 'd1'), e('spawned', 'd1', 'c1'), e('spawned', 'd1', 'e1'))
+    const model = buildTreeModel(g)
+    expect(model.parent.get('c1')).toBe(UNLINKED)
+    expect(model.parent.get('d1')).toBe(UNLINKED)
+    expect(model.parent.get('e1')).toBe('d1') // its own child stays under it
+    const setEdge = vi.spyOn(Graph.prototype, 'setEdge')
+    renderGraph({ graph: g })
+    const input = setEdge.mock.contexts[0]
+    const pairs = setEdge.mock.calls.filter((_, i) => setEdge.mock.contexts[i] === input).map((c) => `${c[0]}>${c[1]}`)
+    expect(pairs.filter((x) => /c1|>d1/.test(x))).toEqual([])
+    expect(nodeEl('c1')).toBeInTheDocument()
+  })
+
+  it('forked, continued, and messaged edges do not move a node in the Graph', () => {
+    const pos = (g: SubagentGraph) => {
+      const model = buildTreeModel(g)
+      const laid = layoutAgentGraph(g, model, visibleRows(model, model.root, () => true))
+      return laid.nodes.map((x) => `${x.key}@${x.x},${x.y}`)
+    }
+    const plain = graph()
+    plain.edges = plain.edges.filter((x) => x.kind === 'spawned' || x.kind === 'member')
+    const sorted = (xs: string[]) => [...xs].filter((x) => !x.startsWith('group:')).sort()
+    expect(sorted(pos(graph()))).toEqual(sorted(pos(plain)))
+  })
+
+  it('a fork is its own node, outside the Unlinked frame, joined to its source by its drawn forked edge', () => {
+    const g = graph() // 'two' (two parents) is Unlinked; the fork has a forked edge from the session
+    const model = buildTreeModel(g)
+    const laid = layoutAgentGraph(g, model, visibleRows(model, model.root, () => true))
+    const frame = laid.nodes.find((x) => x.key === UNLINKED)!
+    const fork = laid.nodes.find((x) => x.key === FORK)!
+    expect(frame.cluster).toBe(true)
+    const inside = fork.x >= frame.x && fork.x + fork.width <= frame.x + frame.width && fork.y >= frame.y && fork.y + fork.height <= frame.y + frame.height
+    expect(inside).toBe(false)
+    expect(laid.edges.filter((x) => x.kind === 'forked' && !x.topology)).toHaveLength(1)
+    renderGraph()
+    expect(screen.getAllByTestId('agent-graph-edge').filter((x) => x.getAttribute('data-kind') === 'forked')).toHaveLength(1)
+  })
+})

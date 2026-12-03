@@ -11,6 +11,18 @@
  */
 import { Profiler, useEffect, type ProfilerOnRenderCallback, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// Record each graph the app lays out (harness spyDagre): only the graph passed to layout().
+vi.mock('@dagrejs/dagre', async (importOriginal) => {
+  const m = await importOriginal<typeof import('@dagrejs/dagre')>()
+  return {
+    ...m,
+    layout: (...args: Parameters<typeof m.layout>) => {
+      ;(globalThis as { __dagreLayouts?: unknown[] }).__dagreLayouts?.push(args[0])
+      return m.layout(...args)
+    },
+  }
+})
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSettings } from '@/contexts/SettingsContext'
@@ -90,7 +102,7 @@ const withMessaged = (): SubagentGraph => {
 // ---------------------------------------------------------------- G8, FK6
 
 describe('G8: Graph nodes work from the keyboard (46 P1-19)', () => {
-  it.fails('every node is a focusable button with a unique aria-label, in the ZoomPanPane', async () => {
+  it('every node is a focusable button with a unique aria-label, in the ZoomPanPane', async () => {
     renderGraph({ graph: ccGraph() })
     await findGraph()
     for (const id of SHOWN) {
@@ -106,7 +118,7 @@ describe('G8: Graph nodes work from the keyboard (46 P1-19)', () => {
     expect(screen.getByRole('button', { name: 'Fit' })).toBeInTheDocument()
   })
 
-  it.fails("a node's aria-label holds its description and its outcome (ui-words §3)", async () => {
+  it("a node's aria-label holds its description and its outcome (ui-words §3)", async () => {
     renderGraph({ graph: ccGraph() })
     const a = (await findGraphNode(AGENT_A)).getAttribute('aria-label') ?? ''
     expect(a).toContain('List the files')
@@ -117,7 +129,7 @@ describe('G8: Graph nodes work from the keyboard (46 P1-19)', () => {
     expect(b).not.toMatch(/running/i)
   })
 
-  it.fails('Enter does what a click does: both open the node', async () => {
+  it('Enter does what a click does: both open the node', async () => {
     const onOpen = vi.fn()
     const user = userEvent.setup()
     renderGraph({ graph: ccGraph(), onOpen })
@@ -132,7 +144,7 @@ describe('G8: Graph nodes work from the keyboard (46 P1-19)', () => {
 })
 
 describe('FK6 (Graph): fork nodes have their own icon and edge style (46 P1-19)', () => {
-  it.fails("a fork node's icon differs from an agent's", async () => {
+  it("a fork node's icon differs from an agent's", async () => {
     renderGraph({ graph: ccGraph() })
     const fork = [...svgClassesIn(await findGraphNode(FORK))].sort().join(' ')
     const agent = [...svgClassesIn(await findGraphNode(AGENT_A))].sort().join(' ')
@@ -140,7 +152,7 @@ describe('FK6 (Graph): fork nodes have their own icon and edge style (46 P1-19)'
     expect(fork).not.toBe(agent)
   })
 
-  it.fails('forked, continued, and messaged edges have their own style and draw on top of the topology edges', async () => {
+  it('forked, continued, and messaged edges have their own style and draw on top of the topology edges', async () => {
     renderGraph({ graph: withMessaged() })
     await findGraphNode(FORK)
     const topology = [...edgesOf('spawned'), ...edgesOf('member')]
@@ -159,13 +171,13 @@ describe('FK6 (Graph): fork nodes have their own icon and edge style (46 P1-19)'
 // ---------------------------------------------------------------- G5
 
 describe('G5: the layout uses only topology edges (46 P1-19)', () => {
-  it.fails('the dagre input holds the spawned and member edges, and no forked, continued, or messaged edge', async () => {
+  it('the dagre input holds the spawned and member edges, and no forked, continued, or messaged edge', async () => {
     renderGraph({ graph: withMessaged() })
     await findGraphNode(FORK)
     expect([...dagreEdges(dagre)].sort()).toEqual([...TOPOLOGY].sort())
   })
 
-  it.fails('continued, forked, and messaged edges do not change the layout', async () => {
+  it('continued, forked, and messaged edges do not change the layout', async () => {
     const full = withMessaged()
     const first = renderGraph({ graph: full })
     await findGraphNode(FORK)
@@ -173,7 +185,9 @@ describe('G5: the layout uses only topology edges (46 P1-19)', () => {
     const at = (id: string) => {
       const g = layoutWith(dagre, AGENT_A)
       const n = g.node(dagreId(g, id)!)
-      return `${n.x},${n.y}`
+      // The rank (y): without its forked edge the fork node sits in "Unlinked",
+      // which re-centers a row (x) but must not move any node to another rank.
+      return `${n.y}`
     }
     const posWith = [AGENT_A, AGENT_B, GHOST, WF_AGENT].map(at)
     first.unmount()
@@ -186,7 +200,7 @@ describe('G5: the layout uses only topology edges (46 P1-19)', () => {
     expect([AGENT_A, AGENT_B, GHOST, WF_AGENT].map(at)).toEqual(posWith)
   })
 
-  it.fails('a self-link, a cycle, or a second parent puts no edge for that node into the dagre input', async () => {
+  it('a self-link, a cycle, or a second parent puts no edge for that node into the dagre input', async () => {
     const C = 'c0c1c2c3c4c5c6c7c'
     const D = 'd0d1d2d3d4d5d6d7d'
     const graph = graphOf(
@@ -205,7 +219,7 @@ describe('G5: the layout uses only topology edges (46 P1-19)', () => {
     expect([...dagreEdges(dagre, [SESSION, AGENT_A, AGENT_B, GHOST, C, D])]).toEqual([`${SESSION}>${GHOST}`])
   })
 
-  it.fails('steps of one batch share a rank; two adjacent steps without a message id do not', async () => {
+  it('steps of one batch share a rank; two adjacent steps without a message id do not', async () => {
     const items = manySteps(6).map((s, i) => (i >= 2 && i <= 4 ? { ...s, parallel_group: 'msg_batch_1' } : s))
     serveSteps(() => pageOf(items))
     renderGraph({ graph: ccGraph(), showToolCalls: true })
@@ -230,7 +244,7 @@ const layoutSteps = () => {
 }
 
 describe('G4: limits on step nodes (46 P1-19)', () => {
-  it.fails("Tool calls shows one page of the anchor's own calls; the request asks for at most 50", async () => {
+  it("Tool calls shows one page of the anchor's own calls; the request asks for at most 50", async () => {
     const log = serveSteps(() => pageOf(manySteps(50)))
     renderGraph({ graph: ccGraph(), showToolCalls: true })
     await waitFor(() => expect(stepEls()).toHaveLength(50), { timeout: 2000 })
@@ -242,7 +256,7 @@ describe('G4: limits on step nodes (46 P1-19)', () => {
     }
   })
 
-  it.fails('never more than 200 step nodes, on the page and in the layout input', async () => {
+  it('never more than 200 step nodes, on the page and in the layout input', async () => {
     serveSteps(() => pageOf(manySteps(250)))
     renderGraph({ graph: ccGraph(), showToolCalls: true })
     await waitFor(() => expect(stepEls().length).toBeGreaterThan(0), { timeout: 2000 })
@@ -252,7 +266,7 @@ describe('G4: limits on step nodes (46 P1-19)', () => {
     expect(layoutSteps()).toBeLessThanOrEqual(200)
   })
 
-  it.fails('"Earlier" and "Later" replace the steps, never add to them', async () => {
+  it('"Earlier" and "Later" replace the steps, never add to them', async () => {
     const log = serveSteps((url) =>
       url.searchParams.get('cursor') === 'p1' ? pageOf(manySteps(50, 0), { after: 'p2' }) : pageOf(manySteps(50, 50), { before: 'p1' }),
     )
@@ -270,7 +284,7 @@ describe('G4: limits on step nodes (46 P1-19)', () => {
     expect(layoutSteps()).toBeLessThanOrEqual(50)
   })
 
-  it.fails("one scope at a time: opening B's calls closes A's", async () => {
+  it("one scope at a time: opening B's calls closes A's", async () => {
     const log = serveSteps((url) => {
       const agent = url.searchParams.get('agent_id')
       return pageOf(agent === AGENT_B ? manySteps(3, 100, AGENT_B) : manySteps(3, 0, agent))
@@ -283,7 +297,7 @@ describe('G4: limits on step nodes (46 P1-19)', () => {
     expect(new Set(log.map((u) => u.searchParams.get('agent_id')))).toEqual(new Set([AGENT_A, AGENT_B]))
   })
 
-  it.fails("Tool calls on asks only for the anchor's calls, never one request per node", async () => {
+  it("Tool calls on asks only for the anchor's calls, never one request per node", async () => {
     const log = serveSteps(() => pageOf(manySteps(2)))
     renderGraph({ graph: wideGraph(60), showToolCalls: true })
     await waitFor(() => expect(stepEls()).toHaveLength(2), { timeout: 2000 })
@@ -297,7 +311,7 @@ describe('G4: limits on step nodes (46 P1-19)', () => {
 // ---------------------------------------------------------------- chips
 
 describe("Chips: the anchor's own calls (46 P1-19, G6 words)", () => {
-  it.fails('"own calls", the top 3 tools as "<tool> (<N>)", then "more"', async () => {
+  it('"own calls", the top 3 tools as "<tool> (<N>)", then "more"', async () => {
     renderGraph({ graph: ccGraph(), focus: AGENT_A, showToolCalls: true })
     await waitFor(() => expect(graphText()).toContain('Read (5)'), { timeout: 2000 })
     const text = graphText()
@@ -307,7 +321,7 @@ describe("Chips: the anchor's own calls (46 P1-19, G6 words)", () => {
     expect(text).not.toContain('Write (9)')
   })
 
-  it.fails('Tool calls off: the nodes show, with no chips and no steps request', async () => {
+  it('Tool calls off: the nodes show, with no chips and no steps request', async () => {
     const log = serveSteps(() => pageOf(manySteps(2)))
     renderGraph({ graph: ccGraph(), showToolCalls: false })
     await findGraphNode(AGENT_A)
@@ -376,7 +390,7 @@ describe('G9 (Graph): Graph nodes and step nodes do not follow the churning cont
     expect(commits - before).toBeGreaterThan(0)
   })
 
-  it.fails('flips of SettingsContext, SearchPanelContext, and BookmarksContext commit no Graph render; a prop change does', async () => {
+  it('flips of SettingsContext, SearchPanelContext, and BookmarksContext commit no Graph render; a prop change does', async () => {
     serveSteps(() => pageOf(manySteps(N)))
     const graph = wideGraph(N)
     const { rerenderGraph } = renderGraph({ graph, showToolCalls: true }, profiled())

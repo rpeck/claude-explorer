@@ -140,16 +140,16 @@ describe('buildTreeModel', () => {
     expect(ancestorsOf(m, 'a2')).toEqual([S, 'a1'])
   })
 
-  it('never places an internal run by an edge, and drops a link that closes a cycle', () => {
+  it('never places an internal run by an edge, and puts the nodes of a cycle in Unlinked (P1-19)', () => {
     const g = graph()
     g.edges.push(e('spawned', S, 'acompact-1'), e('spawned', 'x', 'y'), e('spawned', 'y', 'x'))
     g.agents.push(n('x'), n('y'))
     const m = buildTreeModel(g)
     expect(m.children.get(INTERNAL)).toContain('acompact-1')
     expect(m.children.get(S)).not.toContain('acompact-1')
-    expect(m.children.get('x')).toEqual(['y'])
+    expect(m.children.get('x')).toBeUndefined()
     expect(m.children.get('y')).toBeUndefined()
-    expect(m.children.get(UNLINKED)).toEqual(['u1', 'x'])
+    expect(m.children.get(UNLINKED)).toEqual(['u1', 'x', 'y'])
   })
 
   it('opens a node at its agent route, a conversation node at its conversation', () => {

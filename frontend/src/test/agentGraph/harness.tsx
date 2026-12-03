@@ -26,7 +26,6 @@
  *   own calls (the session, or the node in `focus`), from `useSteps`.
  */
 import type { ReactElement, ReactNode } from 'react'
-import { vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import { QueryClient } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
@@ -88,7 +87,7 @@ export async function findGraphNode(id: string): Promise<HTMLElement> {
 export const isButton = (el: Element) => el.tagName === 'BUTTON' || el.getAttribute('role') === 'button'
 
 export function edgesOf(kind: string): Element[] {
-  return [...(graphRoot()?.querySelectorAll(`[data-edge-kind="${kind}"]`) ?? [])]
+  return [...(graphRoot()?.querySelectorAll(`[data-testid="agent-graph-edge"][data-kind="${kind}"]`) ?? [])]
 }
 
 const STYLE_ATTRS = ['class', 'style', 'stroke', 'stroke-dasharray', 'marker-end']
@@ -116,14 +115,16 @@ export interface DagreLog {
   last: () => Graph | undefined
 }
 
-/** Record the dagre graphs that the Graph builds (call in `beforeEach`; `vi.restoreAllMocks` undoes it). */
+/**
+ * Record the graphs that the app passes to dagre's `layout` (call in `beforeEach`).
+ *
+ * The test file mocks `@dagrejs/dagre` so that `layout` pushes its graph onto
+ * `globalThis.__dagreLayouts` (see AgentGraph.test.tsx). A spy on every `Graph`
+ * also caught dagre's own inner layout graphs, whose helper edges are not the app's.
+ */
 export function spyDagre(): DagreLog {
   const graphs: Graph[] = []
-  const setNode = Graph.prototype.setNode
-  vi.spyOn(Graph.prototype, 'setNode').mockImplementation(function (this: Graph, ...args: unknown[]) {
-    if (!graphs.includes(this)) graphs.push(this)
-    return setNode.apply(this, args as Parameters<Graph['setNode']>)
-  })
+  ;(globalThis as { __dagreLayouts?: Graph[] }).__dagreLayouts = graphs
   return { graphs, last: () => graphs.at(-1) }
 }
 
