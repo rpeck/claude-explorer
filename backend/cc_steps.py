@@ -55,7 +55,7 @@ MAX_LIMIT = 200
 _CURSOR_RE = re.compile(r"(after|before):(\d{1,9})")
 _TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 #: Input keys that name what a call works on, in order (the "short input").
-_SUMMARY_KEYS = ("command", "file_path", "notebook_path", "path", "url", "query", "pattern",
+_SUMMARY_KEYS = ("command", "file_path", "notebook_path", "url", "query", "pattern", "path",
                  "description", "prompt", "cmd", "code")
 _SUMMARY_MAX = 120
 #: User rows that the harness wrote, not the user: they start no turn.
@@ -351,8 +351,9 @@ def _codex_error(result: dict[str, Any] | None, block: dict[str, Any]) -> bool |
         return result["is_error"]
     content = result.get("content")
     text = "\n".join(c.get("text") or "" for c in content if isinstance(c, dict)) if isinstance(content, list) else ""
-    # projection._file_change appends the item status when it failed or was declined.
-    return True if re.search(r"\[status: (failed|declined)\]\s*\Z", text) else None
+    # The projection appends these markers: the item status when it failed or was declined
+    # (_file_change), and a nonzero exit code (_command).
+    return True if re.search(r"\[(status: (failed|declined)|exit code -?[1-9]\d*)\]\s*\Z", text) else None
 
 
 def _codex_steps(messages: Iterable[dict[str, Any]], session_uuid: str) -> list[Step]:

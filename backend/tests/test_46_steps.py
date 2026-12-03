@@ -66,8 +66,6 @@ from backend.tests import codex_fake as cf
 from backend.tests.fixtures import subagents_gen as gen
 from backend.tests.test_46_codex_graph import codex_env  # noqa: F401  (the fixture)
 
-pytestmark = pytest.mark.xfail(strict=True, reason="46 P1-11")
-
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "subagents"
 CASES = {c["name"]: c for c in json.loads((FIXTURES / "cases.json").read_text(encoding="utf-8"))}
 T0 = gen.T0 + timedelta(days=60)
@@ -93,17 +91,27 @@ def _as_page(page: Any) -> Any:
     return StepsPage.model_validate(page.model_dump() if hasattr(page, "model_dump") else page)
 
 
+def _kw(kw: dict[str, Any]) -> dict[str, Any]:
+    """The tests' ``group`` is the code's ``batch``; the tests' default is the first page."""
+    out = {"from_end": False, **kw}
+    if "group" in out:
+        out["batch"] = out.pop("group")
+    return out
+
+
 def _page(session_file: Path, agent_id: str | None = None, **kw: Any) -> Any:
     """``kw``: ``cursor``, ``limit``, ``from_end``, ``group``."""
-    return _as_page(_mod().steps_page(session_file, agent_id, **kw))
+    return _as_page(_mod().cc_steps(session_file, agent_id, **_kw(kw)))
 
 
 def _codex_page(adapter: Any, uuid: str, **kw: Any) -> Any:
-    return _as_page(_mod().codex_steps_page(adapter, uuid, **kw))
+    found = adapter.find(uuid)
+    assert found is not None, uuid
+    return _as_page(_mod().codex_steps(adapter.load(found[1]), **_kw(kw)))
 
 
 def _cowork_page(session_dir: Path, agent_id: str, **kw: Any) -> Any:
-    return _as_page(_mod().cowork_steps_page(session_dir, agent_id, **kw))
+    return _as_page(_mod().cowork_steps(session_dir, agent_id, **_kw(kw)))
 
 
 def _walk(first: Any, fetch: Any, direction: str) -> list[Any]:
