@@ -59,7 +59,6 @@ from backend.tests.test_subagent_discovery import (
 )
 from backend.tests.test_subagent_search import _locators, _search
 
-XFAIL = pytest.mark.xfail(strict=True, reason="46 P1-28a")
 PATHS = ("fts-snippet", "fts-full", "linear")
 
 # ---------------------------------------------------------------------------
@@ -84,10 +83,10 @@ def _toggle() -> bool:
 
 
 def _owner_of_internal(path: Path) -> Any:
-    """``cc_subagents.owner_of(path, include_internal=True)``: ``(session file, AgentFile)`` or None."""
+    """``cc_subagents.owner_of(path)``: ``(session file, AgentFile)`` or None; it knows internal runs."""
     from backend.cc_subagents import owner_of
 
-    return owner_of(path, include_internal=True)
+    return owner_of(path)
 
 
 def _load_for_index(store: Any, path: Path) -> dict[str, Any] | None:
@@ -142,8 +141,10 @@ CW_AGENT_CALL, CW_TASK_CALL = "toolu_01FXCW000001000001", "toolu_01FXCW000001000
 #: A word only the inner agent transcript holds (this file writes it there).
 CW_INNER_ONLY_WORD = "cwqinneronlyword"
 
+#: A delete that finds its rows by ``conv_uuid`` alone scans the whole FTS table.
+#: ``_delete_messages_of``'s form, ``WHERE rowid = ? AND conv_uuid = ?``, is a rowid lookup.
 _DELETE_SCAN = re.compile(
-    r"DELETE\s+FROM\s+messages\s+WHERE\b[^;]*\bconv_uuid\b", re.IGNORECASE
+    r"DELETE\s+FROM\s+messages\s+WHERE\b(?![^;]*\browid\s*=)[^;]*\bconv_uuid\b", re.IGNORECASE
 )
 
 
@@ -380,7 +381,6 @@ def corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Corpus]:
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 @pytest.mark.parametrize(
     ("raw", "want"),
     [
@@ -426,7 +426,6 @@ def test_the_reader_is_a_strict_boolean_and_off_unless_true(
     assert _toggle() is want
 
 
-@XFAIL
 def test_the_reader_reads_the_file_at_call_time(corpus: Corpus) -> None:
     corpus.set_toggle(True)
     assert _toggle() is True
@@ -436,7 +435,6 @@ def test_the_reader_reads_the_file_at_call_time(corpus: Corpus) -> None:
     assert _toggle() is False
 
 
-@XFAIL
 def test_the_reader_imports_no_server_code() -> None:
     """The MCP bundle reads the toggle too (H3): no FastAPI, Starlette, or router import."""
     code = (
@@ -468,7 +466,6 @@ def _user_agents_are_searched(c: Corpus, path: str, mp: pytest.MonkeyPatch) -> N
     assert c.entries(WORDS["text"], path, mp) == {(SESSION, CUR_AGENT)}
 
 
-@XFAIL
 @pytest.mark.parametrize("toggle", [None, False], ids=["no-setting", "off"])
 def test_with_the_toggle_off_no_internal_run_is_indexed(
     corpus: Corpus, toggle: bool | None
@@ -487,7 +484,7 @@ def test_with_the_toggle_off_no_internal_run_is_indexed(
     [
         pytest.param(CC_INTERNAL_WORD, id="claude-code"),
         # Codex compact threads are rows on main: this changes main (U-f).
-        pytest.param(CX_COMPACT_WORD, id="codex", marks=XFAIL),
+        pytest.param(CX_COMPACT_WORD, id="codex"),
         pytest.param("fxcwcompact", id="cowork-inner"),
     ],
 )
@@ -500,7 +497,6 @@ def test_with_the_toggle_off_search_returns_no_internal_run(
     assert corpus.results(word, path, monkeypatch) == set()
 
 
-@XFAIL
 @pytest.mark.parametrize("path", PATHS)
 def test_the_query_filter_follows_the_toggle_before_the_drift_pass(
     corpus: Corpus, path: str, monkeypatch: pytest.MonkeyPatch
@@ -520,7 +516,6 @@ def test_the_query_filter_follows_the_toggle_before_the_drift_pass(
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 @pytest.mark.parametrize("path", PATHS)
 def test_with_the_toggle_on_a_full_build_indexes_internal_runs_as_their_own_entries(
     corpus: Corpus, path: str, monkeypatch: pytest.MonkeyPatch
@@ -532,7 +527,6 @@ def test_with_the_toggle_on_a_full_build_indexes_internal_runs_as_their_own_entr
     assert corpus.entries("fxcwcompact", path, monkeypatch) == {(CW2, CW_INNER_COMPACT)}
 
 
-@XFAIL
 def test_turning_the_toggle_on_then_off_adds_then_removes_the_rows_in_one_drift_pass_each(
     corpus: Corpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -572,7 +566,6 @@ def _wait_for(check: Any, timeout: float = 20.0) -> bool:
         time.sleep(0.1)
 
 
-@XFAIL
 @pytest.mark.parametrize("method", ["patch", "put"])
 def test_changing_the_toggle_through_the_preferences_route_starts_a_drift_pass(
     corpus: Corpus, method: str, monkeypatch: pytest.MonkeyPatch
@@ -627,7 +620,6 @@ def test_a_preferences_write_that_keeps_the_toggle_leaves_internal_runs_out(
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 @pytest.mark.parametrize(
     ("run", "kind"), [(COMPACT_RUN, "compact"), (ASIDE_RUN, "aside_question")]
 )
@@ -653,7 +645,6 @@ def test_owner_of_still_names_the_session_of_a_user_agent(corpus: Corpus) -> Non
     )
 
 
-@XFAIL
 @pytest.mark.parametrize("run", [COMPACT_RUN, ASIDE_RUN])
 def test_load_for_index_reads_an_internal_run_as_an_agent_of_its_owner(
     corpus: Corpus, run: str
@@ -664,7 +655,6 @@ def test_load_for_index_reads_an_internal_run_as_an_agent_of_its_owner(
     assert (conv["uuid"], conv.get("agent_id")) == (SESSION, run)
 
 
-@XFAIL
 @pytest.mark.parametrize("run", [COMPACT_RUN, ASIDE_RUN])
 def test_with_the_toggle_off_load_for_index_never_reads_an_internal_run_as_a_session(
     corpus: Corpus, run: str
@@ -774,7 +764,6 @@ def _inner_only(c: Corpus) -> None:
     _bump(inner)
 
 
-@XFAIL
 @pytest.mark.parametrize("path", PATHS)
 @pytest.mark.parametrize(
     ("word", "call"),
@@ -789,7 +778,6 @@ def test_a_hit_in_inline_subagent_rows_gives_the_agent_locator(
     assert corpus.entries(word, path, monkeypatch, tools=False) == {(CW1, call)}
 
 
-@XFAIL
 @pytest.mark.parametrize("path", PATHS)
 def test_an_inline_agent_hit_names_its_session(
     corpus: Corpus, path: str, monkeypatch: pytest.MonkeyPatch
@@ -812,7 +800,6 @@ def test_the_cowork_main_stream_stays_searchable_as_the_session(
     assert corpus.entries("fxcwroot", path, monkeypatch) == {(CW1, None)}
 
 
-@XFAIL
 @pytest.mark.parametrize("path", PATHS)
 def test_a_hit_in_an_inner_transcript_gives_the_agent_locator(
     corpus: Corpus, path: str, monkeypatch: pytest.MonkeyPatch
@@ -824,7 +811,6 @@ def test_a_hit_in_an_inner_transcript_gives_the_agent_locator(
     }
 
 
-@XFAIL
 def test_the_session_entry_no_longer_holds_the_agent_rows(corpus: Corpus) -> None:
     """No row of the session's own key holds a word that only subagent rows write."""
     corpus.build()
@@ -846,7 +832,6 @@ def _delete_scans(index: Any) -> Iterator[list[str]]:
         scans.extend(s for s in sql if _DELETE_SCAN.search(s))
 
 
-@XFAIL
 def test_a_changed_audit_replaces_every_entry_of_the_file_with_no_orphan(
     corpus: Corpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -879,7 +864,6 @@ def test_a_changed_audit_replaces_every_entry_of_the_file_with_no_orphan(
     assert scans == []
 
 
-@XFAIL
 def test_a_deleted_audit_removes_every_entry_of_the_file(
     corpus: Corpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -898,7 +882,6 @@ def test_a_deleted_audit_removes_every_entry_of_the_file(
     assert corpus.entries("fxcwinnerroot", "fts-snippet", monkeypatch) >= {(CW2, None)}
 
 
-@XFAIL
 def test_a_deleted_inner_transcript_removes_only_its_agent_entry(
     corpus: Corpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
