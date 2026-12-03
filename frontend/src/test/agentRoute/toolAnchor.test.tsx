@@ -14,7 +14,7 @@
  * inside it, or its message bubble (every path of `scrollBubbleIntoView`
  * ends in one). Never a scroll by position.
  *
- * Every `it.fails` waits for P1-17 (reason "46 P1-17"). Names: harness.tsx.
+ * Names: harness.tsx.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
@@ -33,7 +33,6 @@ import {
   serve,
   sessionMessages,
   toolAnchorId,
-  toolHash,
 } from './harness'
 
 afterEach(() => vi.restoreAllMocks())
@@ -69,9 +68,9 @@ function scrolledTo(targets: Element[], el: HTMLElement): boolean {
 
 describe('P1-17 the #tool-<id> anchor, with Show Tools off', () => {
   // 46 P1-17
-  it.fails('shows the named call although Show Tools is off', async () => {
+  it('shows the named call although Show Tools is off', async () => {
     serveSession()
-    renderPage(`/conversations/${SESSION}${toolHash(TOOL_A)}`)
+    renderPage(`/conversations/${SESSION}?tool=${TOOL_A}`)
     await pageTitle()
     const showTools = screen.getByTestId('header-show-tools-checkbox') as HTMLInputElement
     expect(showTools.checked).toBe(false)
@@ -80,10 +79,10 @@ describe('P1-17 the #tool-<id> anchor, with Show Tools off', () => {
   })
 
   // 46 P1-17
-  it.fails('scrolls to the call and highlights it', async () => {
+  it('scrolls to the call and highlights it', async () => {
     const targets = spyScroll()
     serveSession()
-    renderPage(`/conversations/${SESSION}${toolHash(TOOL_A)}`)
+    renderPage(`/conversations/${SESSION}?tool=${TOOL_A}`)
     const el = await anchor(TOOL_A)
     await waitFor(() => expect(hasHighlight(el), 'the call is highlighted').toBe(true))
     await waitFor(() => expect(scrolledTo(targets, el), 'a scroll to the call').toBe(true))
@@ -91,7 +90,7 @@ describe('P1-17 the #tool-<id> anchor, with Show Tools off', () => {
 
   it('shows no other tool call: Show Tools stays off for the rest', async () => {
     serveSession()
-    renderPage(`/conversations/${SESSION}${toolHash(TOOL_A)}`)
+    renderPage(`/conversations/${SESSION}?tool=${TOOL_A}`)
     await pageTitle()
     await waitFor(() => expect(document.body.textContent).toContain('Done: the plan has three steps.'))
     expect(document.getElementById(toolAnchorId(TOOL_OTHER))).toBeNull()
@@ -102,7 +101,7 @@ describe('P1-17 the #tool-<id> anchor, with Show Tools off', () => {
 
 describe('P1-17 the anchor with Show Tools on', () => {
   // 46 P1-17
-  it.fails('every tool call carries its #tool-<id> anchor', async () => {
+  it('every tool call carries its #tool-<id> anchor', async () => {
     serveSession()
     renderPage(`/conversations/${SESSION}`)
     await pageTitle()
@@ -114,7 +113,7 @@ describe('P1-17 the anchor with Show Tools on', () => {
 
 describe('P1-17 back from the agent to its call (old H3)', () => {
   // 46 P1-17
-  it.fails("the breadcrumb's caller link opens the session at the call, highlighted, with Show Tools off", async () => {
+  it("the breadcrumb's caller link opens the session at the call, highlighted, with Show Tools off", async () => {
     const targets = spyScroll()
     serveSession()
     renderPage(`/conversations/${SESSION}/agents/${AGENT_A}`)
@@ -123,7 +122,7 @@ describe('P1-17 back from the agent to its call (old H3)', () => {
     const caller = await waitFor(() => {
       const a = within(nav)
         .getAllByRole('link')
-        .find((x) => (x.getAttribute('href') ?? '').endsWith(toolHash(TOOL_A)))
+        .find((x) => (x.getAttribute('href') ?? '').includes(`tool=${TOOL_A}`))
       expect(a, 'a breadcrumb link to the call').toBeDefined()
       return a!
     })

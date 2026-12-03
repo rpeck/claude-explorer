@@ -12,8 +12,8 @@
  *
  * ASSUMED NAMES (the combine adapts them here, in one place):
  *   - The call anchor: an element with `id="tool-<tool_use_id>"`, reached
- *     through the URL hash `#tool-<tool_use_id>` (plan §10). `toolAnchorId`,
- *     `toolHash`.
+ *     through `?tool=<tool_use_id>` (contract audit.md §1.2: not a bare hash).
+ *     `toolAnchorId`.
  *   - The highlight on the anchor: the class `ring-yellow-400` (the
  *     existing `?highlight=` ring) or `data-highlighted="true"`, on the
  *     anchor or inside it. `HIGHLIGHT_SELECTOR`.
@@ -66,7 +66,6 @@ import type {
 // ---------------------------------------------------------------------------
 
 export const toolAnchorId = (toolUseId: string) => `tool-${toolUseId}`
-export const toolHash = (toolUseId: string) => `#${toolAnchorId(toolUseId)}`
 export const HIGHLIGHT_SELECTOR = '.ring-yellow-400, [data-highlighted="true"]'
 export const BREADCRUMB_NAME = 'Breadcrumb'
 export const SHOW_IN_ACTIVITY = 'Show in Activity'

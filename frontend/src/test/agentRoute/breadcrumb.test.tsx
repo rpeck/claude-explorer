@@ -9,7 +9,7 @@
  * - A Codex subagent thread links to its parent through the breadcrumb
  *   (ui-words §4: not through the old "Parent:" row).
  *
- * Every `it.fails` waits for P1-17 (reason "46 P1-17"). Names: harness.tsx.
+ * Names: harness.tsx.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
@@ -33,7 +33,6 @@ import {
   serve,
   sessionMessages,
   splitHref,
-  toolHash,
 } from './harness'
 
 afterEach(() => vi.restoreAllMocks())
@@ -67,7 +66,7 @@ async function breadcrumbLinks(n: number): Promise<HTMLAnchorElement[]> {
 
 describe('P1-17 breadcrumb: one link per level from the ?resolve= ancestry', () => {
   // 46 P1-17
-  it.fails('asks the graph route with resolve=<agent> on an agent route', async () => {
+  it('asks the graph route with resolve=<agent> on an agent route', async () => {
     const served = serveNested()
     renderPage(`/conversations/${SESSION}/agents/${AGENT_B}`)
     await pageTitle()
@@ -75,7 +74,7 @@ describe('P1-17 breadcrumb: one link per level from the ?resolve= ancestry', () 
   })
 
   // 46 P1-17
-  it.fails('shows "Session › Agent A › Agent B": a link per ancestor, the current level as text', async () => {
+  it('shows "Session › Agent A › Agent B": a link per ancestor, the current level as text', async () => {
     serveNested()
     renderPage(`/conversations/${SESSION}/agents/${AGENT_B}`)
     const links = await breadcrumbLinks(2)
@@ -88,24 +87,24 @@ describe('P1-17 breadcrumb: one link per level from the ?resolve= ancestry', () 
   })
 
   // 46 P1-17
-  it.fails('each link opens its level at the call to the next level (#tool-<id>)', async () => {
+  it('each link opens its level at the call to the next level (#tool-<id>)', async () => {
     serveNested()
     renderPage(`/conversations/${SESSION}/agents/${AGENT_B}`)
     const [sessionLink, agentLink] = await breadcrumbLinks(2)
     expect(splitHref(sessionLink).path).toBe(`/conversations/${SESSION}`)
-    expect(splitHref(sessionLink).hash).toBe(toolHash(TOOL_A))
+    expect(splitHref(sessionLink).search.get('tool')).toBe(TOOL_A)
     expect(splitHref(agentLink).path).toBe(`/conversations/${SESSION}/agents/${AGENT_A}`)
-    expect(splitHref(agentLink).hash).toBe(toolHash(TOOL_B))
+    expect(splitHref(agentLink).search.get('tool')).toBe(TOOL_B)
   })
 
   // 46 P1-17
-  it.fails('a click on the middle link opens agent A', async () => {
+  it('a click on the middle link opens agent A', async () => {
     serveNested()
     renderPage(`/conversations/${SESSION}/agents/${AGENT_B}`)
     const [, agentLink] = await breadcrumbLinks(2)
     fireEvent.click(agentLink)
     await waitFor(() => expect(currentLocation().path).toBe(`/conversations/${SESSION}/agents/${AGENT_A}`))
-    expect(currentLocation().hash).toBe(toolHash(TOOL_B))
+    expect(new URLSearchParams(currentLocation().search).get('tool')).toBe(TOOL_B)
     await waitFor(() => expect(document.querySelector('h1')?.textContent).toContain('Plan the parser work'))
   })
 
@@ -122,7 +121,7 @@ describe('P1-17 breadcrumb: one link per level from the ?resolve= ancestry', () 
 
 describe('P1-17 breadcrumb: a Codex subagent thread', () => {
   // 46 P1-17
-  it.fails('links to its parent thread at the spawn call', async () => {
+  it('links to its parent thread at the spawn call', async () => {
     serve({
       conversations: [
         detail({ uuid: CODEX_ROOT, name: 'Fix the parser', source: 'CODEX', child_uuids: [CODEX_CHILD] }),
@@ -133,6 +132,6 @@ describe('P1-17 breadcrumb: a Codex subagent thread', () => {
     renderPage(`/conversations/${CODEX_CHILD}`)
     const links = await breadcrumbLinks(1)
     expect(splitHref(links[0]).path).toBe(`/conversations/${CODEX_ROOT}`)
-    expect(splitHref(links[0]).hash).toBe(toolHash(CODEX_CALL))
+    expect(splitHref(links[0]).search.get('tool')).toBe(CODEX_CALL)
   })
 })

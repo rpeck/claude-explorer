@@ -11,7 +11,7 @@
  * - "Show in Activity" in the Details row opens the Subagents tab on this
  *   conversation (activity-url.md), focused on the agent on an agent route.
  *
- * Every `it.fails` waits for P1-17 (reason "46 P1-17"). Names: harness.tsx.
+ * Names: harness.tsx.
  */
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
@@ -57,14 +57,14 @@ describe('P1-17 invocation header', () => {
   }
 
   // 46 P1-17
-  it.fails('shows "2 of 3 invocations report usage"', async () => {
+  it('shows "2 of 3 invocations report usage"', async () => {
     serveResumed()
     await pageTitle()
     await waitFor(() => expect(pageText()).toContain('2 of 3 invocations report usage'))
   })
 
   // 46 P1-17
-  it.fails('shows each outcome, and the latest as "launched; completion not observed" (never "running")', async () => {
+  it('shows each outcome, and the latest as "launched; completion not observed" (never "running")', async () => {
     serveResumed()
     await pageTitle()
     await waitFor(() => expect(pageText()).toContain('launched; completion not observed'))
@@ -76,7 +76,7 @@ describe('P1-17 invocation header', () => {
 
 describe('P1-17 internal-run page', () => {
   // 46 P1-17
-  it.fails.each([
+  it.each([
     ['compact', COMPACT, 'Compaction'],
     ['aside_question', ASIDE, 'Side question'],
   ] as const)('an internal run (%s) is titled by its kind', async (kind, id, title) => {
@@ -92,7 +92,7 @@ describe('P1-17 internal-run page', () => {
 
 describe('P1-17 ghost page', () => {
   // 46 P1-17
-  it.fails('a ghost agent (200, transcript_state missing) says "Transcript not on disk"', async () => {
+  it('a ghost agent (200, transcript_state missing) says "Transcript not on disk"', async () => {
     serve({
       conversations: [detail({ messages: sessionMessages() })],
       agents: [
@@ -116,7 +116,7 @@ describe('P1-17 ghost page', () => {
 
 describe('P1-17 "Show in Activity" in the Details row', () => {
   // 46 P1-17
-  it.fails('on an agent route: the Subagents tab, centered on the session, focused on the agent', async () => {
+  it('on an agent route: the Subagents tab, centered on the session, focused on the agent', async () => {
     serve({
       conversations: [detail({ messages: sessionMessages() })],
       agents: [agentDetail(AGENT_A, { name: 'Plan the parser work' })],
@@ -132,7 +132,7 @@ describe('P1-17 "Show in Activity" in the Details row', () => {
   })
 
   // 46 P1-17
-  it.fails('on a session: the Subagents tab, centered on the session', async () => {
+  it('on a session: the Subagents tab, centered on the session', async () => {
     serve({ conversations: [detail({ messages: sessionMessages() })] })
     renderPage(`/conversations/${SESSION}`)
     const details = await detailsSection()

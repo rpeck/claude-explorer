@@ -9,7 +9,7 @@
  * subagents:" rows of CodexHistoryLinks.tsx. A Codex subagent child is not a
  * fork: it links through the breadcrumb (breadcrumb.test.tsx), not here.
  *
- * Every `it.fails` waits for P1-17 (reason "46 P1-17"). Names: harness.tsx.
+ * Names: harness.tsx.
  */
 import { describe, expect, it } from 'vitest'
 import { fireEvent, waitFor } from '@testing-library/react'
@@ -65,7 +65,7 @@ function pair(source: ConversationSource, root: string, fork: string): Conversat
 
 describe.each(CASES)('FK5 fork links ($source)', ({ source, root, fork }) => {
   // 46 P1-17
-  it.fails('the fork shows "Forked from" <title>, linked to the source at the fork point', async () => {
+  it('the fork shows "Forked from" <title>, linked to the source at the fork point', async () => {
     serve({ conversations: pair(source, root, fork) })
     renderPage(`/conversations/${fork}`)
     const details = await detailsSection()
@@ -74,7 +74,7 @@ describe.each(CASES)('FK5 fork links ($source)', ({ source, root, fork }) => {
   })
 
   // 46 P1-17
-  it.fails('the source shows "Forks" <title>, linked to the fork', async () => {
+  it('the source shows "Forks" <title>, linked to the fork', async () => {
     serve({ conversations: pair(source, root, fork) })
     renderPage(`/conversations/${root}`)
     const details = await detailsSection()
@@ -83,7 +83,7 @@ describe.each(CASES)('FK5 fork links ($source)', ({ source, root, fork }) => {
   })
 
   // 46 P1-17
-  it.fails('each link opens the other conversation, both ways', async () => {
+  it('each link opens the other conversation, both ways', async () => {
     serve({ conversations: pair(source, root, fork) })
     renderPage(`/conversations/${fork}`)
     let details = await detailsSection()
@@ -108,7 +108,7 @@ describe.each(CASES)('FK5 fork links ($source)', ({ source, root, fork }) => {
 
 describe('FK5 / H7: the Codex rows are replaced', () => {
   // 46 P1-17
-  it.fails('a Codex fork with parent_uuid and child_uuids shows "Forked from" and "Forks", not "Parent:" or "Forks and subagents:"', async () => {
+  it('a Codex fork with parent_uuid and child_uuids shows "Forked from" and "Forks", not "Parent:" or "Forks and subagents:"', async () => {
     const PARENT_OF_ROOT = '019a1b2c-3d4e-7f60-8a9b-0c1d2e3f4a00'
     serve({
       conversations: [
@@ -159,7 +159,7 @@ describe('Claude Code continuations: "Continued in" and "Continued from"', () =>
   }
 
   // 46 P1-17
-  it.fails('the session before shows "Continued in" <title>, and the link opens the session after', async () => {
+  it('the session before shows "Continued in" <title>, and the link opens the session after', async () => {
     serve({ conversations: continued() })
     renderPage(`/conversations/${SESSION}`)
     const details = await detailsSection()
@@ -171,7 +171,7 @@ describe('Claude Code continuations: "Continued in" and "Continued from"', () =>
   })
 
   // 46 P1-17
-  it.fails('the session after shows "Continued from" <title>, never a fork word', async () => {
+  it('the session after shows "Continued from" <title>, never a fork word', async () => {
     serve({ conversations: continued() })
     renderPage(`/conversations/${CC_NEXT}`)
     const details = await detailsSection()

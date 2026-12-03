@@ -237,10 +237,16 @@ describe('Internal-run and ghost pages, Show in Activity', () => {
     expect(href.searchParams.get('focus')).toBe(A)
   })
 
-  it('a session page has no "Show in Activity" row and no ghost line', () => {
+  it('a session page has "Show in Activity" with no focus, and no ghost line', () => {
     header(detail())
-    expect(screen.queryByTestId('details-show-in-activity')).toBeNull()
+    const link = screen.getByTestId('details-show-in-activity')
+    expect(link.getAttribute('href')).not.toContain('focus=')
     expect(screen.queryByTestId('transcript-missing')).toBeNull()
+  })
+
+  it('a Desktop conversation has no "Show in Activity" (no Activity for that source)', () => {
+    header(detail({ source: 'CLAUDE_AI' }))
+    expect(screen.queryByTestId('details-show-in-activity')).toBeNull()
   })
 })
 
@@ -277,10 +283,16 @@ describe('Fork and continuation links (FK5)', () => {
     expect(screen.queryByText(/fork/i)).toBeNull()
   })
 
-  it('the Codex "Parent:" and "Forks and subagents:" rows are gone (H7)', () => {
-    header(detail({ source: 'CODEX', parent_uuid: SRC, child_uuids: [FORK] }))
+  it('with fork_of or forks, the old Codex "Parent:" and "Forks and subagents:" rows are gone (H7)', () => {
+    header(detail({ source: 'CODEX', parent_uuid: SRC, child_uuids: [FORK], forks: [] }))
     expect(screen.queryByText('Parent:')).toBeNull()
     expect(screen.queryByText('Forks and subagents:')).toBeNull()
+  })
+
+  it('without fork_of and forks (before P1-29), the old Codex rows keep the links', () => {
+    header(detail({ source: 'CODEX', parent_uuid: SRC, child_uuids: [FORK] }))
+    expect(screen.getByTestId('codex-parent-row')).toBeInTheDocument()
+    expect(screen.getByTestId('codex-children-row')).toBeInTheDocument()
   })
 })
 

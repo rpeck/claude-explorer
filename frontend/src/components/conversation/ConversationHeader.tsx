@@ -62,6 +62,7 @@ import { AgentBreadcrumb } from '@/components/subagents/AgentBreadcrumb'
 import { AgentInvocations } from '@/components/subagents/AgentInvocations'
 import { ActivityLink } from '@/components/messages/ActivityLink'
 import { INTERNAL_WORDS } from '@/components/message/blocks/agentFormat'
+import { CodexHistoryLinks } from '@/components/conversation/CodexHistoryLinks'
 import { TitleText } from '@/components/TitleText'
 import { formatFullDate } from '@/lib/utils'
 import { modelDisplayName } from '@/lib/modelName'
@@ -208,6 +209,8 @@ export function ConversationHeader({ conversation, onOpenTree }: ConversationHea
               <CopyValueButton value={conversation.uuid} label="UUID">
                 <span>{conversation.uuid}</span>
               </CopyValueButton>
+              {/* Desktop has no Activity (sources.md); an agent route has its own link below. */}
+              {!agentId && conversation.source !== 'CLAUDE_AI' && <ShowInActivity center={conversation.uuid} />}
             </div>
           )}
           {agentId && (
@@ -220,6 +223,11 @@ export function ConversationHeader({ conversation, onOpenTree }: ConversationHea
             </div>
           )}
           <ConversationLinkRows conversation={conversation} />
+          {/* shortcut: until P1-29 sends fork_of and forks, the old Codex rows keep the parent and
+              child links; P1-29 deletes CodexHistoryLinks. Never both (plan H7). */}
+          {conversation.source === 'CODEX' && conversation.fork_of === undefined && conversation.forks === undefined && (
+            <CodexHistoryLinks conversation={conversation} />
+          )}
           {conversation.file_path && (
             <div className={DETAIL_ROW}>
               <span className="text-zinc-500">File:</span>
@@ -242,8 +250,8 @@ export function ConversationHeader({ conversation, onOpenTree }: ConversationHea
 
 const DETAIL_ROW = 'flex items-center gap-1 text-xs text-zinc-400 dark:text-zinc-500'
 
-/** Issue #46: the Subagents tab of the Activity page, focused on this node. */
-function ShowInActivity({ center, focus }: { center: string; focus: string }) {
+/** Issue #46: the Subagents tab of the Activity page on this conversation, focused on a node when given. */
+function ShowInActivity({ center, focus = null }: { center: string; focus?: string | null }) {
   return (
     <ActivityLink
       to={{ tab: 'subagents', center, focus }}
@@ -265,7 +273,7 @@ function CodexDetails({ conversation }: { conversation: ConversationDetail }) {
         <CopyValueButton value={conversation.uuid} label="thread ID">
           <span>{conversation.uuid}</span>
         </CopyValueButton>
-        {conversation.parent_uuid && <ShowInActivity center={conversation.uuid} focus={conversation.uuid} />}
+        <ShowInActivity center={conversation.uuid} focus={conversation.parent_uuid ? conversation.uuid : null} />
       </div>
       <div className={DETAIL_ROW}>
         <span className="text-zinc-500">Codex name:</span>
