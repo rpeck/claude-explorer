@@ -31,7 +31,7 @@ OLD = 1_700_000_000_000_000_000  # an mtime well in the past: no stamp is racy
 def _age(root: Path) -> None:
     for d, dirs, files in os.walk(fs_path(root), topdown=False):
         for name in [*files, *dirs, ""]:
-            os.utime(os.path.join(d, name), ns=(OLD, OLD), follow_symlinks=False)
+            os.utime(os.path.join(d, name), ns=(OLD, OLD), follow_symlinks=os.utime not in os.supports_follow_symlinks)
 
 
 @pytest.fixture
