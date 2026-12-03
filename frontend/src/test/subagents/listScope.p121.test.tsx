@@ -112,6 +112,18 @@ describe('the list scope (46 P1-21)', () => {
     expect(graphRequests(served)).toEqual([uuid(0), uuid(1)])
   })
 
+  it('with no saved view, the Tree/Graph switch shows the view that the expanded session draws', async () => {
+    serve({ [uuid(0)]: { ...ccGraph(), session_uuid: uuid(0) } })
+    serveList([item(0), item(1)])
+    renderActivity(subagentsUrl(null))
+    await waitFor(() => expect(sessions()).toHaveLength(2), { timeout: 3000 })
+    fireEvent.click(sessionRow(0)!)
+    // A small session draws the Graph (R18), and the switch must say so.
+    await waitFor(() => expect(screen.getByTestId('agent-graph')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Graph' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Tree' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
   it('a Desktop row shows "Activity is not available for this source" and requests nothing; unknown counts give "at least"', async () => {
     const served = serve({})
     serveList([item(1, { source: 'CLAUDE_AI', subagent_count: undefined, internal_run_count: undefined }), item(4), item(5, { subagent_count: undefined })])
