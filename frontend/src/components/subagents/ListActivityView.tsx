@@ -179,6 +179,8 @@ export const ListActivityView = memo(function ListActivityView({ conversations, 
   const unsupported = open?.source === 'CLAUDE_AI'
   const { data: loaded, isError } = useSubagentGraph(open && !unsupported ? open.uuid : null)
   const graph = open && !unsupported ? loaded : undefined
+  // The view the expanded session draws, and the one the Tree/Graph switch shows (R18 when none is saved).
+  const drawnView: SubagentsView = savedView ?? (graph && graph.agents.length <= GRAPH_DEFAULT_MAX_AGENTS ? 'graph' : 'tree')
 
   const onToggle = useCallback((uuid: string) => setExpanded((prev) => (prev === uuid ? null : uuid)), [])
   const goToPage = (p: number) => {
@@ -223,9 +225,8 @@ export const ListActivityView = memo(function ListActivityView({ conversations, 
     else {
       const props = { graph, focus: null, showSubagents, showToolCalls, onOpen, onFocus, onShowCalls }
       // As in the session scope (R18): Graph for 50 agents or fewer, Tree above, unless saved.
-      const sessionView = savedView ?? (graph.agents.length <= GRAPH_DEFAULT_MAX_AGENTS ? 'graph' : 'tree')
       inner =
-        sessionView === 'graph' ? (
+        drawnView === 'graph' ? (
           <AgentGraph key={open.uuid} {...props} />
         ) : (
           <AgentTree key={open.uuid} {...props} />
@@ -245,7 +246,7 @@ export const ListActivityView = memo(function ListActivityView({ conversations, 
         scope="list"
         hasCenter={center !== null}
         onScopeChange={onScopeChange}
-        view={view}
+        view={drawnView}
         onViewChange={setView}
         showSubagents={showSubagents}
         onShowSubagentsChange={setShowSubagents}
