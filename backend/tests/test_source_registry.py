@@ -614,7 +614,13 @@ def test_claude_ai_has_no_watch_root(store):
 @pytest.mark.parametrize(
     ("source_id", "root_fn", "matches", "ignores"),
     [
-        ("CLAUDE_CODE", "_live_projects_root", ["abc.jsonl"], ["abc.log", "abc.tmp"]),
+        (
+            "CLAUDE_CODE",
+            "_live_projects_root",
+            # P1-06: an agent's meta and isFork side files are copied too.
+            ["abc.jsonl", "agent-a1.meta.json", "agent-a1.forked-skill.json", "agent-a1.prefix.json"],
+            ["abc.log", "abc.tmp", "settings.json"],
+        ),
         ("CLAUDE_COWORK", "_live_cowork_root", ["audit.jsonl"], ["notes.jsonl", "audit.log"]),
     ],
 )

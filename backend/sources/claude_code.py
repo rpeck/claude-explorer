@@ -31,7 +31,8 @@ class ClaudeCodeAdapter:
         return DESCRIPTOR
 
     def watch_roots(self) -> list[WatchRoot]:
-        return [WatchRoot(self._store.claude_dir / "projects", ("*.jsonl",), create=True)]
+        # agent-*.json: the metas and the isFork side files, which the archive copies (P1-06).
+        return [WatchRoot(self._store.claude_dir / "projects", ("*.jsonl", "agent-*.json"), create=True)]
 
     def discover(self) -> list[Path]:
         # Issue #96: each agent transcript is its own indexed source.
@@ -58,20 +59,24 @@ class ClaudeCodeAdapter:
         return self._store._load_claude_code_for_index(path)
 
     def archive_sync(self, ctx: SyncContext) -> SyncReport | None:
-        """Copy the session and agent files into ``machines/<id>/claude-code/projects``."""
+        """Copy the session and subagent files into ``machines/<id>/claude-code/projects``.
+
+        Subagent files: every layout, internal runs, journals, and side files (plan P1-06).
+        """
         from backend.archive_sync import sync_machine_tree
         from backend.cc_jsonl_io import discover_jsonl_files
-        from backend.cc_subagents import iter_agent_files
+        from backend.cc_subagents import iter_archive_files
 
         claude_dir = self._store.claude_dir
+        found: list[Path] = []
 
         def streams() -> list[Path]:
-            return [*discover_jsonl_files(claude_dir), *iter_agent_files(claude_dir)]
+            found[:] = iter_archive_files(claude_dir)
+            return [*discover_jsonl_files(claude_dir), *(p for p in found if p.suffix == ".jsonl")]
 
-        def side_files(files: list[Path]) -> list[Path]:
-            # Claude Code's own agent description, next to the agent file.
-            metas = (p.with_suffix(".meta.json") for p in files if p.name.startswith("agent-"))
-            return [m for m in metas if m.is_file()]
+        def side_files(_files: list[Path]) -> list[Path]:
+            # Claude Code's own small JSON files next to an agent: the meta, the isFork files.
+            return [p for p in found if p.suffix == ".json"]
 
         return sync_machine_tree(
             ctx, data_dir=self._store.data_dir, part="claude-code", label="Claude Code",
