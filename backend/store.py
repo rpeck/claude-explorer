@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from . import long_paths, session_state
 from .archive_sync import archive_roots, live_first, machine_fields, pick_copies
+from .cc_agent_reader import agent_summaries
 from .cc_peer_messages import compute_links, link_detail_dict, link_detail_model
 from .cc_subagents import (
     AgentFile,
@@ -163,6 +164,11 @@ def _safe_int(raw: Any, *, default: int = 0, field: str = "?",
             uuid, field, raw, default,
         )
         return default
+
+
+def _count(raw: Any) -> int | None:
+    """A list-row subagent count; None (unknown) for anything but an int, e.g. a Desktop JSON's own key."""
+    return raw if type(raw) is int else None
 
 
 # Top-level files that should be considered conversation JSONs.
@@ -745,6 +751,9 @@ class ConversationStore:
             parent_uuid=data.get("parent_uuid"),
             # By age only; Claude Code rows get theirs in _set_states (registry, transcript).
             state=None if source == "CLAUDE_CODE" else self.state_for(source, updated_at, None, None),
+            # Issue #46: Claude Code and Codex rows; absent (unknown) on the others.
+            subagent_count=_count(data.get("subagent_count")),
+            internal_run_count=_count(data.get("internal_run_count")),
             **self._machine_fields(data),
         )
 
@@ -971,6 +980,8 @@ class ConversationStore:
         clear_label_memo()
         conversations = []
         adapters = {a.descriptor().id: a for a in get_adapters(self)}
+        # The deprecated ``subagents`` list (old plan §8.3), only for this flag.
+        copies: dict[str, list[Path]] | None = None
 
         for data in self._get_all_conversations_data(source, include_phantom=include_phantom):
             # Apply filters
@@ -1004,6 +1015,13 @@ class ConversationStore:
                 project_match = search_lower in (data.get("project_path") or "").lower()
                 if not (name_match or summary_match or project_match):
                     continue
+            if include_subagents and data.get("source") == "CLAUDE_CODE" and data.get("subagent_count"):
+                if copies is None:
+                    copies = {}
+                    for root in (self.claude_dir, *self._cc_archive_roots()):
+                        for p in discover_jsonl_files(root):
+                            copies.setdefault(p.stem, []).append(p)
+                data["subagents"] = agent_summaries(copies.get(data.get("uuid") or "", []))
 
             conversations.append(
                 self._make_summary(data, include_subagents=include_subagents, adapters=adapters)

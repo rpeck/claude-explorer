@@ -16,7 +16,6 @@ import os
 import threading
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +30,6 @@ from .cache import (
 from .cc_agent_reader import (  # noqa: F401
     _extract_agent_metadata,
     build_agent_index_with_summaries,
-    discover_agent_files,
     read_agent_summary,
     read_agent_summary_fast,
 )
@@ -338,7 +336,7 @@ def list_claude_code_conversations(
     include_phantom: bool = False,
     archive_roots: Sequence[Path] = (),
 ) -> list[dict[str, Any]]:
-    """List all Claude Code conversations from local JSONL files, including subagents.
+    """List all Claude Code conversations from local JSONL files.
 
     ``archive_roots`` are archive copies of ``claude_dir`` (``machines/<id>/claude-code``);
     a copy shows only when no earlier root has a session of its uuid.
@@ -354,18 +352,13 @@ def list_claude_code_conversations(
     - Uses orjson for ~5x faster JSON parsing
     - Caches parsed conversations with mtime-based invalidation
     - Parallel file reading when loading full content
+    - Metadata rows get ``subagent_count`` and ``internal_run_count`` (issue #46),
+      over every copy of the session, from the membership cache
     """
-    # Build agent index once upfront - reads each agent file once and extracts summaries
-    agent_index = build_agent_index_with_summaries(claude_dir)
-    for root in archive_roots:
-        for session_id, agents in build_agent_index_with_summaries(root).items():
-            have = agent_index.setdefault(session_id, [])
-            ids = {a["agent_id"] for a in have}
-            have.extend(a for a in agents if a["agent_id"] not in ids)
-
     # Collect all file paths
     roots = (claude_dir, *archive_roots)
-    jsonl_paths = pick_copies([discover_jsonl_files(r) for r in roots], key=lambda p: p.stem)
+    groups = [list(discover_jsonl_files(r)) for r in roots]
+    jsonl_paths = pick_copies(groups, key=lambda p: p.stem)
 
     if full_content:
         # Use cache + parallel loading for full content
@@ -434,7 +427,14 @@ def list_claude_code_conversations(
                     # downstream filter (``if conv:``) drops it.
                     conversations_raw.append(None)
 
-    # Attach subagents to each conversation
+    # The counts only on metadata rows: full-content rows are the shared FileCache dicts.
+    members: dict[str, dict[str, bool]] = {}
+    if not full_content:
+        from .cc_subagents import session_members
+
+        for f, found in session_members([p for g in groups for p in g]).items():
+            members[f.stem] = found | members.get(f.stem, {})
+
     conversations = []
     for path, conv in zip(jsonl_paths, conversations_raw, strict=True):
         if conv:
@@ -442,23 +442,10 @@ def list_claude_code_conversations(
             # Filter out phantom sessions unless explicitly requested
             if not include_phantom and conv.get("is_phantom", False):
                 continue
-
-            session_id = conv["uuid"]
-
-            # Look up agent summaries from pre-built index (no additional file I/O)
-            subagents = agent_index.get(session_id, [])
-
-            # Sort subagents by created_at
-            subagents = sorted(subagents, key=lambda a: a["created_at"])
-
-            # Convert datetimes to ISO strings for JSON serialization
-            for agent in subagents:
-                if isinstance(agent["created_at"], datetime):
-                    agent["created_at"] = agent["created_at"].isoformat()
-                if isinstance(agent["updated_at"], datetime):
-                    agent["updated_at"] = agent["updated_at"].isoformat()
-
-            conv["subagents"] = subagents
+            if not full_content:
+                found = members.get(path.stem, {})
+                conv["subagent_count"] = sum(not internal for internal in found.values())
+                conv["internal_run_count"] = sum(found.values())
             conversations.append(conv)
 
     # Since 2026-10-21 each file's uuid is its file name, so this collapse

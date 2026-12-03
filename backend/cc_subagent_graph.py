@@ -30,6 +30,8 @@ and its ``parentAgentId`` ancestors.
 
 from __future__ import annotations
 
+import hashlib
+import sys
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,7 +39,13 @@ from typing import Any
 
 import orjson
 
-from .cc_subagents import AgentFile, discover_session_files, is_valid_agent_id
+from . import cc_subagents, cc_task_notification, models
+from .cc_subagents import (
+    AgentFile,
+    discover_session_files,
+    evidence_revision,
+    is_valid_agent_id,
+)
 from .cc_task_notification import parse_task_notification
 from .long_paths import fs_path
 from .models import (
@@ -454,14 +462,30 @@ def _str(value: Any) -> str | None:
     return (value.strip() or None) if isinstance(value, str) else None
 
 
+#: The code that shapes a graph: a cached graph of other code is never served.
+_CODE = hashlib.sha256(b"".join(
+    Path(m.__file__).read_bytes() for m in (sys.modules[__name__], cc_subagents, cc_task_notification, models)
+)).hexdigest()[:16]
+
+
 def build_graph(session_file: Path) -> SubagentGraph:
     """The subagent graph of ``<project>/<uuid>.jsonl``.
 
     Reads the root session, the metas and journals, and an agent transcript
     only up to its first user row. A nested agent stays ``partial`` until
-    :func:`resolve` reads its caller.
+    :func:`resolve` reads its caller. Cached in ``summary_cache`` under the
+    evidence revision (plan P1-10).
     """
-    return _build(session_file).graph
+    cache = cc_subagents._cache()
+    stamp = f"{_CODE}:{evidence_revision(session_file)}"  # before the build: a change during it misses
+    if cache is not None:
+        hit = cache.get_entries("graph", [str(session_file)]).get(str(session_file))
+        if hit is not None and hit[0] == stamp:
+            return SubagentGraph.model_validate_json(hit[1])
+    graph = _build(session_file).graph
+    if cache is not None:
+        cache.put_entries("graph", {str(session_file): (stamp, graph.model_dump_json().encode())})
+    return graph
 
 
 def resolve(session_file: Path, agent_id: str) -> SubagentGraph:

@@ -7,6 +7,9 @@ Backend caches at a glance (Cache landscape, 2026-05-18):
   * ``SummaryCache`` (this module) — SQLite-persisted sidebar
     summaries; mtime+size invalidation per row; full table wipe on
     ``claude_code_reader.LOGIC_VERSION`` mismatch at lifespan startup.
+    Its ``subagent_cache`` table (issue #46) holds the subagent
+    membership, legacy owners, and graphs of ``backend.cc_subagents``,
+    each row valid while its stamp matches; the same wipe clears it.
   * ``SearchIndex`` (``backend/search_index.py``) — SQLite FTS5
     inverted index; drift-first incremental rebuild keyed on
     ``indexed_files`` mtime; full drop+rebuild on ``SCHEMA_VERSION``
@@ -209,6 +212,19 @@ class SummaryCache:
                     )
                     """
             )
+            # Issue #46 P1-10: subagent membership, legacy owners, and graphs
+            # (backend.cc_subagents). A row is valid while its stamp matches.
+            self._write_conn.execute(
+                """
+                    CREATE TABLE IF NOT EXISTS subagent_cache (
+                        kind TEXT NOT NULL,
+                        path TEXT NOT NULL,
+                        stamp TEXT NOT NULL,
+                        value BLOB NOT NULL,
+                        PRIMARY KEY (kind, path)
+                    )
+                    """
+            )
 
     # ----- read connections ------------------------------------------
 
@@ -246,6 +262,7 @@ class SummaryCache:
 
         with self._write_lock, self._write_conn:
             self._write_conn.execute("DELETE FROM conversation_summaries")
+            self._write_conn.execute("DELETE FROM subagent_cache")
             self._write_conn.execute(
                 "INSERT OR REPLACE INTO conversation_summaries_meta "
                 "(key, value) VALUES (?, ?)",
@@ -438,6 +455,41 @@ class SummaryCache:
             except sqlite3.Error:
                 logger.exception("summary_cache: delete_missing failed")
                 return 0
+
+    def get_entries(self, kind: str, paths: list[str]) -> dict[str, tuple[str, bytes]]:
+        """``{path: (stamp, value)}`` of the stored ``subagent_cache`` rows of ``kind``.
+
+        The caller compares the stamp. A query error gives ``{}`` (all misses).
+        """
+        out: dict[str, tuple[str, bytes]] = {}
+        conn = self._get_read_conn()
+        for i in range(0, len(paths), 500):  # below SQLITE_MAX_VARIABLE_NUMBER, as get_many
+            chunk = paths[i : i + 500]
+            try:
+                cur = conn.execute(
+                    "SELECT path, stamp, value FROM subagent_cache "
+                    f"WHERE kind = ? AND path IN ({','.join('?' * len(chunk))})",
+                    (kind, *chunk),
+                )
+            except sqlite3.Error:
+                logger.exception("summary_cache: get_entries query failed")
+                return {}
+            out.update((p, (s, v)) for p, s, v in cur.fetchall())
+        return out
+
+    def put_entries(self, kind: str, rows: dict[str, tuple[str, bytes]]) -> None:
+        """Store ``{path: (stamp, value)}`` rows of ``kind``; a write error is logged only."""
+        if not rows:
+            return
+        with self._write_lock:
+            try:
+                with self._write_conn:
+                    self._write_conn.executemany(
+                        "INSERT OR REPLACE INTO subagent_cache (kind, path, stamp, value) VALUES (?, ?, ?, ?)",
+                        [(kind, p, s, v) for p, (s, v) in rows.items()],
+                    )
+            except sqlite3.Error:
+                logger.exception("summary_cache: put_entries failed")
 
     def stats(self) -> dict[str, int]:
         """Return basic cache counters for diagnostics."""
