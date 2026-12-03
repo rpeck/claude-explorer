@@ -24,10 +24,12 @@ the read. A symlink that points outside is skipped with a diagnostic.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
 import re
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -245,10 +247,10 @@ def _raw_id(obj: dict[str, Any], key: str) -> str | None:
 
 def _agent(
     listed: Path, real: Path, agent_id: str, layout: Layout, project_dir: Path,
-    diags: list[SubagentDiagnostic], run_id: str | None = None,
+    diags: list[SubagentDiagnostic], run_id: str | None = None, *, metas: bool = True,
 ) -> AgentFile:
     """The record of one contained transcript; its meta is read only if contained."""
-    meta = {} if layout == "legacy" else (
+    meta = {} if layout == "legacy" or not metas else (
         _read_sidecar(listed.with_suffix(".meta.json"), project_dir, agent_id, diags) or {}
     )
     parent = _raw_id(meta, "parentAgentId")
@@ -294,7 +296,8 @@ def legacy_session_id(path: Path) -> str | None:
     if hit is not None and hit[0] == stamp:
         return hit[1]
     sid = _first_session_id(path)
-    _legacy_owner_cache[str(path)] = (stamp, sid)
+    if not _racy(stamp):
+        _legacy_owner_cache[str(path)] = (stamp, sid)
     return sid
 
 
@@ -345,8 +348,11 @@ def _read_journal(path: Path, project_dir: Path, diags: list[SubagentDiagnostic]
     return tuple(rows)
 
 
-def _scan(session_file: Path, *, full: bool) -> SessionFiles:
-    """Every agent and internal run of the session; ``full`` adds journals and unknown layouts."""
+def _scan(session_file: Path, *, full: bool, metas: bool = True, legacy: bool = True) -> SessionFiles:
+    """Every agent and internal run of the session; ``full`` adds journals and unknown layouts.
+
+    ``metas`` = False reads no meta; ``legacy`` = False skips the legacy layout.
+    """
     project_dir = session_file.parent
     session_uuid = session_file.stem
     diags: list[SubagentDiagnostic] = []
@@ -372,7 +378,7 @@ def _scan(session_file: Path, *, full: bool) -> SessionFiles:
             diags.append(_skipped(sub, project_dir))
     if sub_real is not None:
         for listed, real, agent_id in _transcripts(sub, project_dir, diags):
-            add(_agent(listed, real, agent_id, "current", project_dir, diags))
+            add(_agent(listed, real, agent_id, "current", project_dir, diags, metas=metas))
         for run_dir in _glob(sub / "workflows", "*"):
             run_id = run_dir.name
             if not _RUN_ID_RE.fullmatch(run_id):
@@ -384,7 +390,7 @@ def _scan(session_file: Path, *, full: bool) -> SessionFiles:
                     diags.append(_skipped(run_dir, project_dir))
                 continue
             for listed, real, agent_id in _transcripts(run_dir, project_dir, diags):
-                add(_agent(listed, real, agent_id, "workflow", project_dir, diags, run_id))
+                add(_agent(listed, real, agent_id, "workflow", project_dir, diags, run_id, metas=metas))
             journal = run_dir / "journal.jsonl"
             journal_real, rows = None, ()
             if _exists(journal):
@@ -400,7 +406,7 @@ def _scan(session_file: Path, *, full: bool) -> SessionFiles:
                 if not (len(parts) == 3 and parts[0] == "workflows"):
                     diags.append(_diag("unknown_layout", _rel(path, project_dir), _any_agent_id(path)))
 
-    for listed, real, agent_id in _transcripts(project_dir, project_dir, diags):
+    for listed, real, agent_id in _transcripts(project_dir, project_dir, diags) if legacy else ():
         sid = legacy_session_id(real)
         if sid == session_uuid:
             add(_agent(listed, real, agent_id, "legacy", project_dir, diags))
@@ -427,8 +433,6 @@ def discover_agents(session_file: Path, *, include_internal: bool = False) -> li
     Sorted by ``agent_id``. An id in two layouts is listed once; the current
     layout wins, then the workflow layout. Internal runs only on request.
     """
-    # shortcut: lists the directories on every call (legacy heads and metas
-    # are cached by fingerprint); P1-10 caches membership in summary_cache.
     agents = _scan(session_file, full=False).agents
     return agents if include_internal else [a for a in agents if not a.is_internal]
 
@@ -593,3 +597,145 @@ def subagents_found(session_file: Path) -> list[dict[str, Any]]:
         {"agent_id": a.agent_id, "agent_description": a.description}
         for a in discover_agents(session_file)
     ]
+
+
+# --- The membership and evidence cache (plan P1-10) -------------------------
+
+#: A file or folder changed this recently gives a stamp that never matches:
+#: a second change in the same clock tick keeps its mtime. Ticks are coarse:
+#: up to 10 ms on Linux, about 16 ms on Windows. Git calls such entries "racy".
+_RACY_NS = 20_000_000
+
+
+def _racy(fp: Fingerprint) -> bool:
+    return time.time_ns() - fp[1] < _RACY_NS
+
+
+def _stamp(parts: list[tuple[str, Fingerprint | None]]) -> str:
+    """A digest of named fingerprints; unique (never cached in effect) while one is racy."""
+    text = orjson.dumps(parts)
+    if any(fp is not None and _racy(fp) for _, fp in parts):
+        text += b"/racy/%d" % time.time_ns()
+    return hashlib.sha256(text).hexdigest()[:32]
+
+
+def _cache() -> Any:
+    # Lazy: the SQLite cache, behind the cloud-sync gate.
+    from .summary_cache import get_summary_cache
+
+    return get_summary_cache()
+
+
+def _members_stamp(session_file: Path) -> str | None:
+    """The stats of the folders whose listings decide the current and workflow members.
+
+    A file added, removed, or renamed in ``subagents/``, ``workflows/``, or a
+    run folder changes that folder's mtime. None: no ``subagents/`` folder.
+    """
+    sub = session_file.parent / session_file.stem / "subagents"
+    parts = [("subagents", _fingerprint(sub)), ("workflows", _fingerprint(sub / "workflows"))]
+    if parts[0][1] is None:
+        return None
+    if parts[1][1] is not None:
+        parts += [(run.name, _fingerprint(run)) for run in _glob(sub / "workflows", "*")]
+    return _stamp(parts)
+
+
+def _legacy_files(project_dir: Path) -> Iterator[tuple[Path, str]]:
+    """``(real path, agent_id)`` of each contained legacy file, as :func:`_transcripts` finds them.
+
+    Faster: a plain file in the folder is inside it, so only a link needs ``realpath``.
+    """
+    try:
+        real_dir = Path(long_paths.real_path(project_dir))
+        entries = list(os.scandir(fs_path(project_dir)))
+    except OSError:
+        return
+    for entry in sorted(entries, key=lambda e: e.name):
+        agent_id = _any_agent_id(Path(entry.name))
+        if agent_id is None:
+            continue
+        if entry.is_symlink():
+            real = _real_path_in(project_dir / entry.name, project_dir)
+        else:
+            real = real_dir / entry.name if entry.is_file() else None
+        if real is not None:
+            yield real, agent_id
+
+
+def _legacy_members(project_dirs: set[Path], cache: Any) -> dict[tuple[Path, str], dict[str, bool]]:
+    """``{(project folder, session id): {agent_id: is_internal}}`` of the legacy files.
+
+    Each owner is cached under its file's fingerprint, so an in-place change of
+    the ``sessionId`` (the folder's mtime stays) is seen; a miss reads the head.
+    """
+    files = [(d, real, agent_id) for d in sorted(project_dirs) for real, agent_id in _legacy_files(d)]
+    stored = cache.get_entries("legacy", [str(real) for _, real, _ in files]) if cache else {}
+    fresh: dict[str, tuple[str, bytes]] = {}
+    out: dict[tuple[Path, str], dict[str, bool]] = {}
+    for project_dir, real, agent_id in files:
+        fp = _fingerprint(real)
+        if fp is None:
+            continue
+        stamp, hit = _stamp([("", fp)]), stored.get(str(real))
+        if hit is not None and hit[0] == stamp:
+            sid = hit[1].decode() or None
+        else:
+            sid = legacy_session_id(real)
+            fresh[str(real)] = (stamp, (sid or "").encode())
+        if sid and _SESSION_STEM_RE.fullmatch(sid):
+            out.setdefault((project_dir, sid), {})[agent_id] = _internal_kind(agent_id) is not None
+    if cache:
+        cache.put_entries("legacy", fresh)
+    return out
+
+
+def session_members(session_files: list[Path]) -> dict[Path, dict[str, bool]]:
+    """``{session file: {agent_id: is_internal}}``, every layout, for the list's counts.
+
+    On a warm cache no transcript or meta is opened: the current and workflow
+    members are cached in ``summary_cache`` under :func:`_members_stamp`, the
+    legacy owners under each file's fingerprint. An id in two layouts counts once.
+    """
+    cache = _cache()
+    legacy = _legacy_members({f.parent for f in session_files}, cache)
+    # Stat before the scan: a change during the scan then misses the next time.
+    stamps = {f: _members_stamp(f) for f in session_files}
+    stored = cache.get_entries("members", [str(f) for f, s in stamps.items() if s]) if cache else {}
+    fresh: dict[str, tuple[str, bytes]] = {}
+    out: dict[Path, dict[str, bool]] = {}
+    for f, stamp in stamps.items():
+        found: dict[str, bool] = {}
+        if stamp is not None:
+            hit = stored.get(str(f))
+            if hit is not None and hit[0] == stamp:
+                found = orjson.loads(hit[1])
+            else:
+                agents = _scan(f, full=False, metas=False, legacy=False).agents
+                found = {a.agent_id: a.is_internal for a in agents}
+                fresh[str(f)] = (stamp, orjson.dumps(found))
+        out[f] = {**legacy.get((f.parent, f.stem), {}), **found}
+    if cache:
+        cache.put_entries("members", fresh)
+    return out
+
+
+def evidence_revision(session_file: Path) -> str:
+    """The evidence revision of the session's graph (plan P1-10, old plan Step 1.1).
+
+    A digest of the ``(inode, mtime_ns, size)`` of every file that the graph
+    can read: the session, everything under its ``subagents/`` folder
+    (transcripts, metas, journals, run folders), and its project's legacy
+    agent files. The inode catches an atomic replace with the same size and
+    mtime. The graph, the enriched detail, and the steps share it.
+    """
+    parts = [(session_file.name, _fingerprint(session_file))]
+    sub = session_file.parent / session_file.stem / "subagents"
+    # shortcut: a symlinked folder under subagents/ is stamped, not walked;
+    # walk it too if such layouts ever show up.
+    for root, dirs, names in long_paths.walk(sub):
+        dirs.sort()
+        rel = Path(root).relative_to(sub).as_posix()
+        parts += [(f"{rel}/{n}", _fingerprint(Path(root) / n)) for n in sorted([*dirs, *names])]
+    parts += [(p.name, _fingerprint(p)) for p in _glob(session_file.parent, "agent-*.jsonl")]
+    return _stamp(parts)

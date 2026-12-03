@@ -218,8 +218,11 @@ def read_conversation_summary_fast(jsonl_path: Path) -> dict[str, Any] | None:
 # is preserved.
 # The title helper is hashed too: its output is the cached list title (issue #91
 # changed it for sessions that start with a message from another session).
+# The last string is a manual bump: issue #46 P1-10 added the subagent counts
+# to the list rows, and the ``subagent_cache`` table that a wipe also clears.
 LOGIC_VERSION = hashlib.sha256(
-    (inspect.getsource(read_conversation_summary_fast) + inspect.getsource(_extract_title_from_message)).encode()
+    (inspect.getsource(read_conversation_summary_fast) + inspect.getsource(_extract_title_from_message)
+     + "46-P1-10 subagent counts").encode()
 ).hexdigest()[:16]
 
 

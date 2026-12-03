@@ -1,20 +1,18 @@
-"""Agent sub-conversation discovery and metadata for Claude Code.
+"""Agent sub-conversation metadata for Claude Code.
 
-Claude Code stores each invocation of an in-conversation sub-agent
-(launched via Task / agent_use) as a separate
-``~/.claude/projects/<proj>/agent-<id>.jsonl`` file alongside the main
-session JSONL. This module owns:
+Claude Code stores each sub-agent (launched by an Agent or Task call) as its
+own ``agent-<id>.jsonl``: the legacy layout ``<project>/agent-<id>.jsonl``,
+and the current and workflow layouts under ``<project>/<session>/subagents/``.
+Membership (which files belong to a session) lives in
+:mod:`backend.cc_subagents`. This module owns:
 
   * ``read_agent_summary_fast`` — early-exit reader that scans the
     first ~20 lines of an agent JSONL to grab name/model/timestamp
     without paying for a full parse.
   * ``read_agent_summary`` + ``_extract_agent_metadata`` — full-parse
     metadata variant for callers that already have the entry list.
-  * ``build_agent_index_with_summaries`` — walks every project dir
-    once and returns a ``sessionId -> [agent_summary]`` map, used by
-    the listing path so subagents can be hung off their parent
-    conversation without a per-session glob.
-  * ``discover_agent_files`` — lookup helper for one specific session.
+  * ``agent_summaries`` — the deprecated ``subagents`` list of a list
+    row (``include_subagents=true``), built per request (issue #46 P1-10).
 
 Layering:
   * Imports ``parse_jsonl_file`` from :mod:`backend.cc_jsonl_io` for
@@ -41,7 +39,7 @@ from typing import Any
 import orjson
 
 from . import long_paths
-from .cc_jsonl_io import DEFAULT_CLAUDE_DIR, parse_jsonl_file
+from .cc_jsonl_io import parse_jsonl_file
 from .parsing import _parse_iso_opt
 from .parsing import parse_datetime as _parse_datetime
 
@@ -167,55 +165,25 @@ def read_agent_summary_fast(agent_path: Path) -> tuple[str | None, dict | None]:
     return session_id, summary
 
 
-def build_agent_index_with_summaries(claude_dir: Path = DEFAULT_CLAUDE_DIR) -> dict[str, list[dict]]:
-    """Build a mapping of sessionId -> list of agent summaries.
+def agent_summaries(session_files: list[Path]) -> list[dict[str, Any]]:
+    """The deprecated ``subagents`` list of a session, in its old shape (old plan §8.3).
 
-    This scans all agent files once and extracts both sessionId and summary data,
-    avoiding repeated file reads when listing conversations.
+    Current, legacy, and workflow agents of every copy of the session (the
+    first copy wins an id); no internal runs. Sorted by ``created_at``.
     """
-    index: dict[str, list[dict]] = {}
-    projects_dir = claude_dir / "projects"
+    from .cc_subagents import discover_agents
 
-    if not long_paths.fs_path(projects_dir).exists():
-        return index
-
-    for project_dir in long_paths.iterdir(projects_dir):
-        if not long_paths.fs_path(project_dir).is_dir():
-            continue
-
-        # Find all agent files in this project directory
-        for agent_file in long_paths.glob(project_dir, "agent-*.jsonl"):
-            session_id, summary = read_agent_summary_fast(agent_file)
-            if session_id and summary:
-                if session_id not in index:
-                    index[session_id] = []
-                index[session_id].append(summary)
-
-    return index
-
-
-def discover_agent_files(project_dir: Path, session_id: str) -> list[Path]:
-    """Find all agent JSONL files belonging to a session.
-
-    Note: This function reads each agent file to verify ownership.
-    For batch operations, use build_agent_index() instead.
-    """
-    agent_files = []
-
-    # Agent files can be directly in project dir or in session subdirectory
-    for pattern in [
-        project_dir / "agent-*.jsonl",
-        project_dir / session_id / "**" / "agent-*.jsonl",
-    ]:
-        for agent_file in long_paths.glob(project_dir, pattern.name if pattern.parent == project_dir else str(pattern.relative_to(project_dir))):
-            # Verify this agent belongs to the session by checking sessionId in file
-            entries = parse_jsonl_file(agent_file)
-            if entries:
-                first_user = next((e for e in entries if e.get("type") == "user"), None)
-                if first_user and first_user.get("sessionId") == session_id:
-                    agent_files.append(agent_file)
-
-    return agent_files
+    found: dict[str, dict[str, Any]] = {}
+    for session_file in session_files:
+        for agent in discover_agents(session_file):
+            if agent.agent_id not in found:
+                _, summary = read_agent_summary_fast(agent.path)
+                if summary:
+                    found[agent.agent_id] = summary
+    agents = sorted(found.values(), key=lambda a: a["created_at"])
+    for a in agents:
+        a["created_at"], a["updated_at"] = a["created_at"].isoformat(), a["updated_at"].isoformat()
+    return agents
 
 
 def _extract_agent_metadata(entries: list[dict], agent_path: Path) -> dict:
