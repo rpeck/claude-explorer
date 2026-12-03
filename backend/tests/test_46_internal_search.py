@@ -715,14 +715,14 @@ def test_the_archive_keeps_internal_runs_after_the_toggle_removed_them_from_the_
     for run in (COMPACT_RUN, ASIDE_RUN):
         live = corpus.cc_run(run)
         copy = cc_root / live.relative_to(corpus.claude_dir)
-        assert fs_path(copy).read_bytes() == live.read_bytes(), (
+        assert fs_path(copy).read_bytes() == fs_path(live).read_bytes(), (
             f"{run} is not in the archive"
         )
     (cw_root,) = archive_roots(corpus.data_dir, "cowork")
     live = corpus.cw_inner(f"agent-{CW_INNER_COMPACT}.jsonl")
     assert (
         fs_path(cw_root / live.relative_to(corpus.cowork_root)).read_bytes()
-        == live.read_bytes()
+        == fs_path(live).read_bytes()
     )
 
 
