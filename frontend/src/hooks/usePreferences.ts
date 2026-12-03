@@ -144,6 +144,9 @@ function setMigrationMarker(): void {
 export function usePreferences<T>(
   key: string,
   fallback: T,
+  // Runs after the server saved a write (issue #46: the internal-runs toggle
+  // refreshes the search caches only once the backend reads the new value).
+  options?: { onSaved?: () => void },
 ): [T, (value: T) => void] {
   const qc = useQueryClient();
 
@@ -191,6 +194,7 @@ export function usePreferences<T>(
     mutationFn: patchPrefs,
     onSuccess: (data) => {
       qc.setQueryData(PREFS_QUERY_KEY, data);
+      options?.onSaved?.();
     },
   });
 

@@ -484,9 +484,17 @@ source of truth.
 - **Off:** search leaves internal runs out, and the index holds no rows for
   them. **On:** search finds them, each as an agent of its session (a Codex
   compact thread as its own thread).
+- **The control:** the Settings page, section "Search", one checkbox
+  "Include internal runs in search and MCP" with the help text of
+  `PLANS/contracts/46-phase1/ui-words.md` §5.
 - **A change:** search follows it at once, because every query reads the
   setting. The PATCH or PUT that changes it also starts a drift pass, which
-  adds or drops the rows.
+  adds or drops the rows. Once the server saved it, the page marks the
+  Search Pane's cached results stale, so the pane searches again.
+- **A refused write** (corrupt `config.json`: 503; cloud-sync gate: 409):
+  the checkbox keeps the local choice, as every setting does, and the
+  app's banner for that gate says why nothing was saved. The search caches
+  stay as they are.
 - The backend reads it through `backend/preferences_store.py` (no FastAPI),
   so the watcher and the MCP server read the same setting.
 

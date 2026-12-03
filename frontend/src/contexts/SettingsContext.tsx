@@ -123,6 +123,10 @@ interface SettingsContextType {
   // load their images.
   loadRemoteImagesFromOtherMachines: boolean
   setLoadRemoteImagesFromOtherMachines: (load: boolean) => void
+  // Issue #46 (UX.md §10): internal runs (compactions, side questions, Codex
+  // compact threads) in search and MCP. Default off; one toggle for every source.
+  includeInternalRuns: boolean
+  setIncludeInternalRuns: (include: boolean) => void
 }
 
 const SettingsContext = createContext<SettingsContextType | null>(null)
@@ -206,6 +210,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     false,
   )
   const loadRemoteImagesFromOtherMachines = rawLoadRemoteImages === true
+  // Only `true` turns it on, as the backend reads it (backend/preferences_store.py).
+  // Once saved, the search caches are stale: the backend filters at query time.
+  const searchQc = useQueryClient()
+  const invalidateSearch = useCallback(() => {
+    void searchQc.invalidateQueries({ queryKey: ['search'] })
+  }, [searchQc])
+  const [rawIncludeInternalRuns, setIncludeInternalRuns] = usePreferences<boolean>(
+    'includeInternalRuns',
+    false,
+    { onSaved: invalidateSearch },
+  )
+  const includeInternalRuns = rawIncludeInternalRuns === true
   const [theme, setTheme] = usePreferences<Theme>('theme', 'system')
   const [keyboardMode, setKeyboardMode] = usePreferences<KeyboardMode>(
     'keyboardMode',
@@ -356,6 +372,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setStartSessionCommand,
       loadRemoteImagesFromOtherMachines,
       setLoadRemoteImagesFromOtherMachines,
+      includeInternalRuns,
+      setIncludeInternalRuns,
     }),
     [
       showToolCalls,
@@ -394,6 +412,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setStartSessionCommand,
       loadRemoteImagesFromOtherMachines,
       setLoadRemoteImagesFromOtherMachines,
+      includeInternalRuns,
+      setIncludeInternalRuns,
     ],
   )
 
