@@ -74,8 +74,6 @@ from backend.tests.test_46_codex_graph import (  # noqa: F401 (codex_env is a fi
     codex_env,
 )
 
-XFAIL = pytest.mark.xfail(strict=True, reason="46 P1-27")
-
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "subagents"
 CASES = {c["name"]: c for c in json.loads((FIXTURES / "cases.json").read_text(encoding="utf-8"))}
 SOURCE, FORK_CASE, FOF_CASE = (CASES[n] for n in ("branch_source", "branch_fork", "branch_fork_of_fork"))
@@ -111,11 +109,14 @@ def _get(obj: Any, key: str) -> Any:
 
 
 def _norm_evidence(raw: Any) -> dict[str, Any]:
-    return {k: _get(raw, k) for k in EVIDENCE_KEYS}
+    # The code names the source ``fork_of``; the tests say ``forked_from``.
+    out = {k: _get(raw, k) for k in EVIDENCE_KEYS}
+    out["forked_from"] = _get(raw, "fork_of")
+    return out
 
 
 def _cc_raw(path: Path) -> Any:
-    return _fl().cc_fork_evidence(path)
+    return _fl().read_cc_evidence(path)
 
 
 def _cc_evidence(path: Path) -> dict[str, Any]:
@@ -123,7 +124,7 @@ def _cc_evidence(path: Path) -> dict[str, Any]:
 
 
 def _codex_raw(row: dict[str, Any]) -> Any:
-    return _fl().codex_fork_evidence(row)
+    return _fl().codex_evidence(row)
 
 
 def _link(value: Any) -> Any:
@@ -136,7 +137,7 @@ def _link(value: Any) -> Any:
 
 def _links(uuid: str, evidence: dict[str, Any], titles: dict[str, str | None]) -> dict[str, Any]:
     """``{fork_of, forks (sorted by uuid), continued_from, continued_in}`` as ``ConversationLink``s."""
-    raw = _fl().conversation_links(uuid, evidence, titles)
+    raw = _fl().LinkIndex(evidence.values()).links(uuid, titles.get)
     out = {k: _link(_get(raw, k)) for k in ("fork_of", "continued_from", "continued_in")}
     out["forks"] = sorted((_link(x) for x in _get(raw, "forks") or []), key=lambda link: link.uuid)
     return out
@@ -220,7 +221,6 @@ def _write_session(project_dir: Path, t: gen.Transcript) -> Path:
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_fk2_cc_branch_fork_evidence_is_the_source_and_the_last_forked_from_record(fx: Path) -> None:
     """The source is ``forkedFrom.sessionId``; the fork point is the
     ``messageUuid`` of the last record that carries ``forkedFrom`` (audit §3.2)."""
@@ -232,7 +232,6 @@ def test_fk2_cc_branch_fork_evidence_is_the_source_and_the_last_forked_from_reco
     assert _cc_evidence(_session(SOURCE, fx)) == dict.fromkeys(EVIDENCE_KEYS)
 
 
-@XFAIL
 def test_cc_continued_in_evidence_is_a_continuation_not_a_fork(fx: Path) -> None:
     assert _cc_evidence(_session(CONT, fx)) == {
         "forked_from": None, "fork_point": None, "continued_in": CONT["continued_in"]}
@@ -251,7 +250,6 @@ def _cc_link_maps(claude: Path) -> tuple[dict[str, Any], dict[str, str | None]]:
     return evidence, titles
 
 
-@XFAIL
 def test_fk2_fk4_cc_fork_links_go_both_ways_and_chain(fx: Path) -> None:
     from backend.models import ConversationLink
 
@@ -275,7 +273,6 @@ def test_fk2_fk4_cc_fork_links_go_both_ways_and_chain(fx: Path) -> None:
         assert (got["continued_from"], got["continued_in"]) == (None, None), uuid
 
 
-@XFAIL
 def test_cc_continued_in_links_go_both_ways_and_are_never_forks(fx: Path) -> None:
     from backend.models import ConversationLink
 
@@ -296,7 +293,6 @@ def test_cc_continued_in_links_go_both_ways_and_are_never_forks(fx: Path) -> Non
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_fk2_fk4_cc_graph_has_a_fork_node_and_a_forked_edge_from_the_source(fx: Path) -> None:
     src, fork, fof = SOURCE["session"], FORK_CASE["session"], FOF_CASE["session"]
 
@@ -316,7 +312,6 @@ def test_fk2_fk4_cc_graph_has_a_fork_node_and_a_forked_edge_from_the_source(fx: 
     _no_link_nodes(_cc_graph(_session(FOF_CASE, fx)))
 
 
-@XFAIL
 def test_cc_graph_has_a_continued_node_and_edge(fx: Path) -> None:
     a, b = CONT["session"], CONT_TARGET["session"]
     g = _cc_graph(_session(CONT, fx))
@@ -326,7 +321,6 @@ def test_cc_graph_has_a_continued_node_and_edge(fx: Path) -> None:
     assert [n.id for n in g.agents if n.kind == "fork"] == []
 
 
-@XFAIL
 def test_fk3_cc_no_link_without_exact_evidence(tmp_path: Path) -> None:
     """A session that looks like a fork (the same opening text, the same
     title, one second after the source) is no fork; a ``forkedFrom`` or a
@@ -395,7 +389,6 @@ def _codex_link_maps(rows: dict[str, dict[str, Any]]) -> tuple[dict[str, Any], d
     return {u: _codex_raw(r) for u, r in rows.items()}, {u: r.get("name") for u, r in rows.items()}
 
 
-@XFAIL
 def test_fk1_fk4_codex_fork_nodes_and_forked_edges(codex_env: Any) -> None:  # noqa: F811
     adapter = codex_env()
     rows = _rows(adapter)
@@ -421,7 +414,6 @@ def test_fk1_fk4_codex_fork_nodes_and_forked_edges(codex_env: Any) -> None:  # n
     assert _edges(g, "forked") == []
 
 
-@XFAIL
 def test_fk1_fk4_codex_fork_links_go_both_ways_and_chain(codex_env: Any) -> None:  # noqa: F811
     rows = _rows(codex_env())
     evidence, titles = _codex_link_maps(rows)
@@ -451,7 +443,6 @@ def test_fk1_fk4_codex_fork_links_go_both_ways_and_chain(codex_env: Any) -> None
         assert (got["continued_from"], got["continued_in"]) == (None, None), tid
 
 
-@XFAIL
 def test_fk3_codex_state_only_parent_and_look_alikes_get_no_fork(codex_env: Any) -> None:  # noqa: F811
     """A parent known only from the state database stays unclassified; a thread
     with ``thread_source = "subagent"`` and a spawn parent is a subagent even
