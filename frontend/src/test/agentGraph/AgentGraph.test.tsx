@@ -256,10 +256,12 @@ describe('G4: limits on step nodes (46 P1-19)', () => {
     }
   })
 
-  it('never more than 200 step nodes, on the page and in the layout input', async () => {
+  // jsdom draws about 20 ms per step node (a browser draws a 200-agent graph in 76 ms, P4), so
+  // 250 steps take about 5 s alone and over 15 s under parallel check runs.
+  it('never more than 200 step nodes, on the page and in the layout input', { timeout: 30_000 }, async () => {
     serveSteps(() => pageOf(manySteps(250)))
     renderGraph({ graph: ccGraph(), showToolCalls: true })
-    await waitFor(() => expect(stepEls().length).toBeGreaterThan(0), { timeout: 2000 })
+    await waitFor(() => expect(stepEls().length).toBeGreaterThan(0), { timeout: 10_000 })
     await settle()
     expect(stepEls().length).toBeLessThanOrEqual(200)
     expect(layoutSteps()).toBeGreaterThan(0)
