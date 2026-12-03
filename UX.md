@@ -1478,8 +1478,52 @@ state chip and the Activity page answer that without opening each session.
   page (kept in the preferences; Messages the first time). On an agent
   transcript it opens the Subagents tab focused on the agent. A link with
   `tab=` opens that tab.
-- **Subagents tab:** (P1-18, to be written: the Tree, the switches, focus,
-  and the groups.)
+- **Subagents tab:** the subagents of the center session, as a Tree, from
+  `GET /api/conversations/<uuid>/subagents`.
+  - **Desktop:** a Desktop center shows "Activity is not available for this
+    source", and the page asks for no graph. The source comes from the loaded
+    Conversation List, else from the session's detail.
+  - **Codex:** a child thread as the center opens its root's tree, focused on
+    the child.
+  - **Rows:** "Session" on top, and under it each node where its edge puts
+    it: an agent under its caller, a workflow agent under "Workflow: <name>",
+    a fork ("Fork", its own icon) and a continuation ("Continued") under the
+    conversation they came from. A row shows the kind, the type and the
+    description (or the title), and for an agent its usage ("—" when
+    unknown, "<k> of <n> invocations report usage" when some do not) and its
+    latest outcome ("launched; completion not observed", never "running").
+    A ghost adds "Transcript not on disk".
+  - **Groups:** "Unlinked" (agents and runs with no call link) and "Internal
+    runs (N)" (compactions and side questions), folded unless the session has
+    only internal runs.
+  - **Switches:** "Tree" or "Graph"; "Subagents" (the hierarchy) and "Tool
+    calls" (one page of the anchor's own calls, the last page first, with
+    "Earlier" and "Later", and "No errors in inspected activity" when the
+    page has no error). Above the calls, "own calls" and the anchor's top 3
+    tools as chips ("Read (5)", ...), then "more": only the anchor's own
+    calls, never a child's. "Subagents" is disabled, with the tooltip "This
+    session has no subagents", when the graph has no node at all. The view
+    and the switches are kept in the preferences (defaults: Tree, Subagents
+    on, Tool calls off).
+  - **The switches win over the focus** (no exceptions in UI controls):
+    Subagents off shows no node row at all, the focused one included. Tool
+    calls then shows the session's own calls, from one request without an
+    agent id, with an Agent call as a plain step. Both off: "Both layers are
+    hidden".
+  - **Focus:** "Focus" on the selected row, or `focus=<id>` in the URL, makes
+    the node the anchor: a breadcrumb shows its ancestors (a click on one
+    moves the focus; "Session" leaves it), its children start folded, and
+    "Show calls" turns Tool calls on. Leaving focus gives back the
+    session's folds and selection. A `focus` that names no node shows "No
+    subagent <id> in this session" and no tree.
+  - **Errors:** a failed graph request shows "Could not load the subagents."
+  - **Keys:** Up/Down, `j`/`k`, and Ctrl+n/Ctrl+p move; `g`/`G`, Home/End,
+    and Alt+</Alt+> go to the first and last row; Right unfolds; Left folds
+    or goes to the parent; Enter opens the agent route or the conversation
+    ("Session" opens the session); Esc leaves focus. The keys work while the
+    tree has the keyboard focus.
+  - Code: `frontend/src/components/subagents/SubagentsTab.tsx`,
+    `AgentTree.tsx`, `agentTreeModel.ts`, `ActivityControls.tsx`.
   - **Graph:** (P1-19, to be written.)
   - **List scope, "This session" and "This list":** (P1-21, to be written.)
 - Code: `frontend/src/lib/activityUrl.ts` (the URL), `ActivityPage.tsx`.
