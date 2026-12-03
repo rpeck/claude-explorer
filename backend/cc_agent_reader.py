@@ -13,8 +13,6 @@ Membership (which files belong to a session) lives in
     metadata variant for callers that already have the entry list.
   * ``agent_summaries`` — the deprecated ``subagents`` list of a list
     row (``include_subagents=true``), built per request (issue #46 P1-10).
-  * ``build_agent_index_with_summaries`` — the old legacy-layout index;
-    no list call uses it since P1-10.
 
 Layering:
   * Imports ``parse_jsonl_file`` from :mod:`backend.cc_jsonl_io` for
@@ -41,7 +39,7 @@ from typing import Any
 import orjson
 
 from . import long_paths
-from .cc_jsonl_io import DEFAULT_CLAUDE_DIR, parse_jsonl_file
+from .cc_jsonl_io import parse_jsonl_file
 from .parsing import _parse_iso_opt
 from .parsing import parse_datetime as _parse_datetime
 
@@ -165,33 +163,6 @@ def read_agent_summary_fast(agent_path: Path) -> tuple[str | None, dict | None]:
     }
 
     return session_id, summary
-
-
-def build_agent_index_with_summaries(claude_dir: Path = DEFAULT_CLAUDE_DIR) -> dict[str, list[dict]]:
-    """Build a mapping of sessionId -> list of agent summaries.
-
-    This scans all agent files once and extracts both sessionId and summary data,
-    avoiding repeated file reads when listing conversations.
-    """
-    index: dict[str, list[dict]] = {}
-    projects_dir = claude_dir / "projects"
-
-    if not long_paths.fs_path(projects_dir).exists():
-        return index
-
-    for project_dir in long_paths.iterdir(projects_dir):
-        if not long_paths.fs_path(project_dir).is_dir():
-            continue
-
-        # Find all agent files in this project directory
-        for agent_file in long_paths.glob(project_dir, "agent-*.jsonl"):
-            session_id, summary = read_agent_summary_fast(agent_file)
-            if session_id and summary:
-                if session_id not in index:
-                    index[session_id] = []
-                index[session_id].append(summary)
-
-    return index
 
 
 def agent_summaries(session_files: list[Path]) -> list[dict[str, Any]]:

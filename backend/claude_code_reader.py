@@ -29,7 +29,6 @@ from .cache import (
 # callers do not need to update their imports.
 from .cc_agent_reader import (  # noqa: F401
     _extract_agent_metadata,
-    build_agent_index_with_summaries,
     read_agent_summary,
     read_agent_summary_fast,
 )

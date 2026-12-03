@@ -54,8 +54,6 @@ from backend.long_paths import display_path, fs_path
 from backend.tests._platform_home import patch_home
 from backend.tests.fixtures import subagents_gen as gen
 
-XFAIL = pytest.mark.xfail(strict=True, reason="46 P1-10")
-
 CC_FIXTURES = gen.CHECKED_IN["claude"]
 CX_FIXTURES = gen.CHECKED_IN["codex"]
 CASES = {c["name"]: c for c in json.loads((CC_FIXTURES / "cases.json").read_text())}
@@ -277,27 +275,23 @@ def _replace_same_stat(path: Path, old: bytes, new: bytes) -> None:
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_c1_list_route_gives_the_manifest_counts(cc: SimpleNamespace) -> None:
     rows = _cc_list(cc)
     want = {c["session"]: _expected(c) for c in CASES.values() if c["session"]}
     assert {u: _counts(rows[u]) for u in want} == want
 
 
-@XFAIL
 def test_c1_a_zero_count_is_in_the_json(cc: SimpleNamespace) -> None:
     """models.md §3.3: ``0`` means "no subagents" and is sent; only unknown is absent."""
     row = _cc_list(cc)[_uuid("chat_only")]
     assert {k: row.get(k, "absent") for k in COUNT_KEYS} == {k: 0 for k in COUNT_KEYS}
 
 
-@XFAIL
 def test_a4_internal_runs_count_only_in_internal_run_count(cc: SimpleNamespace) -> None:
     """Two internal runs and one agent: ``internal_run_count`` 2, ``subagent_count`` 1."""
     assert _counts(_cc_list(cc)[_uuid("internal_mixed")]) == (1, 2)
 
 
-@XFAIL
 @pytest.mark.parametrize(
     ("name", "counts", "agents"),
     [
@@ -322,11 +316,15 @@ def test_ir1_internal_runs_are_counted_apart_and_never_listed_as_subagents(
 OLD_SHAPE = {"uuid", "agent_id", "name", "model", "created_at", "updated_at", "message_count"}
 
 
-@XFAIL
 def test_d6_include_subagents_lists_current_legacy_and_workflow_agents(cc: SimpleNamespace) -> None:
     rows = _cc_list(cc, include_subagents="true")
+    # A transcript with no valid row has no turn, so the list leaves it out (project rule 1);
+    # it still counts in subagent_count (membership).
     want = {
-        c["session"]: sorted(a for a, layout in c["agents"].items() if layout in AGENT_LAYOUTS)
+        c["session"]: sorted(
+            a for a, layout in c["agents"].items()
+            if layout in AGENT_LAYOUTS and not any(m.endswith(f"/agent-{a}.jsonl") for m in c.get("malformed", ()))
+        )
         for c in CASES.values() if c["session"]
     }
     assert {u: _agent_ids(rows[u]) for u in want} == want
@@ -359,7 +357,6 @@ def test_d6_a_default_list_builds_no_graph(cc: SimpleNamespace, monkeypatch: pyt
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_c4_the_warm_list_opens_no_agent_file(cc: SimpleNamespace) -> None:
     want = {c["session"]: _expected(c) for c in CASES.values() if c["session"]}
     with open_spy() as seen:
@@ -371,7 +368,6 @@ def test_c4_the_warm_list_opens_no_agent_file(cc: SimpleNamespace) -> None:
     assert {u: _counts(rows[u]) for u in want} == want
 
 
-@XFAIL
 def test_c4_the_warm_list_reads_no_legacy_agent_file(cc: SimpleNamespace) -> None:
     """The per-request legacy scan is gone: a warm list opens no ``<project>/agent-*.jsonl``."""
     _cc_list(cc)
@@ -381,7 +377,6 @@ def test_c4_the_warm_list_reads_no_legacy_agent_file(cc: SimpleNamespace) -> Non
     assert [p for p in seen if p.parent == project and p.name.startswith("agent-")] == []
 
 
-@XFAIL
 def test_c4_the_cache_persists_across_a_restart(cc: SimpleNamespace) -> None:
     """Membership lives in ``summary_cache`` (SQLite), not only in process memory."""
     _cc_list(cc)
@@ -422,7 +417,6 @@ def _new_run(cc: SimpleNamespace) -> None:
     _write_agent(run / "agent-a4600070000000003.jsonl", s, "a4600070000000003", "A second run (fxp110run).")
 
 
-@XFAIL
 @pytest.mark.parametrize(
     ("change", "case", "before", "after"),
     [
@@ -450,7 +444,6 @@ def test_c2_a_membership_change_shows_on_the_next_list(
     assert _agent_ids(row) == after
 
 
-@XFAIL
 def test_c2_a_transcript_replaced_with_the_same_size_and_mtime_shows(cc: SimpleNamespace) -> None:
     """Only the inode changes; the next list shows the new transcript."""
     u = _uuid("current_tool_use_id")
@@ -482,7 +475,6 @@ def _legacy_owner_moves(cc: SimpleNamespace) -> Path:
     return path
 
 
-@XFAIL
 @pytest.mark.parametrize("deliver", ["watchdog_event", "backstop_scan"])
 def test_c2_a_legacy_session_id_change_moves_the_agent_to_its_new_owner(
     cc: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, deliver: str
@@ -568,12 +560,10 @@ def _write_old_format_cache(claude: Path) -> int:
     return n
 
 
-@XFAIL
 def test_c5_logic_version_is_bumped() -> None:
     assert _logic_version() != OLD_LOGIC_VERSION
 
 
-@XFAIL
 def test_c5_an_old_cache_is_wiped_at_startup_and_the_next_list_backfills(cc: SimpleNamespace) -> None:
     assert _write_old_format_cache(cc.claude) == len([c for c in CASES.values() if c["session"]])
     _startup_wipe()
@@ -619,7 +609,6 @@ def cx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamesp
         config.get_settings.cache_clear()
 
 
-@XFAIL
 def test_cx4_codex_rows_carry_both_counts_on_the_wire(cx: SimpleNamespace) -> None:
     adapter_rows = {r["uuid"]: r for r in cx.adapter.list_rows(full_content=False, include_phantom=False)}
     rows = _list(cx.client, source="CODEX")

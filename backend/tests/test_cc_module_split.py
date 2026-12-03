@@ -55,7 +55,6 @@ def test_facade_reexports_public_symbols() -> None:
         # identity with `parsing.parse_datetime`).
         _parse_datetime,
         _read_summaries_parallel,
-        build_agent_index_with_summaries,
         # Public API
         discover_jsonl_files,
         extract_compact_markers,
