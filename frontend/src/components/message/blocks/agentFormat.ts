@@ -3,7 +3,7 @@
  * (issue #46, PLANS/contracts/46-phase1/ui-words.md §3). An unknown counter
  * is "—", never 0.
  */
-import type { InvocationUsage } from '@/lib/types'
+import type { InternalKind, InvocationUsage } from '@/lib/types'
 
 export const UNKNOWN = '—'
 
@@ -32,6 +32,12 @@ export function outcomeClass(outcome: string | null | undefined): string {
     default:
       return 'agent-outcome-neutral bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200'
   }
+}
+
+/** The name of an internal run (ui-words.md §2), also the agent route's title. */
+export const INTERNAL_WORDS: Record<InternalKind, string> = {
+  compact: 'Compaction',
+  aside_question: 'Side question',
 }
 
 /** 99600 → "99.6k", 1000 → "1k", 1200000 → "1.2M". */

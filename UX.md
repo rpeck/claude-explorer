@@ -716,23 +716,29 @@ order of the API. A Codex session can have notices such as
 the viewer may not show the whole history. A session with no notices
 shows nothing.
 
-**Codex history.** A Codex fork or subagent continues another thread.
-To follow the work across threads, the **Details** of a Codex session
-link it to its parent and to its children
-(`CodexHistoryLinks.tsx`):
+**History links (issue #46).** A fork or a continuation goes on from
+another conversation. To follow the work, the **Details** link the two
+both ways, for Claude Code and Codex (`ConversationLinkRows` in
+`SubagentLinks.tsx`):
 
-- **"Parent:"** shows when the session has a `parent_uuid`: the fork
-  parent, else the subagent parent. It holds one link.
-- **"Forks and subagents:"** shows when the session has `child_uuids`:
-  one link per child, oldest first.
-- A link shows the title of that session, or its id when the title is
-  empty. A click opens that session in the Conversation Pane.
-- The titles come from one list of every Codex session, archived ones
-  included. The list does not obey the Conversation List filters, so a
-  filter never removes a link.
-- A parent that is not in the archive shows its id as text, with no
-  link.
-- Other sources show neither row.
+- **"Forked from"** links a fork to its source; the source's **"Forks"**
+  row links to each of its forks. A Claude Code fork is a `/branch` copy
+  (`forkedFrom`); a Codex fork is a thread with `forked_from_id` and no
+  spawn evidence.
+- **"Continued from"** and **"Continued in"** link a Claude Code session
+  and the session that its `continued-in` record names. They never say
+  "fork".
+- A link shows the title of the other conversation, or its id when the
+  title is empty. A click opens it in the Conversation Pane, at the fork
+  point when the backend knows it.
+- The backend fills both ends of each link (`fork_of`, `forks`,
+  `continued_from`, `continued_in`), so the header makes no other call.
+- A Codex subagent thread links to its parent through the breadcrumb
+  above its title (§19), not through these rows. The rows replace the
+  Codex "Parent:" and "Forks and subagents:" rows of 1.2.0.
+- **Until the backend sends `fork_of` and `forks` (P1-29),** a Codex
+  thread keeps the old "Parent:" and "Forks and subagents:" rows. The two
+  kinds of row never show together.
 
 When Explorer can rebuild the history of a compaction, a rollback, or a
 history base, the session shows no "incomplete:" notice for it. A
@@ -917,8 +923,8 @@ and searches these transcripts like a session.
     out (a symlink that points elsewhere).
 - **The agent page:** `/conversations/<session>/agents/<agent>` shows the
   transcript in the Conversation Pane.
-  - Above the title, a breadcrumb: "Session › <the agent's description, or
-    its id>". "Session" opens the session.
+  - Above the title, a breadcrumb with one link per level (below,
+    "Agent route view").
   - The title is the description from the agent's `.meta.json`, else
     "Agent <id>". The Details add an "Agent ID:" row.
   - Show Tools, Show Code Mode, Show Compactions, Copy as Markdown, the
@@ -962,14 +968,33 @@ and searches these transcripts like a session.
     that unfolds. A task notification for a known agent shows as a "Subagent
     finished" card (status, summary, usage, "Open agent", "Raw"); any other
     notification stays a folded notice.
-  - **Agent route view, breadcrumb, "Forked from" and "Forks":** (P1-17, to be written.)
+  - **Agent route view, breadcrumb, "Forked from" and "Forks":** the
+    breadcrumb above the title has one link per level, from the session to
+    the open agent ("Session › Agent A › Agent B"), built from the graph
+    route's `?resolve=` answer; a workflow level ("Workflow: <name>") opens
+    the Subagents tab with the run in focus. Until the graph answers, it
+    reads "Session › <the agent's description, or its id>". A level opens
+    its transcript at the call of the level below (`?tool=<toolUseId>`, the
+    `#tool-<id>` anchor): the call shows, expanded, scrolled into view, and
+    highlighted, also with Show Tools off, for as long as the URL names it.
+    A Codex subagent thread gets the same breadcrumb from its root's graph.
+    Under the title, an agent route shows its invocation header: the latest
+    outcome, the usage totals, "<k> of <n> invocations report usage", and,
+    for an agent invoked more than once, one line per invocation that opens
+    its call. An internal run's title is its kind ("Compaction", "Side
+    question"); a ghost says "Transcript not on disk". The "Agent ID:" row
+    (and a Codex child's "Thread ID:" row) has "Show in Activity", which
+    opens the Subagents tab with the agent in focus. "Forked from",
+    "Forks", "Continued from", and "Continued in": §16, "History links".
   - **Subagent badge on list rows:** (P1-20, to be written.)
   - **Internal runs in search and MCP (the toggle):** (P1-28a, to be written.)
 - **Bookmarks:** a bookmark made on an agent page holds the agent id and
   opens the agent page (§15).
 - Code: `backend/cc_subagents.py`, the route in
   `backend/routers/conversations.py`,
-  `frontend/src/components/conversation/SubagentLinks.tsx`.
+  `frontend/src/components/conversation/SubagentLinks.tsx`,
+  `frontend/src/components/subagents/AgentBreadcrumb.tsx`,
+  `frontend/src/components/subagents/AgentInvocations.tsx`.
 
 ---
 

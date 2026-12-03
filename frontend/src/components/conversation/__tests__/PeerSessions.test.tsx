@@ -8,7 +8,7 @@
  *     named title || name || uuid, in `peers` order.
  *   - Any other peer ("not_in_archive", "unknown") is plain text with its
  *     name, with no link.
- *   - The header fetches no detail of a peer (as CodexHistoryLinks).
+ *   - The header fetches no detail of a peer.
  */
 import { createElement, type ComponentType } from 'react'
 import { render, screen, waitFor, within } from '@testing-library/react'

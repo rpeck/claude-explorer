@@ -1,6 +1,6 @@
 /**
  * PeerSessionsRow — the "Messages with:" row of the details (issue #91,
- * UX.md "Messages between sessions"). It follows the CodexHistoryLinks rules:
+ * UX.md "Messages between sessions"):
  * a peer in the archive is a link that opens it; another peer is plain text.
  * The list comes with the conversation (`peers`), so it needs no other call.
  * "Open in Messages tab" opens the Activity page centered on this session.

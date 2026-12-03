@@ -9,6 +9,7 @@ import type {
   Message,
   MessageNode,
   OrgsResponse,
+  SubagentGraph,
 } from '../src/lib/types'
 
 /**
@@ -52,6 +53,8 @@ export interface MockBackendOptions {
   details?: Record<string, ConversationDetail>
   /** Tree responses keyed by uuid. Default: synthesize linear from messages. */
   trees?: Record<string, ConversationTree>
+  /** Issue #46: GET /api/conversations/<uuid>/subagents, keyed by uuid. Default: an empty graph. */
+  graphs?: Record<string, SubagentGraph>
   /** /api/orgs response. Default: authenticated single primary org. */
   orgs?: OrgsResponse
   /** /api/account response. Default: a signed-in account in "Personal". */
@@ -500,6 +503,7 @@ export const test = base.extend<Fixtures>({
       const conversations = opts.conversations ?? []
       const details = opts.details ?? {}
       const trees = opts.trees ?? {}
+      const graphs = opts.graphs ?? {}
       const orgs = opts.orgs ?? DEFAULT_ORGS
       const account = opts.account ?? DEFAULT_ACCOUNT
       const config: E2EAppConfig = {
@@ -829,6 +833,14 @@ export const test = base.extend<Fixtures>({
           const uuid = treeMatch[1]
           const tree = trees[uuid] ?? (details[uuid] ? synthesizeTree(details[uuid]) : { uuid, root_messages: [], active_path: [] })
           route.fulfill({ contentType: 'application/json', body: JSON.stringify(tree) })
+          return
+        }
+        // Subagent graph (issue #46): /api/conversations/<uuid>/subagents[?resolve=]
+        const graphMatch = url.match(/\/api\/conversations\/([^/?]+)\/subagents(?:\?|$)/)
+        if (graphMatch) {
+          const uuid = graphMatch[1]
+          const graph = graphs[uuid] ?? { session_uuid: uuid, source: 'CLAUDE_CODE', agents: [], workflows: [], edges: [], diagnostics: [] }
+          route.fulfill({ contentType: 'application/json', body: JSON.stringify(graph) })
           return
         }
         // Detail: /api/conversations/<uuid>

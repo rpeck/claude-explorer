@@ -16,6 +16,8 @@ interface ContentBlockListProps {
    *  (2026-10-21). They render, expanded, even when tool calls are
    *  hidden. */
   revealedToolBlocks?: readonly number[]
+  /** Issue #46: the call that a link opened (`?tool=`); it gets the highlight. */
+  revealToolUseId?: string | null
   ccImageEntries: CcImageEntries
   onOpenCcImage: (index: number) => void
   searchQuery?: string
@@ -36,6 +38,7 @@ export function ContentBlockList({
   showCodeMode = false,
   expandAll,
   revealedToolBlocks,
+  revealToolUseId = null,
   ccImageEntries,
   onOpenCcImage,
   searchQuery,
@@ -53,6 +56,7 @@ export function ContentBlockList({
           showCodeMode={showCodeMode}
           expandAll={expandAll}
           revealed={revealedToolBlocks?.includes(index) ?? false}
+          revealTarget={revealToolUseId != null && block.id === revealToolUseId}
           ccImageEntries={ccImageEntries}
           onOpenCcImage={onOpenCcImage}
           searchQuery={searchQuery}
@@ -72,6 +76,8 @@ interface ContentBlockRendererProps {
   expandAll?: boolean
   /** This tool block holds the active search hit: render it, expanded. */
   revealed?: boolean
+  /** Issue #46: this call is the one a link opened: highlight it. */
+  revealTarget?: boolean
   ccImageEntries: CcImageEntries
   onOpenCcImage: (index: number) => void
   searchQuery?: string
@@ -97,6 +103,7 @@ export function ContentBlockRenderer({
   showCodeMode = false,
   expandAll,
   revealed = false,
+  revealTarget = false,
   ccImageEntries,
   onOpenCcImage,
   searchQuery,
@@ -115,20 +122,17 @@ export function ContentBlockRenderer({
           remoteImages={remoteImages}
         />
       )
-    case 'tool_use':
+    case 'tool_use': {
       if (!(showToolCalls || revealed)) return null
       // Issue #46: an Agent, Task, Workflow, SendMessage, or spawn_agent call with a ref.
-      if (block.subagent_ref) {
-        return (
-          <AgentToolBlock
-            block={block}
-            sessionUuid={sessionUuid}
-            forceExpanded={expandAll || revealed}
-            searchQuery={searchQuery}
-          />
-        )
-      }
-      return (
+      const call = block.subagent_ref ? (
+        <AgentToolBlock
+          block={block}
+          sessionUuid={sessionUuid}
+          forceExpanded={expandAll || revealed}
+          searchQuery={searchQuery}
+        />
+      ) : (
         <ToolUseBlock
           name={block.name || ''}
           input={block.input}
@@ -139,6 +143,19 @@ export function ContentBlockRenderer({
           peerRef={block.peer_ref}
         />
       )
+      if (!block.id) return call
+      // Issue #46: the `#tool-<id>` anchor; links open a call with `?tool=<id>`.
+      return (
+        <div
+          id={`tool-${block.id}`}
+          data-tool-use-id={block.id}
+          {...(revealTarget ? { 'data-tool-reveal': '' } : {})}
+          className={revealTarget ? 'rounded-md ring-2 ring-yellow-400' : undefined}
+        >
+          {call}
+        </div>
+      )
+    }
     case 'code_run':
       return showCodeMode ? <CodeRunBlock block={block} searchQuery={searchQuery} remoteImages={remoteImages} /> : null
     case 'tool_result':

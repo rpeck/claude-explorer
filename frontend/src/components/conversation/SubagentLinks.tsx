@@ -1,18 +1,22 @@
 /**
- * Issue #96: the links between a Claude Code session and its subagent
- * transcripts (UX.md, "Subagent transcripts").
+ * The links of a session's Details to the transcripts and conversations
+ * around it (UX.md §19).
  *
- *   - AgentBreadcrumb: "Session › <agent description or id>" above the
- *     title of an agent page. The first part opens the session.
- *   - SubagentsDetailRow: the "Subagents:" row of the session's Details,
- *     one link per agent transcript that discovery found.
+ *   - SubagentsDetailRow (issue #96): the "Subagents:" row, one link per
+ *     agent transcript that discovery found.
+ *   - ConversationLinkRows (issue #46, U-g): "Forked from" and "Forks", and
+ *     for a Claude Code continuation "Continued from" and "Continued in"
+ *     (ui-words.md §4). The backend fills both ends of each link, for Claude
+ *     Code and Codex, so the rows need no other call. A link opens the other
+ *     conversation at the fork point when it is known.
  *
- * #46 replaces both with the Agent call block and the Activity panel.
+ * The agent route's breadcrumb is `components/subagents/AgentBreadcrumb.tsx`.
  */
 import { Link } from 'react-router'
 import { Bot } from 'lucide-react'
-import type { ConversationDetail } from '@/lib/types'
+import type { ConversationDetail, ConversationLink } from '@/lib/types'
 
+const ROW = 'flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-400 dark:text-zinc-500'
 const LINK = 'text-blue-600 hover:underline dark:text-blue-400'
 
 function agentLabel(agentId: string, description?: string | null): string {
@@ -23,34 +27,11 @@ function agentPath(sessionUuid: string, agentId: string): string {
   return `/conversations/${sessionUuid}/agents/${encodeURIComponent(agentId)}`
 }
 
-export function AgentBreadcrumb({ conversation }: { conversation: ConversationDetail }) {
-  if (!conversation.agent_id) return null
-  return (
-    <nav aria-label="Breadcrumb" className="mb-1 text-xs text-zinc-500 dark:text-zinc-400">
-      <ol className="flex items-center gap-1">
-        <li>
-          <Link to={`/conversations/${conversation.uuid}`} className={LINK}>
-            Session
-          </Link>
-        </li>
-        <li aria-hidden="true">›</li>
-        <li aria-current="page" className="flex items-center gap-1">
-          <Bot className="h-3 w-3 text-purple-500" />
-          <span>{agentLabel(conversation.agent_id, conversation.agent_description)}</span>
-        </li>
-      </ol>
-    </nav>
-  )
-}
-
 export function SubagentsDetailRow({ conversation }: { conversation: ConversationDetail }) {
   const agents = conversation.subagents_found ?? []
   if (agents.length === 0) return null
   return (
-    <div
-      className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-400 dark:text-zinc-500"
-      data-testid="details-subagents"
-    >
+    <div className={ROW} data-testid="details-subagents">
       <Bot className="h-3 w-3" />
       <span className="text-zinc-500">Subagents:</span>
       {agents.map((a) => (
@@ -60,4 +41,32 @@ export function SubagentsDetailRow({ conversation }: { conversation: Conversatio
       ))}
     </div>
   )
+}
+
+/** The other conversation, at the fork point when it is known. */
+function conversationLinkHref(link: ConversationLink): string {
+  const path = `/conversations/${encodeURIComponent(link.uuid)}`
+  return link.message_uuid ? `${path}?highlight=${encodeURIComponent(link.message_uuid)}` : path
+}
+
+export function ConversationLinkRows({ conversation }: { conversation: ConversationDetail }) {
+  const one = (l: ConversationLink | null | undefined) => (l ? [l] : [])
+  const rows: [testId: string, words: string, links: ConversationLink[]][] = [
+    ['fork-of-row', 'Forked from', one(conversation.fork_of)],
+    ['forks-row', 'Forks', conversation.forks ?? []],
+    ['continued-from-row', 'Continued from', one(conversation.continued_from)],
+    ['continued-in-row', 'Continued in', one(conversation.continued_in)],
+  ]
+  return rows
+    .filter(([, , links]) => links.length > 0)
+    .map(([testId, words, links]) => (
+      <div key={testId} className={ROW} data-testid={testId}>
+        <span className="text-zinc-500">{words}</span>
+        {links.map((l) => (
+          <Link key={l.uuid} to={conversationLinkHref(l)} className={LINK}>
+            {l.title || l.uuid}
+          </Link>
+        ))}
+      </div>
+    ))
 }

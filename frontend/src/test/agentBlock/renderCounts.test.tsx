@@ -99,7 +99,7 @@ function installHandlers() {
       Object.assign(prefs, json.data ?? {})
       return HttpResponse.json({ version: 1, data: prefs })
     }),
-    http.get('/api/bookmarks', () => HttpResponse.json([])),
+    http.get('/api/bookmarks', () => HttpResponse.json({ bookmarks: [] })),
     http.get('/api/conversations', () => HttpResponse.json([])),
     http.get('/api/orgs', () => HttpResponse.json([])),
     http.get('/api/search', () =>
@@ -172,18 +172,24 @@ describe('G9: agent blocks do not re-render on a context flip', () => {
     // The rows show their content: the test is not about an empty block.
     expect(screen.getAllByText('Open agent')).toHaveLength(N)
 
-    const before = { commits: totalCommits(), canary: canary.renders }
+    const before = { commits: totalCommits() }
     const c = () => canary.controls!
-
-    await act(async () => c().settings.setShowCodeMode(!c().settings.showCodeMode))
-    await act(async () => c().settings.setExpandAllTools(!c().settings.expandAllTools))
-    await act(async () => c().search.toggle())
-    await act(async () => c().search.setContextSize(c().search.contextSize === 'full' ? 'snippet' : 'full'))
-    await act(async () => c().bookmarks.reload())
+    const flips: [string, () => unknown][] = [
+      ['showCodeMode', () => c().settings.setShowCodeMode(!c().settings.showCodeMode)],
+      ['expandAllTools', () => c().settings.setExpandAllTools(!c().settings.expandAllTools)],
+      ['search panel', () => c().search.toggle()],
+      ['context size', () => c().search.setContextSize(c().search.contextSize === 'full' ? 'snippet' : 'full')],
+      ['bookmarks', () => c().bookmarks.reload()],
+    ]
+    // Each flip must reach the context subscribers (the canary) before the next one.
+    for (const [name, flip] of flips) {
+      const seen = canary.renders
+      await act(async () => {
+        await flip()
+      })
+      await waitFor(() => expect(canary.renders, name).toBeGreaterThan(seen))
+    }
     await settle()
-
-    // Each flip reached the context subscribers.
-    expect(canary.renders - before.canary).toBeGreaterThanOrEqual(5)
     // ...and no block.
     expect(totalCommits() - before.commits).toBe(0)
 

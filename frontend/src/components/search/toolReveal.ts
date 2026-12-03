@@ -3,13 +3,10 @@ import type { ContentBlock, Message } from '@/lib/types'
 import { computeHighlightRanges } from './highlightRanges'
 
 /**
- * Which tool blocks of the active search hit's message to reveal
- * (2026-10-21).
- *
- * "Show tool calls" is off by default. A click on a search hit inside a
- * tool call or a tool result then did nothing: the message rendered no
- * element. Now the Conversation Pane shows ONLY the tool blocks that hold
- * the match, expanded and highlighted, and the setting does not change.
+ * Which tool blocks of the active search hit's message to expand
+ * (2026-10-21). Since issue #84 the search skips tool content while Show
+ * Tools is off, so the caller uses this only with Show Tools on: the tool
+ * blocks that hold the match open, expanded and highlighted.
  *
  * Rules:
  *   - A tool block matches when its visible text holds a query term:
@@ -37,6 +34,16 @@ export function revealedToolBlockIndexes(message: Message, query: string): numbe
     ...blocks.filter((b) => b.type === 'text').map((b) => b.text ?? ''),
   ].join('\n')
   return hasMatch(visibleText, query) ? [] : toolIndexes
+}
+
+/**
+ * Issue #46: the index of the call `toolUseId` in the message, or -1. A link
+ * to a call (`?tool=<id>`, the `#tool-<id>` anchor) reveals it, also with
+ * Show Tools off.
+ */
+export function toolUseBlockIndex(message: Message, toolUseId: string | null): number {
+  if (!toolUseId) return -1
+  return (message.content ?? []).findIndex((b) => b.type === 'tool_use' && b.id === toolUseId)
 }
 
 /** The text that a tool block shows when it is expanded. */

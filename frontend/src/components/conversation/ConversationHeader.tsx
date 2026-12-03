@@ -20,14 +20,18 @@
  *       * Claude Cowork: sandbox_path copy button, after its
  *         "Sandbox path:" label
  *       * UUID copy button, after "Session ID:" (every source but Codex)
- *       * Codex: "Thread ID", "Codex name" (or "none"), and "Codex home",
- *         then the "Parent:" and "Forks and subagents:" links
- *         (CodexHistoryLinks)
+ *       * Codex: "Thread ID", "Codex name" (or "none"), and "Codex home"
+ *       * Any source: "Forked from", "Forks", "Continued from", and
+ *         "Continued in" (ConversationLinkRows, issue #46)
  *       * file_path copy button, after "File:" (when present)
  *       * Claude Code: the "Subagents:" links (SubagentsDetailRow, issue #96)
  *       * Any source: the "Messages with:" links (PeerSessionsRow, issue #91)
- *   - On an agent page (issue #96): the "Session › <agent>" breadcrumb
- *     above the title, and an "Agent ID:" row
+ *   - On an agent page (issue #96, #46): the breadcrumb above the title
+ *     (AgentBreadcrumb, one link per level), the invocation header
+ *     (AgentInvocations), "Transcript not on disk" for a ghost, and an
+ *     "Agent ID:" row with "Show in Activity". An internal run's title is
+ *     its kind ("Compaction", "Side question"). A Codex thread with a
+ *     parent gets the breadcrumb too.
  *
  * Every copy button is a CopyValueButton, which owns its own "copied"
  * state and copies the exact API value (UX.md, "Conversation header:
@@ -49,12 +53,16 @@ import { SourceBadge } from '@/components/conversation/SourceBadge'
 import { SessionStateChip } from '@/components/messages/SessionStateChip'
 import { MachineChip } from '@/components/settings/MachineChip'
 import { NoticeList } from '@/components/conversation/NoticeList'
-import { CodexHistoryLinks } from '@/components/conversation/CodexHistoryLinks'
 import { PeerSessionsRow } from '@/components/conversation/PeerSessionsRow'
 import { EntrypointChip } from '@/components/tickets/EntrypointChip'
 import { TicketsRow } from '@/components/tickets/TicketsRow'
 import { PrsRow } from '@/components/tickets/PrsRow'
-import { AgentBreadcrumb, SubagentsDetailRow } from '@/components/conversation/SubagentLinks'
+import { ConversationLinkRows, SubagentsDetailRow } from '@/components/conversation/SubagentLinks'
+import { AgentBreadcrumb } from '@/components/subagents/AgentBreadcrumb'
+import { AgentInvocations } from '@/components/subagents/AgentInvocations'
+import { ActivityLink } from '@/components/messages/ActivityLink'
+import { INTERNAL_WORDS } from '@/components/message/blocks/agentFormat'
+import { CodexHistoryLinks } from '@/components/conversation/CodexHistoryLinks'
 import { TitleText } from '@/components/TitleText'
 import { formatFullDate } from '@/lib/utils'
 import { modelDisplayName } from '@/lib/modelName'
@@ -67,15 +75,28 @@ interface ConversationHeaderProps {
 }
 
 export function ConversationHeader({ conversation, onOpenTree }: ConversationHeaderProps) {
+  const agentId = conversation.agent_id ?? null
+  const internal = conversation.is_internal && conversation.internal_kind ? INTERNAL_WORDS[conversation.internal_kind] : null
+  const title = internal ?? (conversation.name || 'Untitled')
+  // A Codex thread with a parent is a node of its root's graph (models.md §4.11).
+  const codexChild = conversation.source === 'CODEX' && !!conversation.parent_uuid
   return (
     <div className="min-w-0">
-      <AgentBreadcrumb conversation={conversation} />
+      {agentId ? (
+        <AgentBreadcrumb
+          sessionUuid={conversation.uuid}
+          agentId={agentId}
+          label={internal ?? (conversation.agent_description || agentId)}
+        />
+      ) : (
+        codexChild && <AgentBreadcrumb sessionUuid={conversation.uuid} label={title} />
+      )}
       <div className="flex items-center gap-2">
         <h1
           className="truncate text-xl font-semibold text-zinc-900 dark:text-zinc-100"
-          title={conversation.name || undefined}
+          title={internal ?? (conversation.name || undefined)}
         >
-          <TitleText text={conversation.name || 'Untitled'} />
+          <TitleText text={title} />
         </h1>
         {/* D1: an unnamed session has no title copy button, because
             "Untitled" is not its name. */}
@@ -129,6 +150,14 @@ export function ConversationHeader({ conversation, onOpenTree }: ConversationHea
           </button>
         )}
       </div>
+      {conversation.transcript_state === 'missing' && (
+        <p data-testid="transcript-missing" className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+          Transcript not on disk
+        </p>
+      )}
+      {conversation.invocations && conversation.invocations.length > 0 && (
+        <AgentInvocations sessionUuid={conversation.uuid} agentId={agentId} invocations={conversation.invocations} />
+      )}
       <details open className="group mt-1 grid grid-cols-[auto_1fr] items-start gap-x-3">
         <summary
           className="flex cursor-pointer list-none items-center gap-1 text-xs text-zinc-400 hover:text-zinc-600 dark:text-zinc-500 dark:hover:text-zinc-300 [&::-webkit-details-marker]:hidden"
@@ -180,15 +209,24 @@ export function ConversationHeader({ conversation, onOpenTree }: ConversationHea
               <CopyValueButton value={conversation.uuid} label="UUID">
                 <span>{conversation.uuid}</span>
               </CopyValueButton>
+              {/* Desktop has no Activity (sources.md); an agent route has its own link below. */}
+              {!agentId && conversation.source !== 'CLAUDE_AI' && <ShowInActivity center={conversation.uuid} />}
             </div>
           )}
-          {conversation.agent_id && (
+          {agentId && (
             <div className={DETAIL_ROW}>
               <span className="text-zinc-500">Agent ID:</span>
-              <CopyValueButton value={conversation.agent_id} label="agent ID">
-                <span>{conversation.agent_id}</span>
+              <CopyValueButton value={agentId} label="agent ID">
+                <span>{agentId}</span>
               </CopyValueButton>
+              <ShowInActivity center={conversation.uuid} focus={agentId} />
             </div>
+          )}
+          <ConversationLinkRows conversation={conversation} />
+          {/* shortcut: until P1-29 sends fork_of and forks, the old Codex rows keep the parent and
+              child links; P1-29 deletes CodexHistoryLinks. Never both (plan H7). */}
+          {conversation.source === 'CODEX' && conversation.fork_of === undefined && conversation.forks === undefined && (
+            <CodexHistoryLinks conversation={conversation} />
           )}
           {conversation.file_path && (
             <div className={DETAIL_ROW}>
@@ -212,6 +250,19 @@ export function ConversationHeader({ conversation, onOpenTree }: ConversationHea
 
 const DETAIL_ROW = 'flex items-center gap-1 text-xs text-zinc-400 dark:text-zinc-500'
 
+/** Issue #46: the Subagents tab of the Activity page on this conversation, focused on a node when given. */
+function ShowInActivity({ center, focus = null }: { center: string; focus?: string | null }) {
+  return (
+    <ActivityLink
+      to={{ tab: 'subagents', center, focus }}
+      data-testid="details-show-in-activity"
+      className="ml-2 text-blue-600 hover:underline dark:text-blue-400"
+    >
+      Show in Activity
+    </ActivityLink>
+  )
+}
+
 /** Codex plan §4.5 and D8: the thread ID is what `codex resume <id>` takes. */
 function CodexDetails({ conversation }: { conversation: ConversationDetail }) {
   const home = conversation.source_home
@@ -222,6 +273,7 @@ function CodexDetails({ conversation }: { conversation: ConversationDetail }) {
         <CopyValueButton value={conversation.uuid} label="thread ID">
           <span>{conversation.uuid}</span>
         </CopyValueButton>
+        <ShowInActivity center={conversation.uuid} focus={conversation.parent_uuid ? conversation.uuid : null} />
       </div>
       <div className={DETAIL_ROW}>
         <span className="text-zinc-500">Codex name:</span>
@@ -242,7 +294,6 @@ function CodexDetails({ conversation }: { conversation: ConversationDetail }) {
           </CopyValueButton>
         </div>
       )}
-      <CodexHistoryLinks conversation={conversation} />
     </>
   )
 }

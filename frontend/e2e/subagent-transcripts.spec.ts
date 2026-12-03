@@ -47,6 +47,27 @@ async function mockWriters(page: Page): Promise<void> {
   await page.route('**/api/bookmarks', (route: Route) =>
     route.fulfill({ contentType: 'application/json', body: JSON.stringify({ bookmarks: [] }) }),
   )
+  await emptyGraphUntilServed(page)
+}
+
+/**
+ * Issue #46: the breadcrumb asks for the subagent graph. Until the backend
+ * serves it (P1-13), its 404 becomes an empty graph, so the breadcrumb shows
+ * "Session › <agent>" and the console gate stays clean.
+ */
+async function emptyGraphUntilServed(page: Page): Promise<void> {
+  await page.route(
+    (url) => /^\/api\/conversations\/[^/]+\/subagents$/.test(url.pathname),
+    async (route: Route) => {
+      const response = await route.fetch()
+      if (response.status() !== 404) return route.fulfill({ response })
+      const session_uuid = new URL(route.request().url()).pathname.split('/')[3]
+      return route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ session_uuid, source: 'CLAUDE_CODE', agents: [], workflows: [], edges: [], diagnostics: [] }),
+      })
+    },
+  )
 }
 
 async function openSearch(page: Page) {
@@ -223,6 +244,7 @@ async function mockBookmarks(page: Page, initial: MockBookmark[] = []) {
 test.describe('Bookmarks on an agent page (#97)', () => {
   test.beforeEach(async ({ page }) => {
     await installLocalPrefsMock(page)
+    await emptyGraphUntilServed(page)
   })
 
   test('the star on an agent page bookmarks the agent message', async ({ page }) => {

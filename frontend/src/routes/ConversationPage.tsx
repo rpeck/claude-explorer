@@ -22,6 +22,7 @@ import { ConversationMessageStream } from '@/components/conversation/Conversatio
 import { useMachines } from '@/components/settings/machinesQuery'
 import { remoteImageModeFor } from '@/components/message/remoteImages'
 import { cn, computeVisibleMessages, conversationHasCodeRun } from '@/lib/utils'
+import { toolUseBlockIndex } from '@/components/search/toolReveal'
 import { api } from '@/lib/api'
 import { ApiError } from '@/lib/types'
 import { scrollBubbleIntoView } from '@/lib/scrollBubbleIntoView'
@@ -41,6 +42,10 @@ export function ConversationPage() {
   const pageKey = agentId ? `${uuid}/agents/${agentId}` : uuid
   const [searchParams, setSearchParams] = useSearchParams()
   const highlightMessageId = searchParams.get('highlight') || searchParams.get('m')
+  // Issue #46: a link to a call (`?tool=<toolUseId>`, the `#tool-<id>`
+  // anchor). The call shows, expanded and highlighted, also with Show Tools
+  // off, for as long as the URL names it.
+  const revealToolId = searchParams.get('tool')
   // 2026-05-23: when `?focus=0` is present, navigate + scroll + ring
   // but DO NOT move DOM focus to the bubble. This is how the search
   // auto-promote effect (live-preview UX while the user is typing)
@@ -353,10 +358,26 @@ export function ConversationPage() {
       ),
     [conversation?.compact_markers],
   )
-  // 2026-10-21: the active search hit's message stays visible although
-  // tool calls are hidden; its bubble then shows only the tool block
-  // that holds the match (components/search/toolReveal.ts).
-  const revealUuid = deferredSearchQuery.trim() ? activeMatchUuid : null
+  const revealTool = useMemo(() => {
+    if (!revealToolId) return null
+    const holder = conversation?.messages?.find((m) => toolUseBlockIndex(m, revealToolId) !== -1)
+    return holder ? { messageUuid: holder.uuid, toolUseId: revealToolId } : null
+  }, [conversation?.messages, revealToolId])
+  // The message that holds the call stays visible although tool calls are
+  // hidden; else the message of the active search hit (2026-10-21,
+  // components/search/toolReveal.ts).
+  const revealUuid = revealTool?.messageUuid ?? (deferredSearchQuery.trim() ? activeMatchUuid : null)
+  // A link names only the call: scroll to its message through `?highlight=`.
+  const revealMessageUuid = revealTool?.messageUuid
+  useEffect(() => {
+    if (!revealMessageUuid) return
+    setSearchParams((prev) => {
+      if (prev.has('highlight') || prev.has('m')) return prev
+      const next = new URLSearchParams(prev)
+      next.set('highlight', revealMessageUuid)
+      return next
+    }, { replace: true })
+  }, [revealMessageUuid, setSearchParams])
   const visibleMessages = useMemo(() => {
     if (!conversation?.messages) return []
     return computeVisibleMessages(conversation.messages, {
@@ -797,6 +818,7 @@ export function ConversationPage() {
         expandAllTools={expandAllTools}
         setSelectedMessageIndex={setSelectedMessageIndex}
         remoteImages={remoteImages}
+        revealTool={revealTool}
         scrollControls={
           <ConversationViewerScrollControls
             showScrollButton={showScrollButton}

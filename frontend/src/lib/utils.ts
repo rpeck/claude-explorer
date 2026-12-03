@@ -156,9 +156,10 @@ export function computeVisibleMessages(
      *  for non-CC / show-on call sites. The conversation view passes
      *  true when the user unchecks "Show Compactions". */
     hideCompactSummaries?: boolean
-    /** The message of the active search hit (2026-10-21). It stays in
-     *  the list although tool calls are hidden, because its bubble then
-     *  shows the tool block that holds the match (`toolReveal.ts`). */
+    /** The message of a linked call (`?tool=`, issue #46), else of the
+     *  active search hit (2026-10-21). It stays in the list although tool
+     *  calls are hidden, because its bubble then shows that tool block
+     *  (`toolReveal.ts`). */
     revealUuid?: string | null
     /** Show Code Mode (issue #90): a message that holds only runs is
      *  visible only when this is true. */
