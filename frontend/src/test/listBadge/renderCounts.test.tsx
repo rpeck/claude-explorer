@@ -108,7 +108,7 @@ describe('46 P1-20: list rows and churning contexts', () => {
     expect(n).toBeGreaterThan(0)
   })
 
-  it.fails.each(FLIPS_FAILING_NOW)('a flip of %s re-renders no row', async (name, flip) => {
+  it.each(FLIPS_FAILING_NOW)('a flip of %s re-renders no row', async (name, flip) => {
     await mountList()
     expect(await rowRendersOf(name, flip)).toBe(0)
   })

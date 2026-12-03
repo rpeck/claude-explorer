@@ -5,6 +5,17 @@ import generatedSources from './sources.generated.json'
 // Keep in step with `sources.generated.json` (the backend `SourceId`).
 export type ConversationSource = 'CLAUDE_AI' | 'CLAUDE_CODE' | 'CLAUDE_COWORK' | 'CODEX'
 
+/** Deprecated (#46): the backend still sends `subagents`; no UI reads it. */
+export interface SubagentSummary {
+  uuid: string
+  agent_id: string
+  name: string
+  model: string
+  created_at: string
+  updated_at: string
+  message_count: number
+}
+
 // Skinny per-row payload served by `/api/conversations`. Mirrors the
 // backend's `ConversationListItem` (backend/models.py). Three fields
 // from `ConversationSummary` (summary, human_message_count, git_branch)
@@ -44,6 +55,8 @@ export interface ConversationListItem {
   // JSONs that haven't been re-fetched yet.
   organization_id?: string | null
   organization_name?: string | null
+  /** @deprecated #46: on the wire until `include_subagents` goes; use `subagent_count`. */
+  subagents?: SubagentSummary[]
   // D8 (Cowork, 2026-05-25): sidecar.isArchived mirror. False for
   // Desktop + Claude Code. Server default-hides archived sessions;
   // when present and true, the sidebar can render an "Archived"
@@ -150,6 +163,8 @@ export interface ConversationSummary {
   // JSONs that haven't been re-fetched yet.
   organization_id?: string | null
   organization_name?: string | null
+  /** @deprecated #46: on the wire until `include_subagents` goes; use `subagent_count`. */
+  subagents?: SubagentSummary[]
   // D8 (Cowork, 2026-05-25): sidecar.isArchived mirror. False for
   // Desktop + Claude Code. Server default-hides archived sessions;
   // when present and true, the sidebar can render an "Archived"

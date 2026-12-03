@@ -39,7 +39,7 @@ function onlyBadgeOf(uuid: string): HTMLAnchorElement {
 }
 
 describe('46 P1-20: the Conversation List badge', () => {
-  it.fails.each(WITH_BADGE)('row %s shows a badge with its count %i that links to its Subagents tab', async (uuid, n) => {
+  it.each(WITH_BADGE)('row %s shows a badge with its count %i that links to its Subagents tab', async (uuid, n) => {
     await showList()
     const badge = onlyBadgeOf(uuid)
     expect(badge).toHaveTextContent(new RegExp(`\\b${n}\\b`))
@@ -57,7 +57,7 @@ describe('46 P1-20: the Conversation List badge', () => {
     }
   })
 
-  it.fails('counts subagents only: internal runs are not in the badge', async () => {
+  it('counts subagents only: internal runs are not in the badge', async () => {
     await showList()
     // cc-three: 3 subagents and 2 internal runs.
     const badge = onlyBadgeOf('cc-three')
@@ -66,7 +66,7 @@ describe('46 P1-20: the Conversation List badge', () => {
     expect(badge).not.toHaveTextContent(/\b2\b/)
   })
 
-  it.fails('keeps the list parameters and drops scope and focus (from the list scope)', async () => {
+  it('keeps the list parameters and drops scope and focus (from the list scope)', async () => {
     const path = '/home/u/src/alpha'
     const rows = [
       conv('in-path', { project_path: path, project_name: 'alpha', subagent_count: 2 }),
@@ -81,14 +81,14 @@ describe('46 P1-20: the Conversation List badge', () => {
     expect(Object.fromEntries(href.searchParams)).toEqual({ tab: 'subagents', center: 'in-path', path, filterMode: 'glob' })
   })
 
-  it.fails('a click on the badge opens the Subagents tab, not the row', async () => {
+  it('a click on the badge opens the Subagents tab, not the row', async () => {
     await showList()
     await userEvent.setup().click(onlyBadgeOf('cc-three'))
     await waitFor(() => expect(currentLocation().pathname).toBe('/activity'))
     expect(Object.fromEntries(currentLocation().searchParams)).toEqual({ tab: 'subagents', center: 'cc-three' })
   })
 
-  it.fails('Enter on the focused badge opens the Subagents tab, not the row', async () => {
+  it('Enter on the focused badge opens the Subagents tab, not the row', async () => {
     await showList()
     const badge = onlyBadgeOf('codex-one')
     badge.focus()
@@ -104,7 +104,7 @@ describe('46 P1-20: the Conversation List badge', () => {
     await waitFor(() => expect(currentLocation().pathname).toBe('/conversations/cc-three'))
   })
 
-  it.fails('SubagentListItem and the expand list are gone: no toggle, no agent rows', async () => {
+  it('SubagentListItem and the expand list are gone: no toggle, no agent rows', async () => {
     const rows = await showList()
     // One list row per session; no agent rows.
     expect(document.querySelectorAll('[data-out-of-scope]')).toHaveLength(rows.length)

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { memo, useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { Star, GitBranch, Bot, FolderCode, ChevronDown } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -159,9 +159,18 @@ function ConversationListBody({
   const { searchQuery, projectSlug, projectPath, recentHours, titleFilter } = view.params
   const { uuid: selectedUuid } = useParams()
   const navigate = useNavigate()
-  const openActivity = (conv: ConvListItem) => navigate(buildActivityHref({ tab: 'subagents', center: conv.uuid }))
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
   const { selectedIndex, setSelectedIndex, setConversationIds, focusArea, setNavSource } = useKeyboardNavigation()
+  // Stable across context flips, so the memoized rows skip them (AGENTS.md,
+  // Performance Work rule 1). `navigate` changes only on a route change.
+  const selectConv = useCallback((conv: ConvListItem) => {
+    setNavSource('list')
+    navigate(`/conversations/${conv.uuid}`)
+  }, [navigate, setNavSource])
+  const openActivity = useCallback(
+    (conv: ConvListItem) => navigate(buildActivityHref({ tab: 'subagents', center: conv.uuid })),
+    [navigate],
+  )
   const { filtersState, setActiveId } = useFilters()
   const { scope: pinScope } = useSearchPin()
   // Whether an active filter is currently constraining the list (used for
@@ -362,8 +371,8 @@ function ConversationListBody({
                       conversation={conv}
                       isSelected={conv.uuid === selectedUuid}
                       isKeyboardSelected={isKeyboardSelected(conv.uuid)}
-                      onClick={() => { setNavSource('list'); navigate(`/conversations/${conv.uuid}`) }}
-                      onOpenActivity={() => openActivity(conv)}
+                      onSelect={selectConv}
+                      onOpenActivity={openActivity}
                       showProject={false}
                       outOfScope={!isInScope(conv)}
                     />
@@ -382,7 +391,7 @@ function ConversationListBody({
     <VirtualizedFlatList
       conversations={conversations}
       selectedUuid={selectedUuid}
-      onClickConv={(conv) => { setNavSource('list'); navigate(`/conversations/${conv.uuid}`) }}
+      onClickConv={selectConv}
       onOpenActivity={openActivity}
       isInScope={isInScope}
       isKeyboardSelected={isKeyboardSelected}
@@ -692,8 +701,8 @@ function VirtualizedFlatList({
               conversation={item.conv}
               isSelected={item.conv.uuid === selectedUuid}
               isKeyboardSelected={isKeyboardSelected(item.conv.uuid)}
-              onClick={() => onClickConv(item.conv)}
-              onOpenActivity={() => onOpenActivity(item.conv)}
+              onSelect={onClickConv}
+              onOpenActivity={onOpenActivity}
               outOfScope={!isInScope(item.conv)}
             />
           )
@@ -752,8 +761,8 @@ function VirtualizedFlatList({
                   conversation={item.conv}
                   isSelected={item.conv.uuid === selectedUuid}
                   isKeyboardSelected={isKeyboardSelected(item.conv.uuid)}
-                  onClick={() => onClickConv(item.conv)}
-                  onOpenActivity={() => onOpenActivity(item.conv)}
+                  onSelect={onClickConv}
+                  onOpenActivity={onOpenActivity}
                   outOfScope={!isInScope(item.conv)}
                 />
               )}
@@ -769,24 +778,26 @@ interface ConversationListItemProps {
   conversation: ConvListItem
   isSelected: boolean
   isKeyboardSelected: boolean
-  onClick: () => void
-  // The subagent badge's link. The parent navigates: the row reads no router
-  // context (AGENTS.md, Performance Work rule 1).
-  onOpenActivity: () => void
+  // Both stable (useCallback in the parent), so the memoized row skips a
+  // context flip that does not change its own props. The parent navigates:
+  // the row reads no router context (AGENTS.md, Performance Work rule 1).
+  onSelect: (conv: ConvListItem) => void
+  onOpenActivity: (conv: ConvListItem) => void
   showProject?: boolean
   outOfScope?: boolean
 }
 
-function ConversationListItem({
+const ConversationListItem = memo(function ConversationListItem({
   conversation,
   isSelected,
   isKeyboardSelected,
-  onClick,
+  onSelect,
   onOpenActivity,
   showProject = true,
   outOfScope = false,
 }: ConversationListItemProps) {
   const itemRef = useRef<HTMLDivElement>(null)
+  const onClick = () => onSelect(conversation)
   // Absent (unknown) or 0: no badge.
   const subagentCount = conversation.subagent_count ?? 0
   const activityTarget = { tab: 'subagents', center: conversation.uuid } as const
@@ -933,7 +944,7 @@ function ConversationListItem({
                 // A new-tab click follows the href that pointer down built.
                 if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
                 e.preventDefault()
-                onOpenActivity()
+                onOpenActivity(conversation)
               }}
               className="flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-950"
             >
@@ -948,7 +959,7 @@ function ConversationListItem({
       </div>
     </div>
   )
-}
+})
 
 /** The badge's tooltip and accessible name (ui-words.md §6). */
 function subagentBadgeLabel(n: number): string {
