@@ -278,9 +278,7 @@ describe('UI-controls rule: a switch applies to every node, also the focused or 
 })
 
 describe('G10 A: the view and the switches are optional and saved (46 P1-18)', () => {
-  // 46 P1-19: the Graph view and its default (R18) come with P1-19; until then the default is Tree.
-  // P1-19 turns this back into a plain `it`.
-  it.fails('an old preferences record loads the defaults: Subagents on, Tool calls off, Graph for 50 agents or fewer', async () => {
+  it('an old preferences record loads the defaults: Subagents on, Tool calls off, Graph for 50 agents or fewer', async () => {
     resetPrefs({ theme: 'dark', 'activity:lastTab': 'subagents' })
     serve()
     renderActivity(subagentsUrl(SESSION))

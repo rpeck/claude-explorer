@@ -83,6 +83,8 @@ async function setup(mockBackend: MockBackendFn, graphRequests: string[]) {
 }
 
 const rows = (page: Page) => page.getByTestId('agent-tree-row')
+/** The Graph is the default for 50 agents or fewer (R18, P1-19): pick the Tree. */
+const chooseTree = (page: Page) => page.getByRole('button', { name: 'Tree', exact: true }).click()
 const row = (page: Page, id: string) => page.locator(`[data-testid="agent-tree-row"][data-node-id="${id}"]`)
 
 test.describe('Subagents tab: the Tree (P1-18)', () => {
@@ -90,6 +92,7 @@ test.describe('Subagents tab: the Tree (P1-18)', () => {
     const graphRequests: string[] = []
     await setup(mockBackend, graphRequests)
     await withNetRetry(page, () => page.goto(`/activity?tab=subagents&center=${S}`))
+    await chooseTree(page)
     await expect(rows(page)).toHaveCount(4)
     await expect(row(page, AGENT)).toContainText('launched; completion not observed')
     await expect(row(page, FORK)).toContainText('Fork')
@@ -110,6 +113,7 @@ test.describe('Subagents tab: the Tree (P1-18)', () => {
   test('Focus puts focus= in the URL, with a breadcrumb; Esc leaves it', async ({ page, mockBackend }) => {
     await setup(mockBackend, [])
     await withNetRetry(page, () => page.goto(`/activity?tab=subagents&center=${S}`))
+    await chooseTree(page)
     await row(page, AGENT).click()
     await row(page, AGENT).getByRole('button', { name: 'Focus' }).click()
     await expect.poll(() => new URL(page.url()).searchParams.get('focus')).toBe(AGENT)

@@ -386,14 +386,14 @@ describe('SubagentsTab', () => {
     expect(JSON.parse(store.get('activity:showToolCalls') ?? 'null')).toBe(true)
   })
 
-  it('G10: a bad stored value gives the defaults; the tree shows the mock graph', async () => {
+  it('G10: a bad stored value gives the defaults; the graph (50 agents or fewer, R18) shows the mock graph', async () => {
     store.set('activity:showSubagents', JSON.stringify('yes'))
     store.set('activity:subagentsView', JSON.stringify(42))
     renderTab(S)
     expect(await screen.findByRole('checkbox', { name: 'Subagents' })).toBeChecked()
-    expect(screen.getByRole('button', { name: 'Tree' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Graph' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('checkbox', { name: 'Tool calls' })).not.toBeChecked()
-    expect(screen.getByTestId('agent-tree')).toBeInTheDocument()
-    expect(rowIds()).toContain('a47f122549f03fce6')
+    const nodes = screen.getAllByTestId('agent-graph-node').map((el) => el.getAttribute('data-node-id'))
+    expect(nodes).toContain('a47f122549f03fce6')
   })
 })

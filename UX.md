@@ -1513,8 +1513,8 @@ state chip and the Activity page answer that without opening each session.
   page (kept in the preferences; Messages the first time). On an agent
   transcript it opens the Subagents tab focused on the agent. A link with
   `tab=` opens that tab.
-- **Subagents tab:** the subagents of the center session, as a Tree, from
-  `GET /api/conversations/<uuid>/subagents`.
+- **Subagents tab:** the subagents of the center session, as a Tree or a
+  Graph, from `GET /api/conversations/<uuid>/subagents`.
   - **Desktop:** a Desktop center shows "Activity is not available for this
     source", and the page asks for no graph. The source comes from the loaded
     Conversation List, else from the session's detail.
@@ -1538,8 +1538,9 @@ state chip and the Activity page answer that without opening each session.
     tools as chips ("Read (5)", ...), then "more": only the anchor's own
     calls, never a child's. "Subagents" is disabled, with the tooltip "This
     session has no subagents", when the graph has no node at all. The view
-    and the switches are kept in the preferences (defaults: Tree, Subagents
-    on, Tool calls off).
+    and the switches are kept in the preferences (defaults: Subagents on,
+    Tool calls off, and the Graph for 50 agents or fewer, the Tree above; a
+    saved view wins).
   - **The switches win over the focus** (no exceptions in UI controls):
     Subagents off shows no node row at all, the focused one included. Tool
     calls then shows the session's own calls, from one request without an
@@ -1558,8 +1559,32 @@ state chip and the Activity page answer that without opening each session.
     ("Session" opens the session); Esc leaves focus. The keys work while the
     tree has the keyboard focus.
   - Code: `frontend/src/components/subagents/SubagentsTab.tsx`,
-    `AgentTree.tsx`, `agentTreeModel.ts`, `ActivityControls.tsx`.
-  - **Graph:** (P1-19, to be written.)
+    `AgentTree.tsx`, `agentTreeModel.ts`, `AgentTreeParts.tsx` (shared with
+    the Graph), `ActivityControls.tsx`.
+  - **Graph:** the same nodes, groups, folds, focus, and switches as the
+    Tree, drawn as boxes in a pane with "+", "−", and "Fit" (a drag pans).
+    - **Layout:** "Session" on top, each node under its caller (by
+      `spawned` and `member` edges only). "Unlinked" and an open "Internal
+      runs (N)" are dashed frames around their members. Fork ("Fork", its
+      own icon, a dashed border), continuation, and SendMessage edges are
+      dashed lines in their own colors, drawn over the layout: they never
+      move a node.
+    - **Nodes:** each is a button named by its words, description, and
+      outcome. A click or Enter opens the agent route or the conversation;
+      on a workflow run or a group it folds or unfolds. The node under the
+      pointer or the keyboard shows "Focus", "Expand" or "Collapse", and
+      with Tool calls on, "Calls".
+    - **Tool calls:** one scope at a time shows its calls under the pane,
+      the anchor at first; "Calls" on another node moves them there (S16).
+      The calls of one page show top to bottom in recorded order (the
+      dashed connector means "recorded next"), the calls of one batch side
+      by side; at most 200 call nodes. "own calls" chips, "No errors in
+      inspected activity", "Earlier", and "Later" work as in the Tree. A
+      click on a call opens its transcript at that call.
+    - **Keys:** the Tree's keys move between the nodes (Up/Down, `j`/`k`,
+      Home/End, Right unfolds, Left folds or goes to the parent, Esc leaves
+      focus); Enter opens.
+    - Code: `AgentGraph.tsx`, `AgentGraphSteps.tsx`, `agentGraphModel.ts`.
   - **List scope, "This session" and "This list":** (P1-21, to be written.)
 - Code: `frontend/src/lib/activityUrl.ts` (the URL), `ActivityPage.tsx`.
 - **Code Mode tab:** the Code Mode runs of the center session, each with its

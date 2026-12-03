@@ -26,6 +26,10 @@
 | Graph request failed (P1-18) | "Could not load the subagents." |
 | `focus` names no node of the graph (P1-18, H7) | "No subagent <id> in this session" |
 | Own-call chips of the anchor (P1-18, G6) | "own calls", then the top 3 tools as "<tool> (<N>)", then "more" when there are more tools |
+| Graph node actions (P1-19) | "Focus", "Expand", "Collapse", "Calls" (pressed while that node's calls show) |
+| Graph pane, accessible name (P1-19) | "Subagent graph" |
+| Graph calls, region name (P1-19) | "Calls of <name>" (<name>: "Session", "Agent", ...) |
+| Graph node, accessible name (P1-19, G8) | "<kind words>: <detail>", then ", Transcript not on disk" for a ghost, then ", <outcome words>"; " (<id>)" only when two names would be the same |
 
 ## 2. Node kinds and groups
 
