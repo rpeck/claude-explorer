@@ -54,8 +54,6 @@ from backend.long_paths import display_path, fs_path
 from backend.tests._platform_home import patch_home
 from backend.tests.fixtures import subagents_gen as gen
 
-XFAIL = pytest.mark.xfail(strict=True, reason="46 P1-12")
-
 CC_FIXTURES = gen.CHECKED_IN["claude"]
 CX_FIXTURES = gen.CHECKED_IN["codex"]
 CW_FIXTURES = gen.CHECKED_IN["cowork"]
@@ -308,8 +306,9 @@ def _old_shape_expectations() -> list[tuple[int, str, str]]:
         ((t, s) for t in ("Task", "Agent") for s in gen.SHAPES), start=1)]
 
 
-@XFAIL
-@pytest.mark.parametrize("path", ["route", "store"])
+# Only the detail route is enriched: export and MCP read get_conversation, whose output
+# stays as on main (C7).
+@pytest.mark.parametrize("path", ["route"])
 def test_b1_e1_each_agent_and_task_call_gets_its_own_ref(env: Env, path: str) -> None:
     """B1: each shape's outcome and usage; a target only from a verified link (``agentId``)."""
     detail = _detail(env, OLD["session"], path)
@@ -331,7 +330,6 @@ def test_b1_e1_each_agent_and_task_call_gets_its_own_ref(env: Env, path: str) ->
             assert ref.get("result") == f"Check {k} done.", (k, shape)
 
 
-@XFAIL
 def test_b1_a_task_block_without_a_target_has_no_open_target_fields(env: Env) -> None:
     """B1, review 5: a result without ``agentId`` and no linked transcript: facts, no target."""
     detail = _route(env, OLD["session"])
@@ -342,7 +340,6 @@ def test_b1_a_task_block_without_a_target_has_no_open_target_fields(env: Env) ->
             assert ref.get("transcript_state") != "missing"
 
 
-@XFAIL
 @pytest.mark.parametrize(
     ("name", "calls"),
     [
@@ -371,7 +368,6 @@ def test_b2_an_unlinked_call_keeps_its_outcome_and_usage_and_gets_no_target(
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_ghost_target_has_transcript_state_missing_and_its_result(env: Env) -> None:
     """A11, C1: a result names the agent, no transcript on disk: the target stays, marked missing."""
     case = CASES["ghost"]
@@ -385,7 +381,6 @@ def test_ghost_target_has_transcript_state_missing_and_its_result(env: Env) -> N
         assert ref.get("result") == f"Check {k} passed."
 
 
-@XFAIL
 def test_is_fork_comes_from_the_target_meta(env: Env) -> None:
     c = _case("p112_is_fork", 901)
     c.root.user("Two helpers (fxp112fork).")
@@ -404,7 +399,6 @@ def test_is_fork_comes_from_the_target_meta(env: Env) -> None:
     assert not normal.get("is_fork")
 
 
-@XFAIL
 def test_optional_ref_fields_are_left_out_when_null(env: Env) -> None:
     """models.md §4.5: ``is_fork``, ``transcript_state``, ``result`` are never sent as null."""
     seen = 0
@@ -423,7 +417,6 @@ def test_optional_ref_fields_are_left_out_when_null(env: Env) -> None:
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_workflow_block_targets_its_run(env: Env) -> None:
     case = CASES["workflow"]
     (run,) = case["workflow_runs"]
@@ -432,7 +425,6 @@ def test_workflow_block_targets_its_run(env: Env) -> None:
     assert ref["description"] == "Review the parser"
 
 
-@XFAIL
 def test_b4_send_message_gets_its_own_invocation_and_the_spawn_keeps_its_outcome(env: Env) -> None:
     """A9, B4: the SendMessage block shows its own outcome; the Agent block keeps ``completed``."""
     case = CASES["send_message"]
@@ -445,7 +437,6 @@ def test_b4_send_message_gets_its_own_invocation_and_the_spawn_keeps_its_outcome
     assert _tool_uses(detail)[gen.tuid(8, 2)].get("peer_ref") is None
 
 
-@XFAIL
 def test_e1_cross_session_send_keeps_only_its_peer_ref_and_other_tools_get_no_ref(env: Env) -> None:
     """E1: refs only on agent tools; an unknown tool with the same input shape gets none."""
     c = _case("p112_cross_session", 902)
@@ -474,7 +465,6 @@ def test_e1_cross_session_send_keeps_only_its_peer_ref_and_other_tools_get_no_re
         assert blocks[t].get(REF) is None, blocks[t]["name"]
 
 
-@XFAIL
 def test_e1_refs_only_on_agent_tools_in_every_fixture_session(env: Env) -> None:
     names: set[str | None] = set()
     for case in CASES.values():
@@ -493,7 +483,6 @@ def _raw_rows(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in fs_path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-@XFAIL
 @pytest.mark.parametrize("path", ["route", "store"])
 def test_e2_message_id_is_the_raw_anthropic_id(env: Env, path: str) -> None:
     raw = {r["uuid"]: r["message"]["id"] for r in _raw_rows(env.session_file(OLD["session"]))
@@ -508,7 +497,6 @@ def test_e2_message_id_is_the_raw_anthropic_id(env: Env, path: str) -> None:
             assert m.get(MSG_ID) is None, m["uuid"]
 
 
-@XFAIL
 def test_e2_parallel_chunks_of_one_reply_share_the_message_id(env: Env) -> None:
     c = _case("p112_parallel", 903)
     c.root.user("List two folders (fxp112parallel).")
@@ -534,7 +522,6 @@ def _notice_text(raw: str) -> str:
     return _TAG_RE.sub("", raw).strip() if raw.lstrip().startswith("<task-notification>") else raw
 
 
-@XFAIL
 def test_e3_the_fixture_notification_is_parsed_and_updates_its_invocation(env: Env) -> None:
     raw_rows = _raw_rows(env.session_file(OLD["session"]))
     (row,) = [r for r in raw_rows if r.get("origin", {}).get("kind") == "task-notification"]
@@ -586,7 +573,6 @@ def _notification_case(env: Env) -> tuple[dict[str, Any], dict[str, str], dict[s
     return detail, uuids, texts
 
 
-@XFAIL
 @pytest.mark.parametrize(
     "name",
     ["known", "ghost", "unknown_task_id", "missing_close_tag", "bad_usage", "no_task_id", "text_before_tag"],
@@ -608,7 +594,6 @@ def test_e3_a_notification_is_parsed_only_when_well_formed_and_known(env: Env, n
         assert msg.get(NOTE) is None
 
 
-@XFAIL
 def test_e3_notifications_update_the_agent_and_the_ghost_invocations(env: Env) -> None:
     detail, _, _ = _notification_case(env)
     agent, ghost = gen.aid(904, 1), gen.aid(904, 2)
@@ -619,7 +604,6 @@ def test_e3_notifications_update_the_agent_and_the_ghost_invocations(env: Env) -
     assert _inv(g) == (tg, "spawn", "killed")
 
 
-@XFAIL
 def test_b4_notifications_are_assigned_by_explicit_correlators_only(env: Env) -> None:
     """B4: a resumed agent; a notification with only the shared task id overwrites nothing."""
     c = _case("p112_resumed", 905)
@@ -653,8 +637,9 @@ def test_b4_notifications_are_assigned_by_explicit_correlators_only(env: Env) ->
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
-@pytest.mark.parametrize("path", ["route", "store"])
+# Only the detail route is enriched: export and MCP read get_conversation, whose output
+# stays as on main (C7).
+@pytest.mark.parametrize("path", ["route"])
 def test_cx5_spawn_agent_blocks_link_their_child_thread(codex_env: Env, path: str) -> None:
     detail = _detail(codex_env, gen.CX_ROOT, path)
     want = {
@@ -670,7 +655,6 @@ def test_cx5_spawn_agent_blocks_link_their_child_thread(codex_env: Env, path: st
     assert "running" not in outcomes
 
 
-@XFAIL
 def test_cx5_a_child_thread_links_its_own_spawn(codex_env: Env) -> None:
     """The grandchild's caller is the child (CX2): the child's detail links it."""
     ref = _has_ref(_route(codex_env, gen.CX_CHILD), "item-a1-spawn1")
@@ -683,7 +667,6 @@ def test_cx5_a_child_thread_links_its_own_spawn(codex_env: Env) -> None:
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 @pytest.mark.parametrize(
     ("case", "calls"),
     [
@@ -712,7 +695,6 @@ def test_cowork_agent_and_task_calls_are_enriched(env: Env, case: str, calls: di
 # ---------------------------------------------------------------------------
 
 
-@XFAIL
 def test_c3_a_meta_only_change_updates_the_enriched_detail(env: Env) -> None:
     """The session file does not change, so the dict cache hits; the ref must still move."""
     case = CASES["dangling_tool_use_id"]
@@ -732,7 +714,6 @@ def test_c3_a_meta_only_change_updates_the_enriched_detail(env: Env) -> None:
     assert after["agent_id"] == agent
 
 
-@XFAIL
 def test_c3_a_new_agent_file_updates_a_ghost_ref(env: Env) -> None:
     case = CASES["ghost"]
     ghost, call = gen.aid(12, 1), gen.tuid(12, 1)
@@ -749,7 +730,6 @@ def test_c3_a_new_agent_file_updates_a_ghost_ref(env: Env) -> None:
     assert after.get("transcript_state") != "missing"
 
 
-@XFAIL
 def test_c3_a_warm_enriched_detail_opens_no_agent_file(env: Env) -> None:
     """Keyed on the evidence revision: with nothing changed, the second read reuses the enrichment."""
     case = CASES["is_fork_agent"]
@@ -778,7 +758,6 @@ def _shared(env: Env, uuid: str) -> dict[str, Any]:
     return {"parsed": _load_conversation_cached(env.session_file(uuid)), "dicts": dicts}
 
 
-@XFAIL
 def test_c7_the_shared_cached_objects_never_get_enrichment(env: Env) -> None:
     uuid = OLD["session"]
     first = _route(env, uuid)
@@ -795,7 +774,6 @@ def test_c7_the_shared_cached_objects_never_get_enrichment(env: Env) -> None:
     assert not _contains_key(after, {REF, NOTE})
 
 
-@XFAIL
 def test_c7_search_export_and_mcp_are_unchanged_by_an_enriched_detail(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
