@@ -80,6 +80,8 @@ interface ConversationMessageStreamProps {
   /** D1: the remote-image rule of this conversation (remoteImages.ts).
    *  Default `load` = a session from this machine. */
   remoteImages?: RemoteImageMode
+  /** Issue #46: the call that a link opened (`?tool=`) and its message. */
+  revealTool?: { messageUuid: string; toolUseId: string } | null
   // ScrollControls render slot (the absolute-positioned jump
   // buttons live inside the same `relative` wrapper as the
   // scroll-area, so they can pin to `bottom-6`).
@@ -115,6 +117,7 @@ export function ConversationMessageStream({
   expandAllTools,
   setSelectedMessageIndex,
   remoteImages = 'load',
+  revealTool = null,
   scrollControls,
 }: ConversationMessageStreamProps) {
   return (
@@ -192,6 +195,7 @@ export function ConversationMessageStream({
                       setSelectedMessageIndex,
                       markDemonstratedFocus,
                       remoteImages,
+                      revealTool,
                     }),
                   )}
                 </div>
@@ -261,6 +265,7 @@ export function ConversationMessageStream({
                           setSelectedMessageIndex,
                           markDemonstratedFocus,
                           remoteImages,
+                          revealTool,
                           unwrapped: true, // suppress the inner ref-wrapper div
                         })}
                       </div>

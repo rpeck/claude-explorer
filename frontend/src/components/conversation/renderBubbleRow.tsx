@@ -62,6 +62,8 @@ export interface RenderBubbleRowDeps {
   /** D1: the remote-image rule of this conversation (remoteImages.ts). A
    *  string, so every bubble's memo comparator sees one stable value. */
   remoteImages: RemoteImageMode
+  /** Issue #46: the call that a link opened (`?tool=`) and its message. */
+  revealTool?: { messageUuid: string; toolUseId: string } | null
   unwrapped?: boolean
 }
 
@@ -85,6 +87,7 @@ export function renderBubbleRow(message: Message, deps: RenderBubbleRowDeps) {
     setSelectedMessageIndex,
     markDemonstratedFocus,
     remoteImages,
+    revealTool,
     unwrapped,
   } = deps
 
@@ -140,6 +143,8 @@ export function renderBubbleRow(message: Message, deps: RenderBubbleRowDeps) {
       showCodeMode={showCodeMode}
       expandAllTools={expandAllTools}
       remoteImages={remoteImages}
+      // Only the bubble that holds the call gets it, so the others stay memoized.
+      revealToolUseId={message.uuid === revealTool?.messageUuid ? revealTool.toolUseId : null}
       // 2026-05-24 highlight-gate fix: pass the search query ONLY to
       // the active-match bubble (the one Cmd+G / card-click landed
       // on). Keyed on `activeMatchUuid` (the sidebar's currently-

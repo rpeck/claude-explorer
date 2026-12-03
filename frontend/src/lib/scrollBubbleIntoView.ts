@@ -101,7 +101,7 @@ export const SETTLING_ATTR = 'data-scroll-settling'
  */
 function scrollTarget(element: HTMLElement, container: HTMLElement): HTMLElement {
   if (element.getBoundingClientRect().height <= container.getBoundingClientRect().height) return element
-  return element.querySelector<HTMLElement>('mark') ?? element
+  return element.querySelector<HTMLElement>('[data-tool-reveal]') ?? element.querySelector<HTMLElement>('mark') ?? element
 }
 
 export function scrollBubbleIntoView(element: HTMLElement, forceInstant = false): void {

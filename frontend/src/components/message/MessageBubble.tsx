@@ -19,7 +19,7 @@ import { conversationModelTooltip, replyLabel } from '@/lib/modelName'
 import type { ConversationSource, Message } from '@/lib/types'
 import { collectCcImages } from './blocks/imageCollection'
 import { ContentBlockList } from './blocks/ContentBlockRenderer'
-import { revealedToolBlockIndexes } from '@/components/search/toolReveal'
+import { revealedToolBlockIndexes, toolUseBlockIndex } from '@/components/search/toolReveal'
 import type { RemoteImageMode } from './remoteImages'
 
 interface MessageBubbleProps {
@@ -80,6 +80,10 @@ interface MessageBubbleProps {
    *  from other machines" setting. PROP, not context (AGENTS.md, Performance
    *  Work rule 1). Default `load` = a session from this machine. */
   remoteImages?: RemoteImageMode
+  /** Issue #46: the call that a link opened (`?tool=`), only on the bubble
+   *  that holds it. It shows, expanded and highlighted, also with Show Tools
+   *  off. */
+  revealToolUseId?: string | null
 }
 
 function MessageBubbleImpl({
@@ -94,6 +98,7 @@ function MessageBubbleImpl({
   agentId = null,
   agentDescription = null,
   remoteImages = 'load',
+  revealToolUseId = null,
 }: MessageBubbleProps) {
   // Render probe for e2e tests, in development builds only. An effect
   // without deps runs after each commit in which this bubble rendered,
@@ -153,10 +158,12 @@ function MessageBubbleImpl({
   // bubble gets a searchQuery, so only that bubble reveals and expands
   // the tool blocks that hold the match (see toolReveal.ts). Issue #84:
   // with Show Tools off the search skips tool content, so reveal none.
-  const revealedToolBlocks = useMemo(
-    () => (showToolCalls ? revealedToolBlockIndexes(message, searchQuery) : []),
-    [message, searchQuery, showToolCalls],
-  )
+  // Issue #46: a link to a call (`?tool=`) reveals that call, whatever the setting.
+  const revealedToolBlocks = useMemo(() => {
+    const found = showToolCalls ? revealedToolBlockIndexes(message, searchQuery) : []
+    const call = toolUseBlockIndex(message, revealToolUseId)
+    return call === -1 || found.includes(call) ? found : [...found, call]
+  }, [message, searchQuery, showToolCalls, revealToolUseId])
   const hasVisibleContent =
     messageHasVisibleContent(message, showToolCalls, showCodeMode) || revealedToolBlocks.length > 0
   const imageFiles = dedupeImageFiles(message)
@@ -375,6 +382,7 @@ function MessageBubbleImpl({
               showCodeMode={showCodeMode}
               expandAll={expandAllTools}
               revealedToolBlocks={revealedToolBlocks}
+              revealToolUseId={revealToolUseId}
               ccImageEntries={ccImageEntries}
               onOpenCcImage={onOpenCcImage}
               searchQuery={searchQuery}
@@ -439,6 +447,7 @@ export const MessageBubble = memo(MessageBubbleImpl, (prev, next) => {
     prev.searchQuery === next.searchQuery &&
     prev.agentId === next.agentId &&
     prev.agentDescription === next.agentDescription &&
-    prev.remoteImages === next.remoteImages
+    prev.remoteImages === next.remoteImages &&
+    prev.revealToolUseId === next.revealToolUseId
   )
 })
