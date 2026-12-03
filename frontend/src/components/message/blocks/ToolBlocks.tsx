@@ -118,6 +118,8 @@ export function ToolResultBlock({ content, forceExpanded, searchQuery = '' }: To
 
   const previewLength = 200
   const needsTruncation = textContent.length > previewLength
+  // Issue #46: an async Agent call's launch result is one line; the toggle shows the full text.
+  const launchLine = textContent.startsWith('Async agent launched')
 
   return (
     <div className="my-2 rounded-md border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900">
@@ -131,8 +133,8 @@ export function ToolResultBlock({ content, forceExpanded, searchQuery = '' }: To
         ) : (
           <ChevronRight className="h-4 w-4" />
         )}
-        <span>Tool Result</span>
-        {!expanded && needsTruncation && (
+        <span>{launchLine ? 'Async agent launched' : 'Tool Result'}</span>
+        {!expanded && needsTruncation && !launchLine && (
           <span className="text-xs text-zinc-500">
             ({textContent.length} chars)
           </span>

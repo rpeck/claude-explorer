@@ -942,7 +942,26 @@ and searches these transcripts like a session.
 - **What #46 adds later:** the Agent call block in the parent session, links
   from each call to its agent, nested agents, workflow agents, agents whose
   transcript is gone, and the Activity panel.
-  - **Agent call block and "Subagent finished" card:** (P1-16, to be written.)
+  - **Agent call block and "Subagent finished" card:** an Agent, Task,
+    Workflow, SendMessage, or Codex `spawn_agent` call that the backend linked
+    (`subagent_ref`) shows as an agent block, under Show Tools like any tool
+    call. The header reads "Agent · <type> · <description> · <N> tools ·
+    <time> · <tokens> tokens · <outcome>"; an unknown counter is "—", and an
+    async call with no completion evidence says "launched; completion not
+    observed", never "running". An `isFork` agent gets a "forked" badge. The
+    block opens on the prompt (Markdown); "Raw input" shows the JSON.
+    "Open agent" opens the agent route (a Codex child opens its thread);
+    "Show steps" loads one page of the agent's calls only when clicked.
+    "Result" unfolds the agent's final report, when the files hold it. A
+    ghost (its transcript is gone) shows "Transcript not on disk" under the
+    header and keeps its recorded outcome; its "Show steps" shows its old
+    progress steps, or "Steps unavailable". A call with no verified target
+    has neither action. SendMessage and Workflow
+    get a short header; a Workflow's "Show in Activity" opens the Subagents
+    tab with the run in focus. An "Async agent launched" result is one line
+    that unfolds. A task notification for a known agent shows as a "Subagent
+    finished" card (status, summary, usage, "Open agent", "Raw"); any other
+    notification stays a folded notice.
   - **Agent route view, breadcrumb, "Forked from" and "Forks":** (P1-17, to be written.)
   - **Subagent badge on list rows:** (P1-20, to be written.)
   - **Internal runs in search and MCP (the toggle):** (P1-28a, to be written.)

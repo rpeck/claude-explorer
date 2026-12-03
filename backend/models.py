@@ -175,6 +175,12 @@ class SubagentRef(BaseModel):
     run_id: str | None = None
     #: Codex: the child thread.
     conversation_uuid: str | None = None
+    #: The target agent's meta has ``isFork: true`` (the "forked" badge, plan §10 U-m).
+    is_fork: bool | None = Field(default=None, exclude_if=_omit_none)
+    #: ``missing`` for a ghost: the call names an agent whose transcript is gone.
+    transcript_state: TranscriptState | None = Field(default=None, exclude_if=_omit_none)
+    #: The agent's final report: the text of the paired tool result, when the files hold it.
+    result: str | None = Field(default=None, exclude_if=_omit_none)
 
 
 class ConversationLink(BaseModel):

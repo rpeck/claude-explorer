@@ -3,6 +3,7 @@ import type { CcImageEntries } from './imageCollection'
 import { ToolUseBlock, ToolResultBlock } from './ToolBlocks'
 import { CcImageMarkerText, InlineImageBlock } from './ImageBlocks'
 import { CodeRunBlock } from './CodeRunBlock'
+import { AgentToolBlock } from './AgentToolBlock'
 import type { RemoteImageMode } from '../remoteImages'
 
 interface ContentBlockListProps {
@@ -20,6 +21,8 @@ interface ContentBlockListProps {
   searchQuery?: string
   /** D1: the remote-image rule of this conversation view (remoteImages.ts). */
   remoteImages?: RemoteImageMode
+  /** Issue #46: the session that holds the message; agent blocks link from it. */
+  sessionUuid?: string
 }
 
 /**
@@ -37,6 +40,7 @@ export function ContentBlockList({
   onOpenCcImage,
   searchQuery,
   remoteImages = 'load',
+  sessionUuid = '',
 }: ContentBlockListProps) {
   return (
     <>
@@ -53,6 +57,7 @@ export function ContentBlockList({
           onOpenCcImage={onOpenCcImage}
           searchQuery={searchQuery}
           remoteImages={remoteImages}
+          sessionUuid={sessionUuid}
         />
       ))}
     </>
@@ -72,6 +77,8 @@ interface ContentBlockRendererProps {
   searchQuery?: string
   /** D1: the remote-image rule of this conversation view (remoteImages.ts). */
   remoteImages?: RemoteImageMode
+  /** Issue #46: the session that holds the message; agent blocks link from it. */
+  sessionUuid?: string
 }
 
 /**
@@ -94,6 +101,7 @@ export function ContentBlockRenderer({
   onOpenCcImage,
   searchQuery,
   remoteImages = 'load',
+  sessionUuid = '',
 }: ContentBlockRendererProps) {
   switch (block.type) {
     case 'text':
@@ -108,7 +116,19 @@ export function ContentBlockRenderer({
         />
       )
     case 'tool_use':
-      return showToolCalls || revealed ? (
+      if (!(showToolCalls || revealed)) return null
+      // Issue #46: an Agent, Task, Workflow, SendMessage, or spawn_agent call with a ref.
+      if (block.subagent_ref) {
+        return (
+          <AgentToolBlock
+            block={block}
+            sessionUuid={sessionUuid}
+            forceExpanded={expandAll || revealed}
+            searchQuery={searchQuery}
+          />
+        )
+      }
+      return (
         <ToolUseBlock
           name={block.name || ''}
           input={block.input}
@@ -118,7 +138,7 @@ export function ContentBlockRenderer({
           ambiguousWith={block.ambiguous_with}
           peerRef={block.peer_ref}
         />
-      ) : null
+      )
     case 'code_run':
       return showCodeMode ? <CodeRunBlock block={block} searchQuery={searchQuery} remoteImages={remoteImages} /> : null
     case 'tool_result':
