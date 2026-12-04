@@ -32,6 +32,8 @@ from __future__ import annotations
 
 import hashlib
 import sys
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -515,8 +517,32 @@ def resolve(session_file: Path, agent_id: str, links: fork_links.LinkIndex | Non
     ``enclosingToolUseId`` names its call). An unknown id gives
     :func:`build_graph`'s graph.
     """
-    graph = _build(session_file, agent_id if is_valid_agent_id(agent_id) else None).graph
+    if not is_valid_agent_id(agent_id):
+        return build_graph(session_file, links, title_of)
+    key = (str(session_file), agent_id)
+    stamp = f"{_CODE}:{evidence_revision(session_file)}"  # before the build: a change during it misses
+    with _RESOLVED_LOCK:
+        hit = _RESOLVED.get(key)
+        if hit is not None:
+            _RESOLVED.move_to_end(key)
+    if hit is not None and hit[0] == stamp:
+        graph = hit[1]
+    else:
+        graph = _build(session_file, agent_id).graph
+        with _RESOLVED_LOCK:
+            _RESOLVED[key] = (stamp, graph)
+            while len(_RESOLVED) > _RESOLVED_MAX:
+                _RESOLVED.popitem(last=False)
+    # The link nodes are appended to the lists: the cached graph keeps its own.
+    graph = graph.model_copy(update={"agents": list(graph.agents), "edges": list(graph.edges)})
     return _with_links(graph, session_file, links, title_of)
+
+
+#: :func:`resolve`'s graphs, per (session file, agent), under the evidence revision.
+#: In memory: one session has a graph per agent, too many for the summary cache.
+_RESOLVED: OrderedDict[tuple[str, str], tuple[str, SubagentGraph]] = OrderedDict()
+_RESOLVED_MAX = 32
+_RESOLVED_LOCK = threading.Lock()
 
 
 def ghost_progress(session_file: Path, agent_id: str) -> list[dict[str, Any]]:

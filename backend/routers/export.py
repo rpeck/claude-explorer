@@ -31,7 +31,7 @@ def _load(store: ConversationStore, uuid: str, agent_id: str | None):
     """The session, or its subagent transcript ``agent_id`` (issue #96)."""
     if agent_id is None:
         return store.get_conversation(uuid)
-    return store.get_agent_conversation(uuid, agent_id)
+    return store.get_agent_conversation(uuid, agent_id, internal=True)  # internal runs export (IR3)
 
 
 def _file_stem(conversation, agent_id: str | None) -> str:
