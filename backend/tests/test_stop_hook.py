@@ -64,7 +64,7 @@ def _stop(cwd: Path, transcript: Path | None = None, **extra) -> subprocess.Comp
         event["transcript_path"] = str(transcript)
     return subprocess.run(
         [sys.executable, str(HOOK)], input=json.dumps(event),
-        capture_output=True, text=True, env=ENV, timeout=60, check=False,
+        capture_output=True, text=True, env=ENV, timeout=120, check=False,  # 60 s ran out once under load 200+
     )
 
 
@@ -145,7 +145,7 @@ def _stop_with(hook: Path, repo: Path, transcript: Path) -> subprocess.Completed
              "transcript_path": str(transcript)}
     return subprocess.run(
         [sys.executable, str(hook)], input=json.dumps(event),
-        capture_output=True, text=True, env=ENV, timeout=60, check=False,
+        capture_output=True, text=True, env=ENV, timeout=120, check=False,  # 60 s ran out once under load 200+
     )
 
 
