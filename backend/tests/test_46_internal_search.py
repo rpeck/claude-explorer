@@ -585,7 +585,9 @@ def test_changing_the_toggle_through_the_preferences_route_starts_a_drift_pass(
 
     on = getattr(client, method)("/api/preferences", json={"data": {TOGGLE_KEY: True}})
     assert on.status_code == 200, on.text
-    assert _wait_for(lambda: corpus.rows_of(keys) > 0), (
+    # Wait for EVERY internal run: the drift pass writes them one by one, and a search
+    # between the two writes found only the first (a CI failure on main).
+    assert _wait_for(lambda: all(corpus.rows_of({k}) > 0 for k in keys)), (
         "no drift pass indexed the internal runs"
     )
     assert corpus.hits(CC_INTERNAL_WORD, "fts-snippet", monkeypatch) == CC_INTERNAL
