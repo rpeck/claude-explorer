@@ -59,6 +59,13 @@ def test_minimal_row_has_no_usage():
         (b"<task-notification>", {AID}),
         ("", {AID}),
     ],
+    # Short ids: pytest puts the id in PYTEST_CURRENT_TEST, and Windows refuses an environment
+    # variable over 32,767 characters, so the 1 MB case errored there and hung the CI job.
+    ids=[
+        "unknown-agent", "id-prefix", "id-not-stripped", "no-close-tag", "bad-usage", "huge-number",
+        "non-ascii-digit", "no-task-id", "empty-status", "text-before", "text-after", "text-between",
+        "repeated-child", "unclosed-child", "over-size-cap", "none", "bytes", "empty",
+    ],
 )
 def test_malformed_or_unknown_gives_none(text, known):
     assert parse_task_notification(text, known) is None
