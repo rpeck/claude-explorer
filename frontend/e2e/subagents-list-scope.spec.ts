@@ -98,6 +98,9 @@ test.describe('Subagents tab: the list scope (P1-21)', () => {
     expect(graphRequests).toEqual([])
 
     await row(page, 0).click()
+    // R18: 50 agents or fewer and no saved view, so the expanded session opens in the Graph.
+    await expect(page.getByRole('button', { name: 'Graph', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'Tree', exact: true }).click()
     await expect(page.getByTestId('list-activity-expanded').getByRole('tree')).toBeVisible()
     await row(page, 1).click()
     await expect(page.getByTestId('list-activity-expanded')).toHaveCount(1)
