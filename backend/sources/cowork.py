@@ -48,7 +48,8 @@ class CoworkAdapter:
         return self._store._find_cowork(uuid)
 
     def load_for_index(self, path: Path) -> dict[str, Any] | None:
-        return self._store._load_cowork_for_index(path)
+        copies = self._store._cowork_copies(path.parent) if path.name == "audit.jsonl" else []
+        return self._store._load_cowork_for_index(path, *copies)
 
     def archive_sync(self, ctx: SyncContext) -> SyncReport | None:
         """Copy the local sessions into ``machines/<id>/cowork``; remote tasks are

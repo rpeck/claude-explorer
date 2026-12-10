@@ -34,6 +34,7 @@ import hashlib
 import sys
 import threading
 from collections import OrderedDict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -253,9 +254,9 @@ def _cycle_nodes(parent: dict[str, str]) -> set[str]:
     return on_cycle
 
 
-def _build(session_file: Path, focus: str | None = None) -> _Built:
+def _build(session_file: Path, focus: str | None = None, copies: Sequence[Path] = ()) -> _Built:
     root = session_file.stem
-    files = discover_session_files(session_file)
+    files = discover_session_files(session_file, *copies)
     diags = list(files.diagnostics)
     by_id = {a.agent_id: a for a in files.agents}
     users = {i: a for i, a in by_id.items() if not a.is_internal}
@@ -485,8 +486,8 @@ def _with_links(graph: SubagentGraph, session_file: Path, links: fork_links.Link
 
 
 def build_graph(session_file: Path, links: fork_links.LinkIndex | None = None,
-                title_of: fork_links.TitleOf | None = None) -> SubagentGraph:
-    """The subagent graph of ``<project>/<uuid>.jsonl``.
+                title_of: fork_links.TitleOf | None = None, copies: Sequence[Path] = ()) -> SubagentGraph:
+    """The subagent graph of ``<project>/<uuid>.jsonl``, with the agents of its archive ``copies``.
 
     Reads the root session, the metas and journals, and an agent transcript
     only up to its first user row. A nested agent stays ``partial`` until
@@ -495,21 +496,21 @@ def build_graph(session_file: Path, links: fork_links.LinkIndex | None = None,
     ``links``, else from the session files of the project folder.
     """
     cache = cc_subagents._cache()
-    stamp = f"{_CODE}:{evidence_revision(session_file)}"  # before the build: a change during it misses
+    stamp = f"{_CODE}:{evidence_revision(session_file, *copies)}"  # before the build: a change during it misses
     graph = None
     if cache is not None:
         hit = cache.get_entries("graph", [str(session_file)]).get(str(session_file))
         if hit is not None and hit[0] == stamp:
             graph = SubagentGraph.model_validate_json(hit[1])
     if graph is None:
-        graph = _build(session_file).graph
+        graph = _build(session_file, copies=copies).graph
         if cache is not None:
             cache.put_entries("graph", {str(session_file): (stamp, graph.model_dump_json().encode())})
     return _with_links(graph, session_file, links, title_of)
 
 
 def resolve(session_file: Path, agent_id: str, links: fork_links.LinkIndex | None = None,
-            title_of: fork_links.TitleOf | None = None) -> SubagentGraph:
+            title_of: fork_links.TitleOf | None = None, copies: Sequence[Path] = ()) -> SubagentGraph:
     """The graph with the evidence of ``agent_id`` and its callers read (``?resolve=``).
 
     Reads the transcripts of the agent and of its ``parentAgentId``
@@ -518,9 +519,9 @@ def resolve(session_file: Path, agent_id: str, links: fork_links.LinkIndex | Non
     :func:`build_graph`'s graph.
     """
     if not is_valid_agent_id(agent_id):
-        return build_graph(session_file, links, title_of)
+        return build_graph(session_file, links, title_of, copies)
     key = (str(session_file), agent_id)
-    stamp = f"{_CODE}:{evidence_revision(session_file)}"  # before the build: a change during it misses
+    stamp = f"{_CODE}:{evidence_revision(session_file, *copies)}"  # before the build: a change during it misses
     with _RESOLVED_LOCK:
         hit = _RESOLVED.get(key)
         if hit is not None:
@@ -528,7 +529,7 @@ def resolve(session_file: Path, agent_id: str, links: fork_links.LinkIndex | Non
     if hit is not None and hit[0] == stamp:
         graph = hit[1]
     else:
-        graph = _build(session_file, agent_id).graph
+        graph = _build(session_file, agent_id, copies).graph
         with _RESOLVED_LOCK:
             _RESOLVED[key] = (stamp, graph)
             while len(_RESOLVED) > _RESOLVED_MAX:

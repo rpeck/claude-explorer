@@ -51,7 +51,7 @@ class ClaudeCodeAdapter:
 
         # An agent file (an internal run too) is never read as a session (§9 H4).
         if path.name.startswith("agent-"):
-            owner = owner_of(path)
+            owner = owner_of(path, self._store._cc_archive_roots())
             conv = read_agent_conversation(*owner, cached=False) if owner else None
             if conv is not None and owner[1].is_internal:
                 conv["internal_kind"] = owner[1].internal_kind

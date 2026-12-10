@@ -82,7 +82,7 @@ def _has_agent_call(conv: dict[str, Any]) -> bool:
     )
 
 
-def with_index_entries(session_dir: Path, conv: dict[str, Any] | None) -> dict[str, Any] | None:
+def with_index_entries(session_dir: Path, conv: dict[str, Any] | None, *copies: Path) -> dict[str, Any] | None:
     """The search index's copy of ``audit.jsonl``: the main stream, plus one entry
     per agent whose rows are inline (``extra_index_entries``, issue #46 P1-28a).
 
@@ -94,7 +94,7 @@ def with_index_entries(session_dir: Path, conv: dict[str, Any] | None) -> dict[s
         return conv
     from . import cowork_reader
 
-    found = discover_cowork_subagents(session_dir)
+    found = discover_cowork_subagents(session_dir, *copies)
     sidecar = cowork_reader.read_session_sidecar(session_dir)
     extra = [e for a in found.agents if a.rows for e in [_agent_conversation(session_dir, a, sidecar)] if e]
     return {**conv, "extra_index_entries": extra} if extra else conv
@@ -149,6 +149,15 @@ def inner_session_files(session_dir: Path) -> list[Path]:
     )
 
 
+def inner_sessions(*session_dirs: Path) -> list[list[Path]]:
+    """Each inner session's files, one per copy of the Cowork session folder, in the folders' order."""
+    by_name: dict[tuple[str, str], list[Path]] = {}
+    for d in session_dirs:
+        for p in inner_session_files(d):
+            by_name.setdefault((p.parent.name, p.name), []).append(p)
+    return list(by_name.values())
+
+
 def inner_agent_files(session_dir: Path, *, include_internal: bool = True) -> list[Path]:
     """The inner agent transcripts (internal runs on request), as listed, each in its project."""
     from .cc_subagents import _real_path_in, iter_agent_files
@@ -194,15 +203,15 @@ def _agent_results(session_file: Path) -> dict[str, tuple[str, dict[str, Any]]]:
 
 
 def _inner_agents(
-    session_dir: Path,
+    *session_dirs: Path,
 ) -> tuple[list[tuple[Path, AgentFile]], dict[str, dict[str, Any]], list[SubagentDiagnostic]]:
     from .cc_subagents import discover_session_files
 
     found: list[tuple[Path, AgentFile]] = []
     results: dict[str, dict[str, Any]] = {}
     diags: list[SubagentDiagnostic] = []
-    for session_file in inner_session_files(session_dir):
-        files = discover_session_files(session_file)
+    for session_file, *copies in inner_sessions(*session_dirs):
+        files = discover_session_files(session_file, *copies)
         diags.extend(files.diagnostics)
         paired = _agent_results(session_file)
         for call_id, result in paired.values():
@@ -215,14 +224,17 @@ def _inner_agents(
     return found, results, diags
 
 
-def discover_cowork_subagents(session_dir: Path) -> CoworkSubagents:
-    """The subagents and internal runs of the session folder ``local_<id>/`` (or ``remote_<id>/``)."""
+def discover_cowork_subagents(session_dir: Path, *copies: Path) -> CoworkSubagents:
+    """The subagents and internal runs of the session folder ``local_<id>/`` (or ``remote_<id>/``).
+
+    ``copies``: its archive copies, for the inner transcripts that this folder lost.
+    """
     from .agent_session_io import parse_jsonl_file
 
     entries = parse_jsonl_file(session_dir / "audit.jsonl")
     _, rows = split_subagent_rows(entries)
     calls = agent_calls(entries)
-    inner, results, diags = _inner_agents(session_dir)
+    inner, results, diags = _inner_agents(session_dir, *copies)
     by_call = {a.tool_use_id: (sf, a) for sf, a in inner if a.tool_use_id in calls and not a.is_internal}
     node_of = {c: by_call[c][1].agent_id if c in by_call else c for c in calls}
 
@@ -246,31 +258,31 @@ def discover_cowork_subagents(session_dir: Path) -> CoworkSubagents:
     return CoworkSubagents(entries, agents, results, diags)
 
 
-def find_cowork_agent(session_dir: Path, agent_id: str) -> CoworkAgent | None:
+def find_cowork_agent(session_dir: Path, agent_id: str, *copies: Path) -> CoworkAgent | None:
     """The agent with this node id, found only through discovery."""
-    return next((a for a in discover_cowork_subagents(session_dir).agents if a.agent_id == agent_id), None)
+    return next((a for a in discover_cowork_subagents(session_dir, *copies).agents if a.agent_id == agent_id), None)
 
 
-def read_cowork_agent(session_dir: Path, agent_id: str) -> dict[str, Any] | None:
+def read_cowork_agent(session_dir: Path, agent_id: str, *copies: Path) -> dict[str, Any] | None:
     """The agent's transcript, in the session's identity (``uuid`` = the session's).
 
     The inline rows when ``audit.jsonl`` has them, else the inner transcript.
     """
     from . import cowork_reader
 
-    agent = find_cowork_agent(session_dir, agent_id)
+    agent = find_cowork_agent(session_dir, agent_id, *copies)
     if agent is None:
         return None
     return _agent_conversation(session_dir, agent, cowork_reader.read_session_sidecar(session_dir))
 
 
-def agent_conversations(session_dir: Path, *, include_internal: bool) -> list[dict[str, Any]]:
+def agent_conversations(session_dir: Path, *copies: Path, include_internal: bool) -> list[dict[str, Any]]:
     """Every agent transcript of the session (internal runs on request), for the linear search."""
     from . import cowork_reader
 
     if not fs_path(session_dir / "audit.jsonl").is_file():
         return []
-    found = discover_cowork_subagents(session_dir)
+    found = discover_cowork_subagents(session_dir, *copies)
     sidecar = cowork_reader.read_session_sidecar(session_dir)
     return [e for a in found.agents if include_internal or not a.is_internal
             for e in [_agent_conversation(session_dir, a, sidecar)] if e]
@@ -391,7 +403,7 @@ def _forms_cycle(node: str, callers: dict[str, str | None]) -> bool:
     return False
 
 
-def graph_of_session_dir(session_dir: Path, uuid: str) -> SubagentGraph:
+def graph_of_session_dir(session_dir: Path, uuid: str, *copies: Path) -> SubagentGraph:
     """The ``SubagentGraph`` of one Cowork session folder; ``uuid`` is the conversation's."""
     from .agent_session_io import _get_message_key
     from .models import (
@@ -402,7 +414,7 @@ def graph_of_session_dir(session_dir: Path, uuid: str) -> SubagentGraph:
         TranscriptLocator,
     )
 
-    found = discover_cowork_subagents(session_dir)
+    found = discover_cowork_subagents(session_dir, *copies)
     # A merged message takes the uuid of its first row (agent_session_io).
     first_uuid: dict[str, Any] = {}
     errors: dict[str, bool] = {}
@@ -458,4 +470,7 @@ def graph_of_session_dir(session_dir: Path, uuid: str) -> SubagentGraph:
 def build_cowork_graph(adapter: CoworkAdapter, uuid: str) -> SubagentGraph | None:
     """The graph of the Cowork conversation ``uuid`` (the copy that the list shows); None if unknown."""
     hit = adapter.find(uuid)
-    return graph_of_session_dir(hit[1].parent, uuid) if hit is not None else None
+    if hit is None:
+        return None
+    session_dir = hit[1].parent
+    return graph_of_session_dir(session_dir, uuid, *adapter._store._cowork_copies(session_dir))

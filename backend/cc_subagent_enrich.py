@@ -20,6 +20,7 @@ dict cache shares stays as it was.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -49,9 +50,9 @@ def _dump(ref: SubagentRef) -> dict[str, Any]:
     return ref.model_dump(mode="json")
 
 
-def cc_facts(session_file: Path, agent_id: str | None = None) -> Facts:
+def cc_facts(session_file: Path, agent_id: str | None = None, copies: Sequence[Path] = ()) -> Facts:
     """The facts of the session's own transcript, or of the agent ``agent_id``'s."""
-    built = _build(session_file, agent_id)
+    built = _build(session_file, agent_id, copies)
     t = built.loaded.get(agent_id or session_file.stem)
     if t is None:  # an internal run or a ghost: no transcript of its own was read
         return {"refs": {}, "notes": {}}
@@ -118,13 +119,13 @@ def graph_facts(graph: SubagentGraph | None, *, codex: bool = False) -> Facts:
     return {"refs": refs, "notes": {}, "paired_result": not codex}
 
 
-def cowork_revision(session_dir: Path) -> str:
-    """The audit file and the evidence of every inner session."""
-    from .cowork_subagents import inner_session_files
+def cowork_revision(session_dir: Path, *copies: Path) -> str:
+    """The audit file and the evidence of every inner session, in every copy."""
+    from .cowork_subagents import inner_sessions
 
     audit = session_dir / "audit.jsonl"
     return _stamp([("audit.jsonl", _fingerprint(audit))]) + "".join(
-        evidence_revision(f) for f in inner_session_files(session_dir))
+        evidence_revision(*files) for files in inner_sessions(session_dir, *copies))
 
 
 def apply(detail: dict[str, Any], facts: Facts) -> dict[str, Any]:

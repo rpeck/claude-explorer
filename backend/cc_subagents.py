@@ -33,7 +33,7 @@ import logging
 import os
 import re
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -250,12 +250,19 @@ def _raw_id(obj: dict[str, Any], key: str) -> str | None:
 
 def _agent(
     listed: Path, real: Path, agent_id: str, layout: Layout, project_dir: Path,
-    diags: list[SubagentDiagnostic], run_id: str | None = None, *, metas: bool = True,
+    diags: list[SubagentDiagnostic], run_id: str | None = None, *, metas: bool = True, later: Sequence[Path] = (),
 ) -> AgentFile:
-    """The record of one contained transcript; its meta is read only if contained."""
-    meta = {} if layout == "legacy" or not metas else (
-        _read_sidecar(listed.with_suffix(".meta.json"), project_dir, agent_id, diags) or {}
-    )
+    """The record of one contained transcript; its meta is read only if contained.
+
+    ``later``: the project folders of the session's other copies, for a meta that this one lost.
+    """
+    meta: dict[str, Any] = {}
+    if layout != "legacy" and metas:
+        side = listed.with_suffix(".meta.json").relative_to(project_dir)
+        for folder in (project_dir, *later):
+            meta = _read_sidecar(folder / side, folder, agent_id, diags) or {}
+            if meta:
+                break
     parent = _raw_id(meta, "parentAgentId")
     kind = _internal_kind(agent_id)
     return AgentFile(
@@ -312,12 +319,12 @@ def _glob(directory: Path, pattern: str) -> list[Path]:
 
 
 def _transcripts(
-    directory: Path, project_dir: Path, diags: list[SubagentDiagnostic]
+    directory: Path, project_dir: Path, diags: list[SubagentDiagnostic], skip: set[str],
 ) -> Iterator[tuple[Path, Path, str]]:
-    """``(listed, real, agent_id)`` of each contained ``agent-*.jsonl`` in ``directory``."""
+    """``(listed, real, agent_id)`` of each contained ``agent-*.jsonl`` in ``directory``, without the ids in ``skip``."""
     for path in _glob(directory, "agent-*.jsonl"):
         agent_id = _any_agent_id(path)
-        if agent_id is None:
+        if agent_id is None or agent_id in skip:
             continue
         real = _real_path_in(path, project_dir)
         if real is None:
@@ -351,16 +358,20 @@ def _read_journal(path: Path, project_dir: Path, diags: list[SubagentDiagnostic]
     return tuple(rows)
 
 
-def _scan(session_file: Path, *, full: bool, metas: bool = True, legacy: bool = True) -> SessionFiles:
+def _scan(session_file: Path, *copies: Path, full: bool, metas: bool = True, legacy: bool = True) -> SessionFiles:
     """Every agent and internal run of the session; ``full`` adds journals and unknown layouts.
 
+    ``copies``: the session's other files (archive copies). The first file that has
+    an agent, a meta, or a journal wins; a later one gives only what that one lost.
     ``metas`` = False reads no meta; ``legacy`` = False skips the legacy layout.
     """
-    project_dir = session_file.parent
+    project_dirs = [f.parent for f in (session_file, *copies)]
     session_uuid = session_file.stem
     diags: list[SubagentDiagnostic] = []
     found: dict[str, AgentFile] = {}
-    workflows: list[WorkflowRun] = []
+    runs: dict[str, WorkflowRun] = {}
+    #: The legacy files of other sessions: their archive copies need no read.
+    foreign: set[str] = set()
 
     def add(agent: AgentFile) -> None:
         if agent.agent_id in found:
@@ -373,70 +384,79 @@ def _scan(session_file: Path, *, full: bool, metas: bool = True, legacy: bool = 
         else:
             found[agent.agent_id] = agent
 
-    sub = project_dir / session_uuid / "subagents"
-    sub_real = None
-    if _exists(sub):
-        sub_real = _real_path_in(sub, project_dir, is_dir=True)
-        if sub_real is None:
-            diags.append(_skipped(sub, project_dir))
-    if sub_real is not None:
-        for listed, real, agent_id in _transcripts(sub, project_dir, diags):
-            add(_agent(listed, real, agent_id, "current", project_dir, diags, metas=metas))
-        for run_dir in _glob(sub / "workflows", "*"):
-            run_id = run_dir.name
-            if not _RUN_ID_RE.fullmatch(run_id):
-                continue
-            # A run folder that resolves outside the project is never listed. A link
-            # (even a broken one) gets a diagnostic; a plain file is skipped silently.
-            if _real_path_in(run_dir, project_dir, is_dir=True) is None:
-                if fs_path(run_dir).is_symlink() or fs_path(run_dir).is_dir():
-                    diags.append(_skipped(run_dir, project_dir))
-                continue
-            for listed, real, agent_id in _transcripts(run_dir, project_dir, diags):
-                add(_agent(listed, real, agent_id, "workflow", project_dir, diags, run_id, metas=metas))
-            journal = run_dir / "journal.jsonl"
-            journal_real, rows = None, ()
-            if _exists(journal):
-                journal_real = _real_path_in(journal, project_dir)
-                if journal_real is None:
-                    diags.append(_skipped(journal, project_dir))
-                elif full:
-                    rows = _read_journal(journal_real, project_dir, diags)
-            workflows.append(WorkflowRun(run_id, journal_real, rows))
-        if full:
-            for path in _glob(sub, "*/**/agent-*.jsonl"):
-                parts = path.relative_to(sub).parts
-                if not (len(parts) == 3 and parts[0] == "workflows"):
-                    diags.append(_diag("unknown_layout", _rel(path, project_dir), _any_agent_id(path)))
+    for n, project_dir in enumerate(project_dirs):
+        known, later = set(found), project_dirs[n + 1:]
+        sub = project_dir / session_uuid / "subagents"
+        sub_real = None
+        if _exists(sub):
+            sub_real = _real_path_in(sub, project_dir, is_dir=True)
+            if sub_real is None:
+                diags.append(_skipped(sub, project_dir))
+        if sub_real is not None:
+            for listed, real, agent_id in _transcripts(sub, project_dir, diags, known):
+                add(_agent(listed, real, agent_id, "current", project_dir, diags, metas=metas, later=later))
+            for run_dir in _glob(sub / "workflows", "*"):
+                run_id = run_dir.name
+                if not _RUN_ID_RE.fullmatch(run_id):
+                    continue
+                # A run folder that resolves outside the project is never listed. A link
+                # (even a broken one) gets a diagnostic; a plain file is skipped silently.
+                if _real_path_in(run_dir, project_dir, is_dir=True) is None:
+                    if fs_path(run_dir).is_symlink() or fs_path(run_dir).is_dir():
+                        diags.append(_skipped(run_dir, project_dir))
+                    continue
+                for listed, real, agent_id in _transcripts(run_dir, project_dir, diags, known):
+                    add(_agent(listed, real, agent_id, "workflow", project_dir, diags, run_id,
+                               metas=metas, later=later))
+                if run_id in runs and runs[run_id].journal is not None:
+                    continue
+                journal = run_dir / "journal.jsonl"
+                journal_real, rows = None, ()
+                if _exists(journal):
+                    journal_real = _real_path_in(journal, project_dir)
+                    if journal_real is None:
+                        diags.append(_skipped(journal, project_dir))
+                    elif full:
+                        rows = _read_journal(journal_real, project_dir, diags)
+                runs[run_id] = WorkflowRun(run_id, journal_real, rows)
+            if full:
+                for path in _glob(sub, "*/**/agent-*.jsonl"):
+                    parts = path.relative_to(sub).parts
+                    if not (len(parts) == 3 and parts[0] == "workflows"):
+                        diags.append(_diag("unknown_layout", _rel(path, project_dir), _any_agent_id(path)))
 
-    for listed, real, agent_id in _transcripts(project_dir, project_dir, diags) if legacy else ():
-        sid = legacy_session_id(real)
-        if sid == session_uuid:
-            add(_agent(listed, real, agent_id, "legacy", project_dir, diags))
-        elif not sid or not _SESSION_STEM_RE.fullmatch(sid):
-            diags.append(_diag("unknown_owner", f"{listed.name} names no session", agent_id))
+        for listed, real, agent_id in _transcripts(project_dir, project_dir, diags, known | foreign) if legacy else ():
+            sid = legacy_session_id(real)
+            if sid == session_uuid:
+                add(_agent(listed, real, agent_id, "legacy", project_dir, diags))
+            elif not sid or not _SESSION_STEM_RE.fullmatch(sid):
+                diags.append(_diag("unknown_owner", f"{listed.name} names no session", agent_id))
+            else:
+                foreign.add(agent_id)
 
-    return SessionFiles(sorted(found.values(), key=lambda a: a.agent_id), workflows, diags)
+    if copies:  # a copy repeats the live folder's problems
+        diags = list({d.model_dump_json(): d for d in diags}.values())
+    return SessionFiles(sorted(found.values(), key=lambda a: a.agent_id), list(runs.values()), diags)
 
 
-def discover_session_files(session_file: Path) -> SessionFiles:
-    """Everything of the session file ``<project>/<uuid>.jsonl`` (plan P1-05).
+def discover_session_files(session_file: Path, *copies: Path) -> SessionFiles:
+    """Everything of the session file ``<project>/<uuid>.jsonl`` (plan P1-05) and its ``copies``.
 
     Agents of every layout and the internal runs (tagged), the workflow runs
     with their journals, and the diagnostics: skipped files, parse failures
     (``stale: true`` for a kept meta), trailing bytes, unknown layouts,
     unknown owners in the project, and an id in two layouts.
     """
-    return _scan(session_file, full=True)
+    return _scan(session_file, *copies, full=True)
 
 
-def discover_agents(session_file: Path, *, include_internal: bool = False) -> list[AgentFile]:
-    """The agent transcripts of the session file ``<project>/<uuid>.jsonl``.
+def discover_agents(session_file: Path, *copies: Path, include_internal: bool = False) -> list[AgentFile]:
+    """The agent transcripts of the session file ``<project>/<uuid>.jsonl`` and its ``copies``.
 
     Sorted by ``agent_id``. An id in two layouts is listed once; the current
     layout wins, then the workflow layout. Internal runs only on request.
     """
-    agents = _scan(session_file, full=False).agents
+    agents = _scan(session_file, *copies, full=False).agents
     return agents if include_internal else [a for a in agents if not a.is_internal]
 
 
@@ -495,8 +515,10 @@ def iter_archive_files(claude_dir: Path) -> Iterator[Path]:
         yield from (p for p in paths if _real_path_in(p, project_dir))
 
 
-def owner_of(path: Path) -> tuple[Path, AgentFile] | None:
+def owner_of(path: Path, archive_roots: Sequence[Path] = ()) -> tuple[Path, AgentFile] | None:
     """``(session file, agent)`` of one agent file, or None with no known session.
+
+    ``archive_roots``: where a copy of the session can hold a meta that its folder lost.
 
     The transcript's containment is checked before any read, and the meta's
     before the meta's read (§9 M7). An internal run gets its owner too, with
@@ -527,7 +549,9 @@ def owner_of(path: Path) -> tuple[Path, AgentFile] | None:
     session_file = project_dir / f"{stem}.jsonl"
     if not fs_path(session_file).is_file():
         return None
-    return session_file, _agent(path, real, agent_id, layout, project_dir, [], run_id)
+    folders = [r / "projects" / project_dir.name for r in archive_roots]
+    later = [d for d in folders if fs_path(d / session_file.name).is_file()]
+    return session_file, _agent(path, real, agent_id, layout, project_dir, [], run_id, later=later)
 
 
 def agent_display_name(agent: AgentFile) -> str:
@@ -590,11 +614,11 @@ def read_agent_conversation(
     return as_agent_conversation(data, session_file, agent) if data else None
 
 
-def subagents_found(session_file: Path) -> list[dict[str, Any]]:
+def subagents_found(session_file: Path, *copies: Path) -> list[dict[str, Any]]:
     """The ``subagents_found`` of a session detail (contract item 3)."""
     return [
         {"agent_id": a.agent_id, "agent_description": a.description}
-        for a in discover_agents(session_file)
+        for a in discover_agents(session_file, *copies)
     ]
 
 
@@ -719,22 +743,24 @@ def session_members(session_files: list[Path]) -> dict[Path, dict[str, bool]]:
     return out
 
 
-def evidence_revision(session_file: Path) -> str:
+def evidence_revision(session_file: Path, *copies: Path) -> str:
     """The evidence revision of the session's graph (plan P1-10, old plan Step 1.1).
 
     A digest of the ``(inode, mtime_ns, size)`` of every file that the graph
-    can read: the session, everything under its ``subagents/`` folder
-    (transcripts, metas, journals, run folders), and its project's legacy
-    agent files. The inode catches an atomic replace with the same size and
-    mtime. The graph, the enriched detail, and the steps share it.
+    can read: the session, and for it and each of its ``copies`` everything
+    under the ``subagents/`` folder (transcripts, metas, journals, run
+    folders) and the project's legacy agent files. The inode catches an
+    atomic replace with the same size and mtime. The graph, the enriched
+    detail, and the steps share it.
     """
     parts = [(session_file.name, _fingerprint(session_file))]
-    sub = session_file.parent / session_file.stem / "subagents"
-    # shortcut: a symlinked folder under subagents/ is stamped, not walked;
-    # walk it too if such layouts ever show up.
-    for root, dirs, names in long_paths.walk(sub):
-        dirs.sort()
-        rel = Path(root).relative_to(sub).as_posix()
-        parts += [(f"{rel}/{n}", _fingerprint(Path(root) / n)) for n in sorted([*dirs, *names])]
-    parts += [(p.name, _fingerprint(p)) for p in _glob(session_file.parent, "agent-*.jsonl")]
+    for f in (session_file, *copies):
+        sub = f.parent / f.stem / "subagents"
+        # shortcut: a symlinked folder under subagents/ is stamped, not walked;
+        # walk it too if such layouts ever show up.
+        for root, dirs, names in long_paths.walk(sub):
+            dirs.sort()
+            rel = Path(root).relative_to(sub).as_posix()
+            parts += [(f"{rel}/{n}", _fingerprint(Path(root) / n)) for n in sorted([*dirs, *names])]
+        parts += [(p.name, _fingerprint(p)) for p in _glob(f.parent, "agent-*.jsonl")]
     return _stamp(parts)
