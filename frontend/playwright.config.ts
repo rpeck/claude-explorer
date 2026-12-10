@@ -9,9 +9,10 @@ const REPO_ROOT = path.resolve(__dirname, '..')
 /**
  * Playwright E2E test configuration.
  *
- * Runs TWO web servers in parallel: a real FastAPI backend pinned at the
- * committed e2e fixtures, and the Vite dev server. Playwright waits on
- * both `url`s before starting tests, so there is no startup race.
+ * Runs THREE web servers in parallel: a real FastAPI backend pinned at the
+ * committed e2e fixtures, a second one on generated subagent sessions, and
+ * the Vite dev server. Playwright waits on every `url` before starting tests,
+ * so there is no startup race.
  *
  * Why a real backend (rearchitected 2026-06-04, see PLANS/2026.06.04-
  * e2e-console-gate-failures-and-fix-plan.md Option C):
@@ -30,7 +31,7 @@ const REPO_ROOT = path.resolve(__dirname, '..')
  * (preferences, bookmarks, watcher health). Without these in-memory
  * mocks, parallel workers would race over the real backend's mutable
  * state (preferences.json under data_dir.parent, bookmarks.json under
- * ~/.claude-explorer/) and dirty the fixtures tree.
+ * the home folder) and dirty the fixtures tree.
  *
  * Background tasks that would otherwise write into `data_dir` (or its
  * parent) — search index, summary cache, file cache warmers, CC
@@ -47,7 +48,8 @@ const REPO_ROOT = path.resolve(__dirname, '..')
 // run in one worktree reused the servers of a run in another, so it tested
 // the other worktree's code, and when those servers stopped, Vite's client
 // reloaded the page in the middle of a test. The offset comes from the
-// worktree path (0-999); E2E_API_PORT and E2E_WEB_PORT override it.
+// worktree path (0-999); E2E_API_PORT, E2E_WEB_PORT, and
+// E2E_SUBAGENTS_API_PORT override it.
 function worktreePortOffset(root: string): number {
   let hash = 0
   for (const ch of root) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
@@ -56,9 +58,45 @@ function worktreePortOffset(root: string): number {
 const PORT_OFFSET = worktreePortOffset(REPO_ROOT)
 const E2E_API_PORT = Number(process.env.E2E_API_PORT) || 18765 + PORT_OFFSET
 const E2E_WEB_PORT = Number(process.env.E2E_WEB_PORT) || 15173 + PORT_OFFSET
+// The second backend (issue #46, P1-22): generated subagent sessions, so the
+// committed fixture tree keeps its rows. Vite does not proxy to it: the `test`
+// of e2e/subagents-real.helpers.ts sends a page's /api requests there.
+const E2E_SUBAGENTS_API_PORT = Number(process.env.E2E_SUBAGENTS_API_PORT) || 17173 + PORT_OFFSET
+
+// Both backends. e2e_server.py shuts them off from the user's real ~/.claude,
+// ~/.codex, and ~/.claude-explorer.
+const E2E_SERVER = 'uv run python -m backend.tests.e2e_server'
+const BACKEND_ENV = {
+  // Disable every background task that would dirty the fixtures
+  // tree. Without these the search index sqlite, summary cache
+  // sqlite, and file-cache warmers all write files next to
+  // `backend/tests/fixtures/desktop/`, failing the CI freshness
+  // check.
+  CLAUDE_EXPLORER_SKIP_MIGRATION: '1',
+  CLAUDE_EXPLORER_DISABLE_CC_WATCHER: '1',
+  CLAUDE_EXPLORER_DISABLE_SEARCH_INDEX: '1',
+  CLAUDE_EXPLORER_DISABLE_CC_WARM: '1',
+  CLAUDE_EXPLORER_DISABLE_FTS5_WARM: '1',
+  CLAUDE_EXPLORER_DISABLE_SUMMARY_CACHE_WARM: '1',
+  CLAUDE_EXPLORER_DISABLE_FILECACHE_WARM: '1',
+  // /api/account would otherwise ask claude.ai who the stored
+  // credentials belong to.
+  CLAUDE_EXPLORER_DISABLE_ACCOUNT_LOOKUP: '1',
+
+  // macOS dev only: WeasyPrint links against system libs from
+  // Homebrew. Harmless on Linux CI (the env var is ignored).
+  // The backend doesn't import WeasyPrint at module top, but
+  // leaving the path set keeps PDF-export-touching specs
+  // deterministic across host environments.
+  DYLD_FALLBACK_LIBRARY_PATH: '/opt/homebrew/lib',
+}
 
 export default defineConfig({
   testDir: './e2e',
+  metadata: {
+    apiUrl: `http://localhost:${E2E_API_PORT}`,
+    subagentsApiUrl: `http://localhost:${E2E_SUBAGENTS_API_PORT}`,
+  },
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 1,
@@ -99,7 +137,7 @@ export default defineConfig({
 
   webServer: [
     {
-      command: `uv run uvicorn backend.main:app --port ${E2E_API_PORT}`,
+      command: `${E2E_SERVER} --port ${E2E_API_PORT}`,
       cwd: REPO_ROOT,
       url: `http://localhost:${E2E_API_PORT}/api/health`,
       reuseExistingServer: !process.env.CI,
@@ -118,30 +156,18 @@ export default defineConfig({
         // nothing, so the committed archive in desktop/codex/ stays as it is.
         // Without it the copy would read the developer's real ~/.codex.
         CODEX_HOME: path.join(REPO_ROOT, 'backend/tests/fixtures/codex-home-missing'),
-
-        // Disable every background task that would dirty the fixtures
-        // tree. Without these the search index sqlite, summary cache
-        // sqlite, and file-cache warmers all write files next to
-        // `backend/tests/fixtures/desktop/`, failing the CI freshness
-        // check.
-        CLAUDE_EXPLORER_SKIP_MIGRATION: '1',
-        CLAUDE_EXPLORER_DISABLE_CC_WATCHER: '1',
-        CLAUDE_EXPLORER_DISABLE_SEARCH_INDEX: '1',
-        CLAUDE_EXPLORER_DISABLE_CC_WARM: '1',
-        CLAUDE_EXPLORER_DISABLE_FTS5_WARM: '1',
-        CLAUDE_EXPLORER_DISABLE_SUMMARY_CACHE_WARM: '1',
-        CLAUDE_EXPLORER_DISABLE_FILECACHE_WARM: '1',
-        // /api/account would otherwise ask claude.ai who the developer's
-        // real ~/.claude-explorer credentials belong to.
-        CLAUDE_EXPLORER_DISABLE_ACCOUNT_LOOKUP: '1',
-
-        // macOS dev only: WeasyPrint links against system libs from
-        // Homebrew. Harmless on Linux CI (the env var is ignored).
-        // The backend doesn't import WeasyPrint at module top, but
-        // leaving the path set keeps PDF-export-touching specs
-        // deterministic across host environments.
-        DYLD_FALLBACK_LIBRARY_PATH: '/opt/homebrew/lib',
+        ...BACKEND_ENV,
       },
+    },
+    {
+      command: `${E2E_SERVER} --port ${E2E_SUBAGENTS_API_PORT} --subagents`,
+      cwd: REPO_ROOT,
+      url: `http://localhost:${E2E_SUBAGENTS_API_PORT}/api/health`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: BACKEND_ENV,
     },
     {
       command: `npm run dev -- --port ${E2E_WEB_PORT} --strictPort`,
