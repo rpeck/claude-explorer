@@ -23,6 +23,7 @@ synthetic.
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -66,7 +67,8 @@ _n = 0
 def _ts() -> str:
     global _n
     _n += 1
-    return f"2026-11-24T10:{_n // 60:02d}:{_n % 60:02d}.000Z"
+    # One test process can make thousands of rows: carry past the hour, or the time is invalid.
+    return (datetime(2026, 11, 24, 10) + timedelta(seconds=_n)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def _base(kind: str, uuid: str, parent: str | None, **extra: Any) -> dict[str, Any]:
