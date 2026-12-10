@@ -113,6 +113,8 @@ test.describe('Subagents tab: the list scope (P1-21)', () => {
     await agentRow.getByRole('button', { name: 'Focus' }).click()
     await expect.poll(() => new URL(page.url()).searchParams.get('focus')).toBe(AGENT)
     expect(new URL(page.url()).searchParams.get('scope')).toBeNull()
+    // The URL changes before React draws the session scope; in the list scope, "This list" does nothing.
+    await expect(page.getByTestId('subagents-tab')).toHaveAttribute('data-scope', 'session')
     await page.getByRole('button', { name: 'This list' }).click()
     await expect.poll(() => new URL(page.url()).searchParams.get('scope')).toBe('list')
     expect(new URL(page.url()).searchParams.get('focus')).toBeNull()
