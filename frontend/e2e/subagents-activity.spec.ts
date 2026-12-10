@@ -171,8 +171,7 @@ test.describe('H7: focus', () => {
     await expect(graphNode(page, CHILD)).toBeVisible()
   })
 
-  // Product gap: ZoomPanPane fits the pane again when the size of its drawing changes, and a focus changes it.
-  test.fail('leaving the focus gives the Graph its zoom back', async ({ page }) => {
+  test('leaving the focus gives the Graph its zoom back', async ({ page }) => {
     await openTab(page, `&center=${ROOT}`)
     const scale = () => page.getByTestId('agent-graph-pane').locator('[style*="transform"]').evaluate((el) => (el as HTMLElement).style.transform)
     await expect(graphNode(page, CHILD)).toBeVisible()
@@ -187,8 +186,7 @@ test.describe('H7: focus', () => {
     expect(await scale()).toBe(zoomed)
   })
 
-  // Product bug: the global Enter opens a conversation instead (see subagents-list.spec.ts).
-  test.fail('Enter on the Graph\'s "Focus" button focuses the node', async ({ page }) => {
+  test('Enter on the Graph\'s "Focus" button focuses the node', async ({ page }) => {
     await openTab(page, `&center=${ROOT}`)
     await graphNode(page, CHILD).focus()
     await page.getByTestId('agent-graph-focus').press('Enter')
@@ -361,8 +359,7 @@ test.describe('CX6: the subagents of a Codex session', () => {
     await expect(rows(page).first()).toContainText('Find every caller of parse()')
   })
 
-  // Product bug: without `focus` in the URL, SubagentsTab focuses a child center again, so nothing leaves the focus.
-  test.fail('the breadcrumb of a subagent as the center leads to the whole tree', async ({ page }) => {
+  test('the breadcrumb of a subagent as the center leads to the whole tree', async ({ page }) => {
     await installLocalPrefsMock(page, { 'activity:subagentsView': 'tree' })
     await openTab(page, `&center=${codex('a1')}`)
     await page.getByTestId('agent-tree-breadcrumb').getByRole('button', { name: 'Session' }).click()

@@ -888,6 +888,7 @@ const ConversationListItem = memo(function ConversationListItem({
         ref={itemRef}
         role="button"
         tabIndex={0}
+        data-list-row
         onClick={onClick}
         onKeyDown={(e) => {
           // Enter on the badge link is the link's, not the row's.
@@ -948,6 +949,10 @@ const ConversationListItem = memo(function ConversationListItem({
           {/* #92: only the machine chip shrinks; these stay on one line. */}
           <span className="shrink-0 whitespace-nowrap">{formatDate(conversation.updated_at)}</span>
           <span className="shrink-0 whitespace-nowrap">{conversation.message_count} msgs</span>
+        </div>
+        {/* The badge is on this line because the line above can be wider than the sidebar. */}
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-zinc-400 dark:text-zinc-500">{conversation.uuid}</span>
           {subagentCount > 0 && (
             // The href is built again on pointer down and on click: the scope
             // pin changes `?pin=` with replaceState, which re-renders no row.
@@ -964,15 +969,12 @@ const ConversationListItem = memo(function ConversationListItem({
                 e.preventDefault()
                 onOpenActivity(conversation)
               }}
-              className="flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-950"
+              className="flex shrink-0 items-center gap-1 rounded px-1 text-xs text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-950"
             >
               <Bot className="h-3 w-3" aria-hidden="true" />
               <span>{subagentCount}</span>
             </a>
           )}
-        </div>
-        <div className="truncate font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
-          {conversation.uuid}
         </div>
       </div>
     </div>

@@ -169,6 +169,7 @@ export function Sidebar({ className }: SidebarProps) {
     <ConversationListViewProvider>
     {/* react-doctor-disable-next-line react-doctor/click-events-have-key-events,react-doctor/no-static-element-interactions,react-doctor/no-noninteractive-element-interactions */}
     <aside
+      data-sidebar
       onClick={() => setFocusArea('list')}
       className={cn(
         'flex h-full w-80 flex-col border-r border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900',
@@ -451,7 +452,8 @@ export function Sidebar({ className }: SidebarProps) {
       <MigrationBanner />
 
       {/* Conversation List: at least 12rem high, about two rows. */}
-      <ScrollArea className="min-h-48 flex-1">
+      {/* Radix wraps the content in a display:table box, which a long title makes wider than the sidebar. */}
+      <ScrollArea className="min-h-48 flex-1 [&>div>div]:!block">
         <ConversationList
           onShowAllProjects={() => setListProjectFilter({})}
           onShowOlder={() => setListRecentOnly(false)}

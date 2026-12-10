@@ -96,14 +96,18 @@ interface StepNodeProps {
 export const StepNode = memo(function StepNode({ step: s, rank, x, y, onOpen }: StepNodeProps) {
   const error = s.is_error === true ? 'error' : s.is_error === null ? 'no error reported' : null
   const name = s.batch_size != null ? `${s.name} ×${s.batch_size}` : s.name
-  const rest = [s.target, error, formatDuration(s.elapsed_ms)].filter(Boolean).join(' · ')
+  const facts = [error, formatDuration(s.elapsed_ms)].filter(Boolean).join(' · ')
+  // The linked agent's id shows only where there is no description; the accessible name always has it.
+  const summary = s.input_summary ?? s.target
+  const label = `Call ${s.position + 1}: ${[name, s.input_summary, s.target, facts].filter(Boolean).join(' · ')}`
   return (
     <button
       type="button"
       data-testid="agent-graph-step"
       data-rank={rank}
       data-tool-use-id={s.tool_use_id}
-      aria-label={`Call ${s.position + 1}: ${[name, s.input_summary, rest].filter(Boolean).join(' · ')}`}
+      aria-label={label}
+      title={label}
       className={`absolute flex items-center gap-1 overflow-hidden whitespace-nowrap rounded border bg-white px-2 text-left font-mono text-xs hover:bg-zinc-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 ${
         s.is_error === true ? 'border-red-400 text-red-700 dark:text-red-400' : 'border-zinc-300 dark:border-zinc-700'
       }`}
@@ -111,8 +115,13 @@ export const StepNode = memo(function StepNode({ step: s, rank, x, y, onOpen }: 
       onClick={() => onOpen(stepHref(s))}
     >
       <span className="shrink-0 font-medium">{name}</span>
-      {s.input_summary && <span className="truncate">{s.input_summary}</span>}
-      {rest && <span className="shrink-0 text-zinc-500">{rest}</span>}
+      {/* The description keeps half of the box, or its whole text (a fixed-width font) when that is shorter. */}
+      {summary && (
+        <span className="shrink-[999] truncate" style={{ minWidth: `min(50%, ${summary.length}ch)` }}>
+          {summary}
+        </span>
+      )}
+      {facts && <span className="min-w-0 truncate text-zinc-500">{facts}</span>}
     </button>
   )
 })

@@ -140,10 +140,21 @@ export const AgentGraph = memo(function AgentGraph({ graph, focus, showSubagents
   const navigate = useNavigate()
   const openHref = useCallback((href: string) => navigate(href), [navigate])
 
+  // An anchor that comes back (the session, after a focus) keeps its zoom and pan, also when its
+  // calls load late, until the user changes a fold or a switch.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a new object for each change of these.
+  const change = useMemo(() => ({}), [view.toggled, view.calls, showSubagents, showToolCalls])
+  const [trip, setTrip] = useState<{ anchor: string; seen: string[]; back: object | null }>({ anchor, seen: [anchor], back: null })
+  if (trip.anchor !== anchor) {
+    const back = trip.seen.includes(anchor)
+    setTrip({ anchor, seen: back ? trip.seen : [...trip.seen, anchor], back: back ? change : null })
+  }
+  const keepView = trip.back === change
+
   // After the pane's fit (which scrolls to the top left), bring the selected node into view.
   useEffect(() => {
-    document.getElementById(nodeDomId(view.selected))?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [laid, view.selected])
+    if (!keepView) document.getElementById(nodeDomId(view.selected))?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [laid, view.selected, keepView])
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const key = (e.target as HTMLElement).closest<HTMLElement>('[data-testid="agent-graph-node"]')?.dataset.nodeId
@@ -187,7 +198,7 @@ export const AgentGraph = memo(function AgentGraph({ graph, focus, showSubagents
       {(showSubagents || callsTarget) && !unknownFocus && (
         // The keys of the nodes; Enter on a node opens it (G8, R20).
         <div role="group" aria-label="Subagent graph" className="h-[60vh] min-h-64 rounded border border-zinc-200 dark:border-zinc-800" onKeyDown={onKeyDown}>
-          <ZoomPanPane width={laid.width} height={laid.height} testId="agent-graph-pane">
+          <ZoomPanPane width={laid.width} height={laid.height} testId="agent-graph-pane" drawing={anchor} keepView={keepView}>
             {({ scale, guardClick }) => (
               <div style={{ width: laid.width * scale, height: laid.height * scale }} className="relative">
                 <div

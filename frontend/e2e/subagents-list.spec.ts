@@ -59,9 +59,7 @@ test.describe('H4: the badge of a list row', () => {
     await expect(graphNode(page, aid(300, 1))).toBeVisible()
   })
 
-  // Product bug: the facts of a row do not shrink or wrap, so the row of a session with a state chip is
-  // wider than the sidebar (320 px), and the list cuts the badge off.
-  test.fail('the whole badge shows inside the list', async ({ page }) => {
+  test('the whole badge shows inside the list', async ({ page }) => {
     await goto(page, '/conversations?title=*e2eblocks*&filterMode=glob')
     await expect(badge(page)).toHaveCount(1)
     const { right, edge } = await badge(page).evaluate((el) => ({
@@ -212,9 +210,7 @@ test.describe('H11: the list scope', () => {
     await expectPath(page, `/conversations/${NEW}/agents/${aid(304, 1)}`)
   })
 
-  // Product bug: on this page focusArea is still "list", so the global Enter (useKeyboardShortcuts) opens the
-  // Conversation List's selected conversation, whatever control has the keyboard focus.
-  test.fail('Enter on a session row expands it', async ({ page }) => {
+  test('Enter on a session row expands it', async ({ page }) => {
     await openTab(page, '&title=*e2elist*&filterMode=glob')
     await page.locator(`[data-testid="list-activity-session"][data-uuid="${OLD}"]`).press('Enter')
     await expect(page.getByTestId('list-activity-expanded')).toHaveAttribute('data-uuid', OLD)

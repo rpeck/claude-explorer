@@ -3,7 +3,8 @@
  * It fits the pane at first, within [GRAPH_MIN_SCALE, 1], so labels stay
  * readable; below that the pane scrolls. "+", "−", and "Fit" zoom, and a drag
  * scrolls. Taken out of the Messages Graph (issue #46, P1-14) for the
- * Subagents Graph; the Messages Graph behaves as before.
+ * Subagents Graph; the Messages Graph behaves as before. It fits again
+ * when the drawing changes size; `keepView` prevents that after a focus.
  *
  * `children` gets the scale and `guardClick`, which drops a click that ends
  * a drag of more than 3 px.
@@ -20,26 +21,46 @@ interface ZoomPanPaneProps {
   width: number
   height: number
   testId?: string
+  /** What the pane draws: each drawing has its own zoom and pan. */
+  drawing?: string
+  /** The drawing is one that comes back: give it its zoom and pan again, and do not fit it. */
+  keepView?: boolean
   children: (view: ZoomPanView) => ReactNode
 }
 
 const BTN =
   'h-6 min-w-6 rounded border border-zinc-300 bg-white px-1.5 text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800'
 
-export function ZoomPanPane({ width, height, testId, children }: ZoomPanPaneProps) {
+export function ZoomPanPane({ width, height, testId, drawing = '', keepView = false, children }: ZoomPanPaneProps) {
   const boxRef = useRef<HTMLDivElement>(null)
-  const [scale, setScale] = useState(1)
+  const [scales, setScales] = useState<Record<string, number>>({})
+  const scale = scales[drawing] ?? 1
+  const pans = useRef(new Map<string, { left: number; top: number }>())
+  const shown = useRef(drawing)
   const fit = useCallback(() => {
     const box = boxRef.current
     const w = box?.clientWidth || width
     const h = box?.clientHeight || height
-    setScale(Math.min(1, Math.max(GRAPH_MIN_SCALE, Math.min(w / width, h / height))))
+    const fitted = Math.min(1, Math.max(GRAPH_MIN_SCALE, Math.min(w / width, h / height)))
+    setScales((all) => ({ ...all, [drawing]: fitted }))
+    pans.current.set(drawing, { left: 0, top: 0 })
     box?.scrollTo?.(0, 0) // jsdom has no Element.scrollTo
-  }, [width, height])
+  }, [width, height, drawing])
   useLayoutEffect(() => {
-    fit()
-  }, [fit])
-  const zoom = (f: number) => setScale((s) => Math.min(GRAPH_ZOOM_MAX, Math.max(GRAPH_ZOOM_MIN, s * f)))
+    const box = boxRef.current
+    const pan = pans.current.get(drawing)
+    if (!keepView || !pan) fit()
+    else if (box && shown.current !== drawing) {
+      box.scrollLeft = pan.left
+      box.scrollTop = pan.top
+    }
+    shown.current = drawing
+  }, [fit, drawing, keepView])
+  const zoom = (f: number) =>
+    setScales((all) => ({ ...all, [drawing]: Math.min(GRAPH_ZOOM_MAX, Math.max(GRAPH_ZOOM_MIN, (all[drawing] ?? 1) * f)) }))
+  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    pans.current.set(drawing, { left: e.currentTarget.scrollLeft, top: e.currentTarget.scrollTop })
+  }
 
   // A drag scrolls the pane. A drag of more than 3 px is no click.
   const drag = useRef<{ px: number; py: number; left: number; top: number } | null>(null)
@@ -83,6 +104,7 @@ export function ZoomPanPane({ width, height, testId, children }: ZoomPanPaneProp
       <div
         ref={boxRef}
         className="h-full cursor-grab select-none overflow-auto active:cursor-grabbing"
+        onScroll={onScroll}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
