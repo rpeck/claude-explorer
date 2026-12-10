@@ -14,7 +14,7 @@
  *   chain that runs in a cycle gets no topology link (models.md §4.9), so it
  *   goes to "Unlinked" in both views. Its own children stay under it.
  */
-import type { InvocationUsage, SubagentGraph, SubagentNode, WorkflowNode } from '@/lib/types'
+import type { InvocationUsage, SubagentEdge, SubagentGraph, SubagentNode, WorkflowNode } from '@/lib/types'
 import { usageParts } from '@/components/message/blocks/agentFormat'
 
 export const UNLINKED = 'group:unlinked'
@@ -102,6 +102,42 @@ export function buildTreeModel(graph: SubagentGraph): TreeModel {
   }
   const internalOnly = graph.agents.length > 0 && graph.workflows.length === 0 && internal.length === graph.agents.length
   return { root, entries, children, parent, groups, internalOnly }
+}
+
+/**
+ * The answer of a graph request, plus what the session's copy (`known`) has
+ * and the answer lacks. Each `?resolve=` answer holds only the calls of the
+ * transcripts that it read, so without this, opening one agent would undo the
+ * links of another. The answer of a plain request places the nodes; after
+ * that, a `?resolve=` answer moves none. The other sources answer every
+ * request with the same graph.
+ */
+export function addKnown(answer: SubagentGraph, known: SubagentGraph | undefined, resolved: boolean): SubagentGraph {
+  if (!known || answer.source !== 'CLAUDE_CODE') return answer
+  const ids = new Set(answer.agents.map((n) => n.id))
+  const old = new Map(known.agents.map((n) => [n.id, n]))
+  const agents = answer.agents.map((n) => {
+    const o = old.get(n.id)
+    const more = o && (o.invocations.length > n.invocations.length || (o.evidence === 'complete' && n.evidence === 'partial'))
+    return more ? o : n
+  })
+  // A ghost that only another agent's transcript names.
+  agents.push(...known.agents.filter((n) => n.kind === 'ghost' && !ids.has(n.id)))
+  const runs = new Map(known.workflows.map((w) => [w.run_id, w]))
+  const workflows = answer.workflows.map((w) => (w.tool_use_id ? w : (runs.get(w.run_id) ?? w)))
+
+  const place = new Map<string, SubagentEdge>() // one topology edge per node: the last one wins
+  const drawn = new Map<string, SubagentEdge>()
+  for (const e of (resolved ? [answer, known] : [known, answer]).flatMap((g) => g.edges)) {
+    const prev = place.get(e.target)
+    if (!TOPOLOGY.has(e.kind)) drawn.set([e.kind, e.source, e.target, e.tool_use_id].join(' '), e)
+    else if (!(prev?.source === e.source && prev.tool_use_id && !e.tool_use_id)) place.set(e.target, e)
+  }
+  // The backend's order (agents by id, then the workflow runs), so the rows do not depend on the order of the answers.
+  const isAgent = new Set(agents.filter((n) => n.kind !== 'workflow').map((n) => n.id))
+  const rank = (e: SubagentEdge) => (isAgent.has(e.target) ? e.target : '~')
+  const places = [...place.values()].sort((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0))
+  return { ...answer, agents, workflows, edges: [...places, ...drawn.values()] }
 }
 
 /** A node or a workflow run can be the focus; the session and the groups cannot. */

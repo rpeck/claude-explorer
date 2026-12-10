@@ -73,7 +73,7 @@ def test_nested_agent_is_partial_until_its_caller_is_read(monkeypatch: pytest.Mo
     g = build_graph(sf)
     assert not any(f"agent-{parent}.jsonl" in p for p in opened)
     assert (node(g, child).evidence, node(g, child).link_quality) == ("partial", "unresolved")
-    assert child not in spawned(g)
+    assert spawned(g)[child] == (parent, None)  # the meta names the parent (P1-33)
     g = resolve(sf, child)
     n = node(g, child)
     assert (n.evidence, n.link_quality, n.caller_kind, n.caller_id) == ("complete", "exact", "agent", parent)
