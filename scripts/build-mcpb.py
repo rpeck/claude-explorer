@@ -62,6 +62,9 @@ DYNAMIC_IMPORT_MODULES: tuple[str, ...] = (
     "backend.cowork_reader",
     "backend.summary_cache",
     "backend.search_index",
+    # The internal runs of a session (issue #46): ``store.subagent_graph``.
+    "backend.cc_subagent_graph",
+    "backend.cc_subagent_enrich",
 )
 
 # External deps the MCP code path actually uses. Asserted at build time

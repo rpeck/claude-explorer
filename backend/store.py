@@ -1592,8 +1592,8 @@ class ConversationStore:
         ``internal=True`` is the agent route's and the export's view (issue #46,
         P1-13): internal runs open too (``is_internal``, the kind as the title),
         a ghost of the graph opens with ``transcript_state: "missing"`` and no
-        messages, and the detail carries the graph node's invocations. MCP keeps
-        the default until it follows the toggle (P1-28b).
+        messages, and the detail carries the graph node's invocations. MCP passes
+        it only for an internal run, while the toggle is on (P1-28b).
         """
         clear_label_memo()
         found = self.find_agent(uuid, agent_id, internal=internal)
