@@ -1596,7 +1596,39 @@ state chip and the Activity page answer that without opening each session.
       Home/End, Right unfolds, Left folds or goes to the parent, Esc leaves
       focus); Enter opens.
     - Code: `AgentGraph.tsx`, `AgentGraphSteps.tsx`, `agentGraphModel.ts`.
-  - **List scope, "This session" and "This list":** (P1-21, to be written.)
+  - **List scope, "This session" and "This list":** without a center, or
+    with `scope=list`, the tab shows the subagents of the Conversation
+    List's sessions: the rows that the sidebar's filters show, in its order,
+    with its folder headers when it groups (collapsed folders still count).
+    No exception for the open conversation: a center that the filters hide
+    is no row, and "This session is hidden by the Conversation List
+    filters" says so.
+    - **Scope switch:** "This session" and "This list", first in the
+      controls, also while the session scope loads. "This session" is
+      disabled without a center ("Open a conversation to see its session").
+      "This list" keeps the center and drops `focus`; each switch pushes a
+      history entry.
+    - **Totals** for the whole filtered list, from the list data: sessions,
+      sessions with subagent transcripts, subagents, and internal runs. An
+      unknown count (Cowork) makes its sum "at least N"; a Desktop chat
+      counts 0. When every count is 0: "No subagent transcripts or internal
+      runs reported in these N sessions. Expand a session to inspect its
+      activity."
+    - **Rows:** pages of 50 sessions ("Earlier", "Later"). A row shows the
+      name, its two counts ("—" when unknown), and its last activity; a
+      session with 0 counts is still a row. The Tree (the default here)
+      draws rows; the Graph draws one box per session.
+    - **Expand:** a click expands one session and collapses the one before.
+      Only the expanded session loads its graph: opening the scope loads
+      none, and a cached graph loads none. It shows that session's Tree or
+      Graph with the same switches (a session with more than 50 agents
+      opens in the Tree). A Desktop row shows "Activity is not available
+      for this source". A session that leaves the page or the filters
+      collapses. "Focus" opens the session scope, focused on the node.
+    - **Empty list:** the Conversation List's empty texts and clear actions
+      ("Clear active filter", "Show all projects", "Show older sessions").
+    - Code: `ListActivityView.tsx`; the empty state is `ListEmptyState` in
+      `ConversationList.tsx`.
 - Code: `frontend/src/lib/activityUrl.ts` (the URL), `ActivityPage.tsx`.
 - **Code Mode tab:** the Code Mode runs of the center session, each with its
   data-flow diagram (§18). A click opens the run in the conversation. Without
