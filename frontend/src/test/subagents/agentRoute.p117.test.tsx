@@ -289,10 +289,10 @@ describe('Fork and continuation links (FK5)', () => {
     expect(screen.queryByText('Forks and subagents:')).toBeNull()
   })
 
-  it('without fork_of and forks (before P1-29), the old Codex rows keep the links', () => {
+  it('without fork_of and forks, a Codex thread shows no old rows either (P1-29 removed them)', () => {
     header(detail({ source: 'CODEX', parent_uuid: SRC, child_uuids: [FORK] }))
-    expect(screen.getByTestId('codex-parent-row')).toBeInTheDocument()
-    expect(screen.getByTestId('codex-children-row')).toBeInTheDocument()
+    expect(screen.queryByText('Parent:')).toBeNull()
+    expect(screen.queryByText('Forks and subagents:')).toBeNull()
   })
 })
 
