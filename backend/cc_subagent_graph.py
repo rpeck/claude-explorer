@@ -31,6 +31,10 @@ An agent whose ``parentAgentId`` names an agent of the session always sits
 under it: a ``spawned`` edge, without a ``tool_use_id`` while no call is
 linked. :func:`resolve` adds links; it moves or drops none of
 :func:`build_graph`'s.
+
+A transcript is read once while its file stays the same (P1-34): its compact
+facts (:func:`_extract`) stay in a cache bounded by bytes. The message reader's
+own read of the file fills it (:func:`read_rows`).
 """
 
 from __future__ import annotations
@@ -39,8 +43,9 @@ import hashlib
 import re
 import sys
 import threading
+import time
 from collections import OrderedDict
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -51,9 +56,11 @@ import orjson
 from . import cc_subagents, cc_task_notification, fork_links, models
 from .cc_subagents import (
     AgentFile,
+    Fingerprint,
     discover_session_files,
     evidence_revision,
     is_valid_agent_id,
+    stable_fingerprint,
 )
 from .cc_task_notification import parse_task_notification
 from .long_paths import fs_path
@@ -88,19 +95,15 @@ class _Call:
 class _Transcript:
     owner: str
     calls: list[_Call] = field(default_factory=list)
-    #: ``tool_use_id -> (toolUseResult, is_error)``.
+    #: ``tool_use_id -> (the kept keys of its toolUseResult, is_error)``.
     results: dict[str, tuple[Any, bool]] = field(default_factory=dict)
     #: ``(row uuid, raw text)`` of user rows that may be ``<task-notification>`` rows, in order.
     notes: list[tuple[Any, str]] = field(default_factory=list)
-    #: ``type: progress`` rows with ``data.type == "agent_progress"``.
-    progress: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
 class _Built:
     graph: SubagentGraph
-    #: Ghost id -> its verified progress records (old plan C2).
-    progress: dict[str, list[dict[str, Any]]]
     #: What the enrichment reads (``cc_subagent_enrich``): the read transcripts by owner,
     #: the paired results, the node id -> linked call, and the discovered agents.
     loaded: dict[str, _Transcript] = field(default_factory=dict)
@@ -111,6 +114,9 @@ class _Built:
 
 def _diag(code: str, detail: str, node_id: str | None = None) -> SubagentDiagnostic:
     return SubagentDiagnostic(code=code, detail=detail, node_id=node_id)
+
+
+_UNREADABLE = " cannot be read"
 
 
 def _rows(path: Path, diags: list[SubagentDiagnostic], name: str, *, until_user: bool = False):
@@ -133,7 +139,7 @@ def _rows(path: Path, diags: list[SubagentDiagnostic], name: str, *, until_user:
                 if until_user and row.get("type") == "user":
                     return
     except OSError:
-        diags.append(_diag("parse_failure", f"{name} cannot be read"))
+        diags.append(_diag("parse_failure", name + _UNREADABLE))
         return
     finally:
         if bad:
@@ -152,9 +158,39 @@ def _user_text(row: dict[str, Any]) -> str | None:
     return None
 
 
-def _load(path: Path, owner: str, diags: list[SubagentDiagnostic], name: str) -> _Transcript:
-    t = _Transcript(owner)
-    for row in _rows(path, diags, name):
+def content_text(content: Any) -> str | None:
+    """The joined text blocks of a result's ``content``."""
+    if isinstance(content, str):
+        return content.strip() or None
+    if not isinstance(content, list):
+        return None
+    texts = [b["text"] for b in content if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)]
+    return "\n".join(texts).strip() or None
+
+
+#: The calls whose input and report the views read. Any other call can only be linked
+#: (a meta names it): its id and how it ended are enough.
+_LINK_TOOLS = (*AGENT_TOOLS, "Workflow", "SendMessage")
+_INPUT_KEYS = ("prompt", "subagent_type", "description", "run_in_background", "to", "workflow")
+_RESULT_KEYS = ("status", "isAsync", "wasInterrupted", "totalTokens", "totalToolUseCount", "totalDurationMs",
+                "agentId", "runId", "agentType")
+
+
+def _scalars(obj: Any, keys: Sequence[str]) -> dict[str, Any]:
+    return {k: obj[k] for k in keys if isinstance(obj.get(k), (str, int, float))} if isinstance(obj, dict) else {}
+
+
+def _extract(rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    """What the graph and the enrichment read of a transcript, as plain JSON.
+
+    Compact: a ``toolUseResult`` can hold a whole file. Only the keys that a
+    view reads stay, and of an agent call's result also the report text.
+    """
+    calls: list[tuple[str, str, dict[str, Any], Any]] = []
+    results: dict[str, tuple[dict[str, Any] | None, bool]] = {}
+    notes: list[tuple[Any, str]] = []
+    names: dict[str, str] = {}
+    for row in rows:
         if row.get("forkedFrom"):
             continue  # a record that /branch copied: its agents live in the source (P1-27)
         kind = row.get("type")
@@ -163,25 +199,120 @@ def _load(path: Path, owner: str, diags: list[SubagentDiagnostic], name: str) ->
         if kind == "assistant" and isinstance(content, list):
             for b in content:
                 if isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("id"), str) and b["id"]:
-                    inp = b.get("input")
-                    t.calls.append(_Call(b["id"], str(b.get("name") or ""), inp if isinstance(inp, dict) else {},
-                                         owner, row.get("uuid")))
+                    name = names[b["id"]] = str(b.get("name") or "")
+                    keys = _INPUT_KEYS if name in _LINK_TOOLS else ("run_in_background",)
+                    calls.append((b["id"], name, _scalars(b.get("input"), keys), row.get("uuid")))
         elif kind == "user":
-            results = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_result"] \
+            found = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_result"] \
                 if isinstance(content, list) else []
-            for b in results:
+            for b in found:
                 tid = b.get("tool_use_id")
                 if isinstance(tid, str) and tid:
                     # One toolUseResult per row: it belongs to a row's only result.
-                    t.results[tid] = (row.get("toolUseResult") if len(results) == 1 else None, b.get("is_error") is True)
-            text = None if results else _user_text(row)
-            if text is not None:
-                t.notes.append((row.get("uuid"), text))
-        elif kind == "progress":
-            data = row.get("data")
-            if isinstance(data, dict) and data.get("type") == "agent_progress":
-                t.progress.append(row)
-    return t
+                    tur = row.get("toolUseResult") if len(found) == 1 else None
+                    kept = _scalars(tur, _RESULT_KEYS)
+                    # A result with no call before it (its name is not known) keeps its text.
+                    if isinstance(tur, dict) and names.get(tid, "Agent") in _LINK_TOOLS:
+                        kept["content"] = content_text(tur.get("content"))
+                    results[tid] = (kept or None, b.get("is_error") is True)
+            text = None if found else _user_text(row)
+            if text is not None and len(text) <= cc_task_notification.MAX_NOTIFICATION_CHARS \
+                    and text.lstrip().startswith("<task-notification>"):
+                notes.append((row.get("uuid"), text))
+    return {"calls": calls, "results": results, "notes": notes}
+
+
+#: ``path -> (stamp, the JSON of its facts)``; over the bound, the least recently used go first.
+_FACTS: OrderedDict[str, tuple[str, bytes]] = OrderedDict()
+_FACTS_MAX_BYTES = 32 * 1024 * 1024
+_FACTS_LOCK = threading.Lock()
+#: Also in the summary cache, for a new process: the facts of a file that is slow to read and
+#: probably not a live session (a live one changes again at once).
+_STORE_MIN_BYTES = 4 * 1024 * 1024
+_STORE_MIN_AGE_NS = 600 * 1_000_000_000
+#: One reader of a file at a time, so concurrent requests share its read. The files share a few locks.
+_READ_LOCKS = [threading.RLock() for _ in range(32)]
+
+
+def read_lock(path: Path) -> threading.RLock:
+    return _READ_LOCKS[hash(str(path)) % len(_READ_LOCKS)]
+
+
+def _remember(path: Path, stamp: str, facts: bytes) -> None:
+    with _FACTS_LOCK:
+        _FACTS.pop(str(path), None)
+        _FACTS[str(path)] = (stamp, facts)
+        size = sum(len(f) for _, f in _FACTS.values())
+        while size > _FACTS_MAX_BYTES:
+            size -= len(_FACTS.popitem(last=False)[1][1])
+
+
+def _kept_facts(path: Path, fp: Fingerprint | None) -> bytes | None:
+    """The facts of the file as ``fp`` saw it: from memory, else from the summary cache."""
+    if fp is None:
+        return None
+    stamp = f"{_CODE}:{fp}"
+    with _FACTS_LOCK:
+        hit = _FACTS.get(str(path))
+        if hit is not None and hit[0] == stamp:
+            _FACTS.move_to_end(str(path))
+            return hit[1]
+    cache = cc_subagents._cache() if fp[2] >= _STORE_MIN_BYTES else None
+    stored = cache.get_entries("facts", [str(path)]).get(str(path)) if cache is not None else None
+    if stored is None or stored[0] != stamp:
+        return None
+    _remember(path, stamp, stored[1])
+    return stored[1]
+
+
+def _keep_facts(path: Path, fp: Fingerprint | None, rows: Iterable[dict[str, Any]],
+                problems: list[SubagentDiagnostic]) -> bytes:
+    """The facts of ``rows``, kept under ``fp`` (:func:`stable_fingerprint` before the read).
+
+    ``problems``: what :func:`_rows` says of the read, complete when ``rows`` ends.
+    """
+    extracted = _extract(rows)
+    details = [d.detail for d in problems]
+    facts = orjson.dumps({**extracted, "problems": details})
+    if fp is not None and _UNREADABLE not in details:
+        stamp = f"{_CODE}:{fp}"
+        _remember(path, stamp, facts)
+        if fp[2] >= _STORE_MIN_BYTES and time.time_ns() - fp[1] > _STORE_MIN_AGE_NS:
+            cache = cc_subagents._cache()
+            if cache is not None:
+                cache.put_entries("facts", {str(path): (stamp, facts)})
+    return facts
+
+
+def read_rows(path: Path) -> list[dict[str, Any]]:
+    """The rows of a transcript for the message reader. What the subagent views read of the
+    same rows is kept, so that they do not read the file again."""
+    fp = stable_fingerprint(path)
+    problems: list[SubagentDiagnostic] = []
+    rows = list(_rows(path, problems, ""))
+    if fp is None:
+        return rows
+    if _kept_facts(path, fp) is None:
+        _keep_facts(path, fp, rows, problems)
+    if not path.name.startswith("agent-"):
+        fork_links.keep_evidence(path, fp, rows)
+        cc_subagents.keep_session_cwd(path, fp, rows)
+    return rows
+
+
+def _load(path: Path, owner: str, diags: list[SubagentDiagnostic], name: str) -> _Transcript:
+    """The facts of one transcript."""
+    with read_lock(path):
+        fp = stable_fingerprint(path)
+        kept = _kept_facts(path, fp)
+        if kept is None:
+            problems: list[SubagentDiagnostic] = []
+            kept = _keep_facts(path, fp, _rows(path, problems, ""), problems)
+    facts = orjson.loads(kept)
+    diags += [_diag("parse_failure", name + p) for p in facts["problems"]]
+    return _Transcript(owner, [_Call(i, n, inp, owner, uuid) for i, n, inp, uuid in facts["calls"]],
+                       {i: (tur, err) for i, (tur, err) in facts["results"].items()},
+                       [(uuid, text) for uuid, text in facts["notes"]])
 
 
 def _first_prompt(agent: AgentFile, diags: list[SubagentDiagnostic]) -> str | None:
@@ -477,31 +608,9 @@ def _build(session_file: Path, focus: str | None = None, copies: Sequence[Path] 
                               message_uuid=c.message_uuid) if (c := link.get(i)) else
                  SubagentEdge(kind="spawned", source=under[i], target=i) for i in sorted({*link, *under})]
 
-    # Progress rows count only for a ghost, and only with its identity and its call (C2).
-    progress: dict[str, list[dict[str, Any]]] = {}
-    for g in ghosts:
-        call = link.get(g)
-        if call is None:
-            continue
-        seen: set[str] = set()
-        for row in loaded[call.owner].progress:
-            data = row["data"]
-            if data.get("agentId") != g or row.get("parentToolUseID") != call.tool_use_id:
-                continue
-            msg = data.get("message") if isinstance(data.get("message"), dict) else {}
-            key = msg.get("uuid") or row.get("toolUseID") or row.get("uuid")
-            if not isinstance(key, str) or key in seen:
-                continue
-            seen.add(key)
-            progress.setdefault(g, []).append({
-                "locator": TranscriptLocator(session_uuid=root, agent_id=None if call.owner == root else call.owner,
-                                             message_uuid=row.get("uuid")),
-                "message": msg,
-            })
-
     graph = SubagentGraph(session_uuid=root, source="CLAUDE_CODE", agents=list(nodes.values()),
                           workflows=workflows, edges=edges, diagnostics=diags)
-    return _Built(graph, progress, loaded, results, link, by_id)
+    return _Built(graph, loaded, results, link, by_id)
 
 
 def _str(value: Any) -> str | None:
@@ -612,12 +721,40 @@ _RESOLVED_MAX = 32
 _RESOLVED_LOCK = threading.Lock()
 
 
-def ghost_progress(session_file: Path, agent_id: str) -> list[dict[str, Any]]:
+def ghost_progress(session_file: Path, agent_id: str, built: _Built | None = None) -> list[dict[str, Any]]:
     """A ghost's legacy ``agent_progress`` records, deduplicated, with their parent locators.
 
     Empty for an agent with a transcript: its own file is the source (C2).
     Each item: ``{"locator": TranscriptLocator, "message": <the progress message>}``.
+    ``built``: the :func:`_build` with this focus, if the caller has it. The records can
+    be large and only a ghost needs them, so this reads the caller's transcript for them.
     """
     if not is_valid_agent_id(agent_id):
         return []
-    return _build(session_file, agent_id).progress.get(agent_id, [])
+    built = built or _build(session_file, agent_id)
+    call = built.links.get(agent_id)
+    if call is None or agent_id in built.files:
+        return []
+    in_root = call.owner == session_file.stem
+    path = session_file if in_root else built.files[call.owner].path
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in _rows(path, [], path.name):
+        data = row.get("data")
+        if row.get("forkedFrom") or row.get("type") != "progress" or not isinstance(data, dict):
+            continue
+        # A record counts only with the ghost's identity and its call (C2).
+        if data.get("type") != "agent_progress" or data.get("agentId") != agent_id \
+                or row.get("parentToolUseID") != call.tool_use_id:
+            continue
+        msg = data.get("message") if isinstance(data.get("message"), dict) else {}
+        key = msg.get("uuid") or row.get("toolUseID") or row.get("uuid")
+        if not isinstance(key, str) or key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            "locator": TranscriptLocator(session_uuid=session_file.stem, agent_id=None if in_root else call.owner,
+                                         message_uuid=row.get("uuid")),
+            "message": msg,
+        })
+    return out

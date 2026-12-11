@@ -10,11 +10,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from . import long_paths, session_state
+from . import (
+    cc_subagent_graph,  # noqa: F401  (``_load_conversation_cached`` needs it: the MCPB bundle holds top-level imports)
+    long_paths,
+    session_state,
+)
 from .archive_sync import archive_roots, live_first, machine_fields, pick_copies
 from .cc_agent_reader import agent_summaries
 from .cc_peer_messages import compute_links, link_detail_dict, link_detail_model
 from .cc_subagents import (
+    INTERNAL_RUN_PREFIXES,
     AgentFile,
     agent_display_name,
     discover_agents,
@@ -28,6 +33,7 @@ from .cc_subagents import (
 from .claude_code_reader import (
     _load_conversation_cached,
     discover_jsonl_files,
+    find_jsonl_files,
     list_claude_code_conversations,
     # Re-exported so existing tests that patch
     # ``backend.store.read_claude_code_conversation`` keep their
@@ -1357,13 +1363,11 @@ class ConversationStore:
         # session it continues) needed Pass B, which matched on the summary
         # uuid. Pass B and the final scan now only run for a uuid that no
         # file has, and then return 404.
-        cc_files = self._cc_session_files()
-
-        for jsonl_path in cc_files:
-            if jsonl_path.stem == uuid:
-                data = _load_conversation_cached(jsonl_path)
-                if data and data.get("uuid") == uuid:
-                    return data, jsonl_path
+        groups = [find_jsonl_files(r, uuid) for r in (self.claude_dir, *self._cc_archive_roots())]
+        for jsonl_path in pick_copies(groups, key=lambda p: p.stem):
+            data = _load_conversation_cached(jsonl_path)
+            if data and data.get("uuid") == uuid:
+                return data, jsonl_path
 
         # Pass B: scan via summary cache (warm: in-memory bulk SELECT;
         # cold: misses repopulate as a side effect — acceptable since
@@ -1371,6 +1375,7 @@ class ConversationStore:
         from .cc_jsonl_io import read_conversation_summary_fast
         from .summary_cache import get_summary_cache
 
+        cc_files = self._cc_session_files()
         summary_cache = get_summary_cache()
         stat_index: dict[Path, Any] = {}
         for p in cc_files:
@@ -1579,7 +1584,7 @@ class ConversationStore:
         """Every file of the session ``uuid``: the shown one (live, else the copy that
         the list shows), then the other copies. A comparison, never a built path."""
         roots = (self.claude_dir, *self._cc_archive_roots())
-        groups = [[p for p in discover_jsonl_files(r) if p.stem == uuid] for r in roots]
+        groups = [find_jsonl_files(r, uuid) for r in roots]
         shown = pick_copies(groups, key=lambda p: p.stem)
         return [*shown, *(p for g in groups for p in g if p not in shown)]
 
@@ -1707,7 +1712,8 @@ class ConversationStore:
         path = Path(file_path)
         try:
             if source == "CLAUDE_CODE":
-                if agent_id and self._agent_of(session_files, agent_id, internal=False) is None:
+                # A detail of an agent exists only if discovery found the agent.
+                if agent_id and (not session_files or agent_id.startswith(INTERNAL_RUN_PREFIXES)):
                     return detail
                 session_file, *copies = session_files or [path]
                 revision = evidence_revision(session_file, *copies)

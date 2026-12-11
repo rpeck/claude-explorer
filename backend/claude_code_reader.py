@@ -14,7 +14,7 @@ Features:
 import logging
 import os
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
@@ -55,6 +55,7 @@ from .cc_jsonl_io import (  # noqa: F401
     DEFAULT_CLAUDE_DIR,
     LOGIC_VERSION,
     discover_jsonl_files,
+    find_jsonl_files,
     parse_jsonl_file,
     read_conversation_summary_fast,
 )
@@ -204,13 +205,16 @@ def _read_summaries_parallel(
     return out
 
 
-def read_claude_code_conversation(jsonl_path: Path) -> dict[str, Any] | None:
+def read_claude_code_conversation(
+    jsonl_path: Path, read: Callable[[Path], list[dict]] | None = None,
+) -> dict[str, Any] | None:
     """Read a single Claude Code conversation from a JSONL file.
 
     Handles Claude Code's streaming format where multiple entries represent
     chunks of the same message. Groups entries by message ID and merges them.
+    ``read`` gives the rows of the file in place of :func:`parse_jsonl_file`.
     """
-    entries = [_local_command_system_row_as_user(e) for e in parse_jsonl_file(jsonl_path)]
+    entries = [_local_command_system_row_as_user(e) for e in (read or parse_jsonl_file)(jsonl_path)]
     if not entries:
         return None
     # Issue #90: one code_run block per Code Mode run, before the grouping.
@@ -324,9 +328,20 @@ def read_claude_code_conversation(jsonl_path: Path) -> dict[str, Any] | None:
 
 
 def _load_conversation_cached(jsonl_path: Path) -> dict[str, Any] | None:
-    """Load a full conversation with caching."""
+    """Load a full conversation with caching.
+
+    One read serves the messages and the subagent views (issue #46, P1-34),
+    also for concurrent requests.
+    """
+    # Here, not at the top: the list's worker processes import this module, and not the models.
+    from .cc_subagent_graph import read_lock, read_rows
+
     cache = get_conversation_cache()
-    return cache.get_or_load(jsonl_path, read_claude_code_conversation)
+    data, fresh = cache.get(jsonl_path)
+    if fresh:
+        return data
+    with read_lock(jsonl_path):
+        return cache.get_or_load(jsonl_path, lambda p: read_claude_code_conversation(p, read_rows))
 
 
 def list_claude_code_conversations(
