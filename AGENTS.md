@@ -29,6 +29,7 @@ Read the matching reference before changing a subsystem, including when adding a
 | Capture, fetch, SSE events, remote Cowork, search/index synchronization | [Fetch and search contracts](./docs/development/fetch-and-search.md) |
 | Config loading, writer routes, host/Origin protection, CORS | [Configuration and request security](./docs/development/config-and-security.md) |
 | Archive copy, other machines, cloud-sync gate, Windows long paths | [Archive and machine contracts](./docs/development/archive-and-machines.md) |
+| Subagents (#46) | [Subagent contracts](./docs/development/subagents.md) |
 | Static analysis, security hooks, public pushes | [Pre-push checks and tooling](./docs/development/pre-push.md), [SECURITY.md](./SECURITY.md) |
 | User-reported performance | The three rules below and [testing/backend-contracts.md](./testing/backend-contracts.md) §5.14 |
 
@@ -36,7 +37,7 @@ Read the matching reference before changing a subsystem, including when adding a
 
 The search-typing-lag investigation established these three invariants. Evidence: [postmortem](./PLANS/POSTMORTEM-search-typing-lag-2026-05-22.md). Protocol: [testing/backend-contracts.md](./testing/backend-contracts.md) §5.14.
 
-1. **No `useContext()` of a churning provider in any list-rendered component (N ≥ 100 rows).** Known churning providers are `SettingsContext`, `SearchPanelContext` and `BookmarksContext`: their value identity changes on keystrokes, toggles or navigation. Context subscriptions bypass `React.memo`. The list-owning parent (`ConversationPage`) reads context once and threads relevant fields as props. Exceptions: dispatch-only contexts with stable function identity and configuration contexts stabilized with `useMemo([])`. React Doctor does not detect this invariant; review it manually.
+1. **No `useContext()` of a churning provider in any list-rendered component (N ≥ 100 rows).** Known churning providers are `SettingsContext`, `SearchPanelContext`, `BookmarksContext` and `useConversationListView`: their value identity changes on keystrokes, toggles or navigation. Context subscriptions bypass `React.memo`. The list-owning parent (`ConversationPage`) reads context once and threads relevant fields as props. Exceptions: dispatch-only contexts with stable function identity and configuration contexts stabilized with `useMemo([])`. React Doctor does not detect this invariant; review it manually.
 2. **Memoize every `<Provider value={{...}}>` with `useMemo` and an explicit dependency list.** Inline objects change identity on every render and notify all subscribers. Follow `SearchPanelContext.tsx` and `SettingsContext.tsx`.
 3. **For any user-reported "feels slow", the branch's first commit is a measurement commit.** Record one number from PerformanceObserver Long Task total or cProfile wall time on the real corpus, rather than a small synthetic corpus. Every subsequent commit must move that number or be reverted. A re-report after a shipped fix falsifies the diagnosis: re-instrument before adding another fix in the suspected layer. Instrumentation lives in §5.14.
 
@@ -65,9 +66,9 @@ These apply even when the change appears outside the named subsystem. Read the m
 ### Archive and data files
 
 - Every archive copy goes through `write_gate.run_archive_syncs`: corrupt-config gate, then cloud-sync gate. A new writer into `data_dir` or its siblings checks `cloud_sync_block` too.
-- On Windows, a file operation under the data folder passes its path through `long_paths.fs_path` and lists folders with `long_paths`. Never store or show that form.
+- On Windows, file operations under the data folder go through `long_paths` (`fs_path` and its listers). Never store or show that path form.
 - Derived files carry their format version in their name (`search-index.v<SCHEMA_VERSION>.sqlite`, `cache.v2.db`). Only the server and the watcher remove old ones.
-- Index writes delete a conversation's rows by rowid, never `DELETE FROM messages WHERE conv_uuid = ?`. One drift pass runs at a time.
+- Index writes delete by rowid, never `DELETE FROM messages WHERE conv_uuid = ?`. One drift pass runs at a time.
 
 ### Watcher and launchers
 

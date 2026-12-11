@@ -13,12 +13,15 @@ the drag-drop Claude Desktop extension that wraps `mcp_server.server`'s
    escape hatch for lazy-importing heavy deps like `weasyprint` inside
    `create_pdf`).
 2. Build script copies only the closed-over `.py` files into the
-   bundle, manually appends a small `DYNAMIC_IMPORT_MODULES` list for
-   modules `backend.store` / `backend.search` lazy-import at call time
-   (`backend.cowork_reader`, `backend.summary_cache`,
-   `backend.search_index`). The Codex source (`backend.sources.codex`,
-   `backend.codex.*`, `backend.archive_sync`) needs no entry: the
-   registry imports it eagerly, so the analyzer finds it.
+   bundle. It adds the modules of `DYNAMIC_IMPORT_MODULES`, which the MCP
+   code imports inside a function, so the analyzer cannot see them:
+   - `backend.cowork_reader`, `backend.summary_cache`, `backend.search_index`
+   - `backend.cc_subagent_graph`, `backend.cc_subagent_enrich` (subagents)
+   - `backend.cc_image_cache`, `backend.watcher_status` (images)
+
+   A new import inside a function needs an entry there.
+   `mcp_server/tests/test_subagent_compat.py` fails when one is missing.
+   The Codex source needs none: the registry imports it eagerly.
 3. Writes a stripped `pyproject.toml` with ONLY the deps the MCP
    path uses: the 5 that the analyzer finds (`fastmcp`, `pydantic`,
    `orjson`, `platformdirs`, `portalocker`; the last one is the archive

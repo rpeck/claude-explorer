@@ -28,7 +28,11 @@ The Medium series *Unlocking Your Claude History* explains why this project exis
 - **Message tree visualization** for branched conversations
 - **Bookmarks** (per-message): hover any message and click the star to save it; the **Bookmarks** tab in the right pane lists every saved message, with editable notes and Markdown export
 - **Command palette** (Cmd+K) for quick navigation
-- **Claude Code integration** with project grouping, and subagent transcripts that open and search like a session
+- **Claude Code integration** with project grouping
+- **Subagents** (Claude Code, Codex, and Cowork): see which agent started which, as a tree or a graph, and open and search each agent's transcript (see [Subagents](#subagents))
+- **Messages between sessions:** each message links to the session on the other side, and the Activity page shows them all
+- **Tickets:** one page per GitHub, Linear, or Jira ticket lists every session that worked on it
+- **Two or more machines:** see the sessions of all your computers in one archive (see [Two or more machines](#two-or-more-machines))
 - **Code Mode runs** (Claude Code `REPL` and Codex `exec`): each script shows as one terminal block with its tool calls and what it returned; a **Show Code Mode** toggle hides or shows them in the viewer, search, exports, and the MCP tools
 - **MCP server** exposing your saved sessions to Claude Desktop and Claude Code
 
@@ -215,6 +219,8 @@ Markdown export works with no extra setup. PDF export needs graphics libraries t
   brew install pango cairo libffi
   ```
 
+  On a Mac with an Intel processor, this can take up to an hour, and it can fail. Homebrew stopped its ready-made packages for Intel in September 2026, so it builds each one on your Mac.
+
 - **Ubuntu and Debian:**
 
   ```bash
@@ -250,7 +256,7 @@ Claude Explorer includes an MCP server, so Claude can search and read your histo
 | Start the app | Open **Claude Explorer** from Launchpad, the Start menu, or your app menu. Or run `claude-explorer serve`, then open `http://localhost:8765` |
 | Stop the app | Any platform: click the power button at the bottom of the sidebar, then **Quit**. macOS: or quit **Claude Explorer**. Windows: right-click its notification-area icon, and choose **Quit**. Linux: right-click it in the menu, and choose **Stop Claude Explorer**. In a terminal: press **Ctrl+C** where `serve` runs |
 | Check the watcher | See [Verify it's running](#image-cache-watcher--technical-details) |
-| Upgrade | The four steps below |
+| Upgrade | The steps below |
 | Uninstall | The steps below |
 
 **If another program uses port 8765:**
@@ -279,15 +285,20 @@ First, find out how you installed Claude Explorer. Run `claude-explorer --versio
 #### Upgrade a lasting install
 
 1. Stop the app.
-2. Stop the watcher: `claude-explorer install-watcher --uninstall`
-3. Upgrade: `uv tool upgrade claude-explorer`
-4. Start the watcher again: `claude-explorer install-watcher`
-5. Build the launcher again, so it gets the new version's fixes: `claude-explorer install-app`. It keeps the port that you chose before.
-6. Check the version: `claude-explorer --version`
+2. If you use Claude Explorer from Claude, quit Claude Desktop, and end your open Claude Code sessions.
+3. Stop the watcher: `claude-explorer install-watcher --uninstall`
+4. Upgrade: `uv tool upgrade claude-explorer`
+5. Start the watcher again: `claude-explorer install-watcher`
+6. Build the launcher again, so it gets the new version's fixes: `claude-explorer install-app`. It keeps the port that you chose before.
+7. Check the version: `claude-explorer --version`
+8. If you use the Claude Desktop extension, install the new one. Download the `.mcpb` file from the [latest release](https://github.com/rpeck/claude-explorer/releases/latest), and drag it into Claude Desktop → **Settings** → **Extensions**. Step 4 does not upgrade the extension.
+9. Start Claude Explorer, Claude Desktop, and Claude Code again.
 
-Stop the watcher first. Windows cannot replace files that a running program uses. On every platform, the watcher then restarts on the new version.
+**Why steps 2 and 3:** each open Claude Code session, Claude Desktop, and the watcher run their own copy of Claude Explorer. A copy keeps the old version until it restarts. And Windows cannot replace files that a running program uses.
 
-The first start after some upgrades builds a new search index in the background. This takes a few minutes for a large archive. Until it is done, search works, but it is slower. Claude Explorer removes the old index when it has not changed for 7 days.
+**The first start after some upgrades builds a new search index** in the background. The upgrade to 1.3.0 does. This takes a few minutes for a large archive. Until it is done, search works, but it is slower. Claude Explorer removes the old index when it has not changed for 7 days. For a very large archive, the two indexes together need 2 to 3 GB more disk space during that time.
+
+**The upgrade to 1.3.0 also copies your Claude Code and Cowork sessions into the archive,** so that you keep them when Claude deletes its own files. The copy needs about as much disk space as the sessions themselves.
 
 On Windows on ARM, `uv tool upgrade` keeps the x86_64 Python from your install. You do not need the `--python` option again.
 
@@ -325,6 +336,21 @@ Your downloaded conversations stay in the `.claude-explorer` folder in your home
 
 If you'd rather hack on the project than install it, see [From source (for contributors)](#from-source-for-contributors).
 
+## Subagents
+
+Claude Code, Codex, and Claude Cowork can give parts of a job to other agents. Each of these subagents writes its own transcript, and the answer that you need is often in one of them. Claude Explorer shows which agent did what, and opens each transcript like a session.
+
+- **Find the sessions that used subagents.** In the list, a Claude Code or Codex session shows a robot icon with the number of its subagents. Click it to see them.
+- **See all agents of a session.** The **Subagents** tab of the Activity page shows them as a **Tree** or a **Graph**: which agent started which, what each one had to do, how many tool calls, how much time, and how many tokens it used, and how it ended. Click an agent to read its transcript.
+- **Go from a call to its agent, and back.** In a conversation, turn on **Show Tools**. The call shows the prompt and the result, and **Open agent** opens the transcript. On the agent's page, the links above the title take you back to the call.
+- **Look at many sessions at once.** On the Subagents tab, **This list** shows the sessions that the sidebar shows, with the filters that you set there.
+- **Search.** Search and the MCP tools also find words inside subagent transcripts.
+- **Forks.** When you fork a conversation (`/branch` in Claude Code, or a Codex fork), the **Details** of both conversations link to each other.
+- **Claude Code's own runs.** Claude Code compacts a long conversation in a run of its own. The Subagents tab shows these under **Internal runs**. Search and the MCP tools leave them out. To include them, open **Settings**, and turn on **Include internal runs in search and MCP**.
+- **Claude Explorer keeps them.** It copies the subagent transcripts into your archive too, so they stay when Claude Code deletes its files.
+
+Claude Explorer reads what is on disk. It does not watch an agent while it works. When the files do not say how an agent ended, it shows "launched; completion not observed". Claude Desktop chats have no subagents.
+
 ## Codex sessions
 
 Claude Explorer shows your OpenAI Codex sessions under the **Codex** source. You can search them, export them, and ask the MCP tools about them, as for the other sources.
@@ -333,7 +359,7 @@ Claude Explorer shows your OpenAI Codex sessions under the **Codex** source. You
 - **It keeps a copy.** The watcher, **Refresh**, `claude-explorer fetch`, and each MCP tool call copy every Codex rollout into `~/.claude-explorer/conversations/codex/`. If Codex loses a file, the session stays in Explorer.
 - **It never changes Codex files.** Explorer only reads the Codex home. It does not open a Codex file for writing, and it never starts Codex. If Codex is not installed, nothing happens.
 - **The session id is the Codex thread id.** The header of a Codex session shows the thread ID, the Codex name, and the Codex home, each with a copy button. Run `codex resume <thread id>` to continue the session in Codex.
-- **Preview limits:** this release does not rebuild a history after compaction, a rollback, or a fork with a history base. Such a session shows an "incomplete" notice above its messages.
+- **The whole history shows,** also after a compaction, a rollback, or a fork. If Explorer cannot rebuild a part, for example because the session that a fork started from is missing, a notice above the messages says "incomplete".
 
 ### Cloud-synced data folders
 
@@ -386,9 +412,10 @@ does not configure Claude Code. For Claude Code, run the one command in
 Two non-obvious things to know up front:
 
 - **The extension is read-only for your conversations.** It reads
-  what's already in `~/.claude-explorer/conversations/`. Its only write
-  adds new Codex sessions to that archive copy (see
-  [Codex sessions](#codex-sessions)). It never deletes anything.
+  what's already in `~/.claude-explorer/conversations/`. It only adds
+  copies: new Codex sessions (see [Codex sessions](#codex-sessions)), and
+  the images of the Claude Code sessions that it reads. It never deletes
+  a conversation.
 - **The extension does not download your Claude Desktop conversations.**
   Install the app with the [Quick Start](#quick-start), start it, and
   click **Refresh** once. The extension then reads what the app
@@ -795,7 +822,7 @@ The project ships with a built-in **Model Context Protocol** server that lets Cl
 
 | Tool | Purpose |
 |------|---------|
-| `list_sessions` | Full-text search / list conversation sessions, optionally filtered by source or project. `include_tool_calls` (default false) also searches tool calls and tool output. Set it when the words may be only in command output, a file, or a tool result. |
+| `list_sessions` | Full-text search / list conversation sessions, optionally filtered by source or project. `include_tool_calls` (default false) also searches tool calls and tool output. Set it when the words may be only in command output, a file, or a tool result. A hit inside a subagent names its `agent_id`, which the last three tools take. |
 | `list_projects` | List distinct projects with session counts |
 | `get_session_outline` | Lightweight per-message summaries (cached in SQLite) for a specific session, in pages of up to 500 |
 | `get_messages` | Full message content for specific positions or UUIDs, with optional tool calls/results |

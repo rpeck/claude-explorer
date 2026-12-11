@@ -1,5 +1,13 @@
 # Live Session Monitor — watch a CC session in the browser as it happens
 
+> **Status (2026-12-10):** not built. The subagent viewer (issue #46, Phase 1)
+> shipped first. It shows subagents from the files on disk, but not live
+> ([UX.md](../UX.md) §19 and §23). Phase 2 of #46 makes both the session and
+> its subagents live, and it changes this plan first: see §7 of
+> [the #46 plan](https://github.com/rpeck/claude-explorer/blob/ff1a9422/PLANS/2026.10.23-subagent-viewer-and-dag.md)
+> (step 2a lists four defects to fix here). The file and line references below
+> are from before Phase 1.
+
 ## Context
 
 The Claude Code CLI gives the user very little visibility into a long-running
@@ -34,8 +42,8 @@ JSONL on-disk semantics (sampled from a live session under
   `attachment` that have no `uuid` and contribute no message — `_get_message_key`
   returns `None` and the existing parser silently skips them. We do the same.
 - `discover_jsonl_files` (`backend/cc_jsonl_io.py:208`) yields top-level session
-  JSONLs only and excludes `agent-*.jsonl`. Live monitor inherits this scope —
-  subagent files are out of scope for V1, same as today's reader.
+  JSONLs only and excludes `agent-*.jsonl`. This plan covers the session file
+  only. Live subagents are Phase 2 of issue #46 (the status note above).
 - Filename stem may not equal internal `sessionId`. The detail endpoint already
   resolves UUID→file path via `ConversationStore._find_conversation_data`
   (`backend/store.py:580`), which is what we'll reuse. The result already

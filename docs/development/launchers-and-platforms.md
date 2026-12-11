@@ -133,11 +133,16 @@ apt-get install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
 # Windows (via MSYS2 — https://www.msys2.org)
 # In the MSYS2 shell:
 pacman -S mingw-w64-x86_64-pango
-# Or skip the system-library install entirely by using the standalone
-# WeasyPrint .exe from the WeasyPrint GitHub releases page.
+# The standalone WeasyPrint .exe does not help: the app uses the library.
 ```
 
 See: https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#installation
+
+**Intel Macs:** Homebrew stopped its ready-made packages for Intel in
+September 2026, so `brew install pango` builds from source. It can take an
+hour, and it can fail (on our CI on 2026-12-10, at `gobject-introspection`).
+CI's Intel Mac job therefore runs the tests without the PDF libraries
+(`CLAUDE_EXPLORER_TEST_NO_PDF=1`, #166).
 
 ### macOS DYLD bootstrap (tests + dev server)
 

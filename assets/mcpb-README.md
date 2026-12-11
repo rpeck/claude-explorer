@@ -18,14 +18,18 @@ directly:
 
 ## Read-only
 
-The extension only reads existing conversations. It never deletes or
-changes anything in `~/.claude-explorer/conversations/`. Your archive is
-safe.
+The extension only reads existing conversations. It never deletes a
+conversation. Your archive is safe.
 
-Its one write adds your Codex sessions to the archive: before a tool
-call, it copies new rollouts from the Codex home (`CODEX_HOME`, else
-`~/.codex`) into `~/.claude-explorer/conversations/codex/`. It only reads
-the Codex home and never writes there.
+It only adds copies:
+
+- **Codex sessions:** before a tool call, it copies new rollouts from the
+  Codex home (`CODEX_HOME`, else `~/.codex`) into
+  `~/.claude-explorer/conversations/codex/`. It never writes into the Codex
+  home.
+- **Images:** when it reads a Claude Code session, it copies the session's
+  images into `~/.claude-explorer/cc-images/`, because Claude Code deletes
+  them after some time.
 
 ## You still need the CLI to capture conversations
 

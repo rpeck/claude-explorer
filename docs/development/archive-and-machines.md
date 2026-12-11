@@ -14,7 +14,8 @@ practice:
   pass mirrors `~/.claude/projects` into
   `<data_dir>/machines/<machine_id>/claude-code/projects/` and the local
   Cowork root into `.../machines/<machine_id>/cowork/`
-  (`backend/archive_sync.py:sync_machine_tree`). Copy metadata and
+  (`backend/archive_sync.py:sync_machine_tree`). It copies the subagent
+  files too ([subagent contracts](./subagents.md)). Copy metadata and
   revisions go to the `sync/` folder beside the mirror, so the readers
   read the mirror unchanged.
   - The machine id is a random UUID in `~/.claude-explorer/machine.json`,
