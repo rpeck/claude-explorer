@@ -6,6 +6,7 @@ files into the archive, then takes files out of the live tree, one by one.
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,12 @@ def live(env: Env) -> Env:
 
 def _sub(root: Path) -> Path:
     return root / "projects" / "-home-fixture-live" / S / "subagents"
+
+
+def _inside(path: Path, root: Path) -> bool:
+    """``path`` is under ``root``; on Windows only one of them can have the long-path prefix."""
+    a, b = (os.path.normcase(os.path.realpath(p).removeprefix("\\\\?\\")) for p in (path, root))
+    return Path(a).is_relative_to(b)
 
 
 def _lose(folder: Path, pattern: str = "*") -> None:
@@ -82,7 +89,7 @@ def test_a_missing_folder_is_not_a_ghost_and_a_live_file_wins(live: Env) -> None
     store = live.store()
     session, *copies = store._claude_code_session_paths(S)
     assert session.is_relative_to(live.claude_dir) and [c.is_relative_to(live.data_dir) for c in copies] == [True]
-    assert all(a.path.is_relative_to(fs_path(live.claude_dir).resolve())
+    assert all(_inside(a.path, live.claude_dir)
                for a in discover_agents(session, *copies, include_internal=True))
     newer = _sub(live.claude_dir) / f"agent-{CURRENT}.jsonl"
     with open(fs_path(newer), "ab") as f:
@@ -231,4 +238,4 @@ def test_no_file_of_another_session_is_read_from_the_archive(live: Env) -> None:
     with pytest.MonkeyPatch.context() as m:
         m.setattr(cc_subagents, "_first_session_id", lambda p: (seen.append(p), real(p))[1])
         cc_subagents.discover_session_files(*live.store()._claude_code_session_paths(S))
-    assert [p.is_relative_to(fs_path(live.claude_dir).resolve()) for p in seen if p.name == name] == [True]
+    assert [_inside(p, live.claude_dir) for p in seen if p.name == name] == [True]
