@@ -22,7 +22,7 @@ def _call(**kwargs):
 
 
 def _cache_db_path(data_dir: Path) -> Path:
-    return data_dir.parent / "cache.db"
+    return data_dir.parent / "cache.v2.db"
 
 
 def _read_message_summaries(db: Path, session_id: str) -> list[sqlite3.Row]:
@@ -135,7 +135,7 @@ def test_cache_populated_on_first_call(mcp_data):
     u = mcp_data.add_desktop_session("u-1")
     _call(conversation_id=u)
     db = _cache_db_path(mcp_data.data_dir)
-    assert db.exists(), "cache.db should be created on first call"
+    assert db.exists(), "cache.v2.db should be created on first call"
     rows = _read_message_summaries(db, u)
     assert len(rows) == 2
     uuids = {r["message_uuid"] for r in rows}

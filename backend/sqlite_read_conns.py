@@ -36,8 +36,26 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import time
 import weakref
 from pathlib import Path
+
+
+def enable_wal(conn: sqlite3.Connection, timeout: float = 5.0) -> None:
+    """Put the file in WAL mode.
+
+    When several processes open a new file at once, SQLite answers "database
+    is locked" here without its busy wait (issue #46, P1-35), so wait here.
+    """
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode = WAL")
+            return
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode & 0xFF != sqlite3.SQLITE_BUSY or time.monotonic() >= end:
+                raise
+            time.sleep(0.02)
 
 
 class _Holder:

@@ -58,13 +58,22 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 # module-load time (e.g. ``from .cowork_reader import …`` inside a
 # function body). The closure analyzer correctly skips these because it
 # only walks eager imports, but the bundle still needs them.
+# mcp_server/tests/test_subagent_compat.py fails when one is missing here.
 DYNAMIC_IMPORT_MODULES: tuple[str, ...] = (
+    # The store's Cowork sessions (``backend.sources.cowork``, ``backend.store``).
     "backend.cowork_reader",
+    # The list's summaries and the subagent counts (``backend.claude_code_reader``).
     "backend.summary_cache",
+    # ``backend.search``, and the ticket and internal-run lookups of the MCP server.
     "backend.search_index",
     # The internal runs of a session (issue #46): ``store.subagent_graph``.
     "backend.cc_subagent_graph",
+    # ``store.get_conversation`` adds the subagent links (issue #46).
     "backend.cc_subagent_enrich",
+    # Every read of a Claude Code session keeps its images (``backend.claude_code_reader``).
+    "backend.cc_image_cache",
+    # ``backend.cc_image_cache`` asks it when an image is gone from the disk.
+    "backend.watcher_status",
 )
 
 # External deps the MCP code path actually uses. Asserted at build time

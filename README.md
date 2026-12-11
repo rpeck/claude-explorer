@@ -287,6 +287,8 @@ First, find out how you installed Claude Explorer. Run `claude-explorer --versio
 
 Stop the watcher first. Windows cannot replace files that a running program uses. On every platform, the watcher then restarts on the new version.
 
+The first start after some upgrades builds a new search index in the background. This takes a few minutes for a large archive. Until it is done, search works, but it is slower. Claude Explorer removes the old index when it has not changed for 7 days.
+
 On Windows on ARM, `uv tool upgrade` keeps the x86_64 Python from your install. You do not need the `--python` option again.
 
 If the **Refresh** login later reports a missing browser, run step 3 of your install block again.
@@ -419,7 +421,7 @@ Claude Explorer keeps interaction latency under the human-perception threshold a
 
 What's behind those numbers:
 
-- **A persistent SQLite metadata cache** at `~/.claude-explorer/search-index.sqlite` (`conversation_summaries` table) means the sidebar payload comes from cached rows, not from re-parsing every JSONL on every request.
+- **A persistent SQLite metadata cache** at `~/.claude-explorer/search-index.v<N>.sqlite` (`conversation_summaries` table) means the sidebar payload comes from cached rows, not from re-parsing every JSONL on every request.
 - **A drift-first FTS5 build** at startup queries the `indexed_files` table for current mtimes before loading any conversation content; only files that actually changed get re-indexed. Search becomes queryable in under a second after restart instead of ~15 s.
 - **FTS5 `snippet()` for the search-result fragments** replaces the post-MATCH corpus walk that had to read every matched conversation from disk. The schema carries a two-column projection (`body` for the full text, `body_text` for the text-only view) so the **Tools** toggle behaves the same on the fast path as on the linear-scan path: column-scoped MATCH excludes tool-only hits at MATCH time, not after BM25 ranks. `snippet()` runs entirely in SQLite, and the cold-search path drops from ~16 s to under 1 s on a 1,000-conversation corpus.
 - **A truncation envelope on every search response** discloses the FTS5 row cap. `/api/search` returns `{results, total_messages_matched, returned_messages, truncated}` instead of a bare list; the total comes from a sub-10 ms `COUNT(*)` under the same WHERE clauses as the snippet query. The SearchPanel renders a small footer ("Showing first 1,000 of 12,400 message matches. Refine your query to see the rest.") when the cap clipped the response. The MCP `list_sessions` tool uses a higher cap (5,000) so LLM and script consumers can reason about broader queries.
@@ -893,7 +895,7 @@ In Claude Code you can also run `/mcp` to see the server status and the list of 
   ```json
   "env": { "CLAUDE_EXPLORER_DATA_DIR": "/path/to/conversations" }
   ```
-- **Stale session outlines after a branch switch** — outlines are cached in `~/.claude-explorer/cache.db`. Delete that file to force a full rebuild.
+- **Stale session outlines after a branch switch** — outlines are cached in `~/.claude-explorer/cache.v2.db`. Delete that file to force a full rebuild.
 
 ---
 
