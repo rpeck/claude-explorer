@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .cc_subagent_graph import AGENT_TOOLS, _build, _Call, _str, invocation
+from .cc_subagent_graph import content_text as _text
 from .cc_subagents import _fingerprint, _stamp, evidence_revision
 from .cc_task_notification import parse_task_notification
 from .models import Invocation, SubagentRef
@@ -34,16 +35,6 @@ if TYPE_CHECKING:
 
 Facts = dict[str, Any]
 _VERIFIED = ("exact", "prompt_match")
-
-
-def _text(content: Any) -> str | None:
-    """The joined text blocks of a result's ``content``."""
-    if isinstance(content, str):
-        return content.strip() or None
-    if not isinstance(content, list):
-        return None
-    texts = [b["text"] for b in content if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)]
-    return "\n".join(texts).strip() or None
 
 
 def _dump(ref: SubagentRef) -> dict[str, Any]:

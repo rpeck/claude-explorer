@@ -37,7 +37,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .cc_subagent_graph import GHOST_DETAIL, _build, _rows
+from .cc_subagent_graph import GHOST_DETAIL, _build, _rows, ghost_progress
 from .cc_subagents import discover_agents, is_valid_agent_id
 from .models import (
     Step,
@@ -304,7 +304,7 @@ def cc_steps(
         rows = [{"type": p["message"].get("type"), "uuid": p["message"].get("uuid"),
                  "timestamp": p["message"].get("timestamp"), "message": p["message"].get("message"),
                  "_locator": p["locator"]}
-                for p in built.progress.get(agent_id, [])]
+                for p in ghost_progress(session_file, agent_id, built)]
         diags.append(_ghost_diag(agent_id))
     else:
         rows = list(_rows(path, diags, path.name))
