@@ -156,7 +156,7 @@ All tools are registered via the `@mcp.tool()` decorator. Argument types are inf
 
 - With `query`: dispatches to `backend.search.search_conversations(store, query, source=src)`. Each `SearchResult.conversation_uuid` is joined against the full conversation list to produce the row; the `match_count` field is added (length of `matching_messages`). Search dispatches internally to FTS5 (fast path) or linear scan (fallback) — see `backend/search.py:265`.
 - Subagent transcripts (issue #96): a hit inside an agent transcript of a Claude Code session is its own entry. `uuid` is the session uuid, `agent_id` and `agent_description` name the agent, `match_count` counts the agent's matching messages, and the other fields are the session's. A session's own entry has `agent_id: null`. Pass the `agent_id` on to `get_session_outline`, `get_messages`, or `export_session`.
-- Without `query`: lists all conversations from the store via `list_conversations(source=...)`. No `match_count` field is added.
+- Without `query`: lists all conversations from the store via `list_conversations(source=...)`, without the Codex compact threads while the internal-runs toggle is off (§6.3). No `match_count` field is added.
 - `project` filter applies *after* the query/list step, in Python, on `entry["project"]`. Case-insensitive substring.
 - `total` is the size of the filtered list *before* `[offset : offset + limit]` slicing. Pagination consumers should use `total` to detect end-of-list.
 - Source matching: the value loses its outer spaces, and a known source id then matches in any case (`" Codex "` means `"CODEX"`). An empty value means `"all"`. An unknown value raises a `ToolError` that names the value and lists every valid value from `backend.sources.registry`, for example `Unknown source "codx". Use one of: all, CLAUDE_AI, CLAUDE_CODE, CLAUDE_COWORK, CODEX.` Both tools use `_source_filter`, and it runs before the archive copy (issue #73).
@@ -191,7 +191,7 @@ All tools are registered via the `@mcp.tool()` decorator. Argument types are inf
 
 **Behavior:**
 
-- Walks `store.list_conversations(source=src)`.
+- Walks `store.list_conversations(source=src)`, without the Codex compact threads that the internal-runs toggle hides (§6.3).
 - Aggregates by `ConversationSummary.project_name`. Conversations with `project_name == None` are excluded from the count entirely.
 - Returns entries sorted by `session_count` descending (`Counter.most_common()`).
 - `source` matching is the same as in `list_sessions` (same helper).
@@ -220,7 +220,7 @@ All tools are registered via the `@mcp.tool()` decorator. Argument types are inf
 | `conversation_id` | `str` | (required) | Session UUID (matches `ConversationSummary.uuid`). See §6.6 for why it is not `session_id`. |
 | `start_position` | `int` | `0` | First position of the page. A negative value counts as `0`. |
 | `limit` | `int` | `100` (`OUTLINE_PAGE_DEFAULT`) | Max entries in the page. Clamped to `[1, 500]` (`OUTLINE_PAGE_MAX`). |
-| `agent_id` | `str \| None` | `None` | Give the outline of this subagent transcript of the session (issue #96). The outline cache keys it as `<conversation_id>::agent::<agent_id>`. |
+| `agent_id` | `str \| None` | `None` | Give the outline of this subagent transcript of the session (issue #96). The outline cache keys it as `<conversation_id>::agent::<agent_id>`. An internal run's id (see `internal_runs`) works only while its toggle is on. |
 
 **Why pages:** on 2026-11-09 a Cowork client refused the whole outline of a 579-message session: 126,470 characters, over its size limit for one tool result. One entry is about 350 characters of JSON, so the default page of 100 is about 35,000 characters. `mcp_server/tests/test_outline_pages.py` holds a page of the default size to 40,000 characters.
 
@@ -256,9 +256,18 @@ All tools are registered via the `@mcp.tool()` decorator. Argument types are inf
   "source_name": "<Codex session name>" | null,  // Codex only
   "source_home": "~/<Codex home>",               // Codex only; never the absolute path
   "notices": ["<text>"],      // ONLY present when not empty: the session's notices
+  "internal_runs": [          // ONLY present on a session (no `agent_id`) while the toggle is on; [] for none
+    {"agent_id": "<id>", "internal_kind": "compact" | "aside_question", "last_write_at": "<iso8601>" | null}
+  ],
   "sync_pending": true        // ONLY present when true: another writer held the archive lock (§8)
 }
 ```
+
+**Internal runs (issue #46):** the runs that the agent made by itself: Claude Code `acompact-*` and `aside_question-*`, and Codex compact threads.
+
+- The setting "Include internal runs in search and MCP" (`includeInternalRuns` in `preferences.json`, off by default) decides. Every tool call reads it.
+- **On:** the outline of a session lists its runs in `internal_runs`; `list_sessions` with `query` can return a hit in one; `get_session_outline`, `get_messages`, and `export_session` take its `agent_id`. A Codex run is a thread of its own, so its `agent_id` is also a `conversation_id`.
+- **Off:** there is no `internal_runs` key, no search hit, and the `agent_id` of a run is not found. A Codex compact thread is also left out of `list_sessions`, `list_projects`, and `child_uuids`, and its `conversation_id` is not found.
 
 **Summary semantics:**
 
@@ -442,7 +451,7 @@ The middleware applies only to these 3 tools. The other tools keep the generic "
 
 ## 7. Outline cache schema
 
-The SQLite file at `<data_dir>.parent / "cache.db"` carries two tables and one index. The schema is recreated idempotently on every `get_session_outline` call via `_ensure_schema`.
+The SQLite file at `<data_dir>.parent / "cache.db"` carries two tables. The schema is recreated idempotently on every `get_session_outline` call via `_ensure_schema`.
 
 ```sql
 CREATE TABLE IF NOT EXISTS session_files (
@@ -455,7 +464,7 @@ CREATE TABLE IF NOT EXISTS session_files (
 );
 
 CREATE TABLE IF NOT EXISTS message_summaries (
-    message_uuid TEXT PRIMARY KEY,
+    message_uuid TEXT NOT NULL,
     session_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     sender TEXT NOT NULL,
@@ -463,13 +472,13 @@ CREATE TABLE IF NOT EXISTS message_summaries (
     char_count INTEGER NOT NULL,
     tool_count INTEGER DEFAULT 0,
     timestamp TEXT,
+    PRIMARY KEY (session_id, position),
     FOREIGN KEY (session_id)
         REFERENCES session_files(session_id) ON DELETE CASCADE
 );
-
-CREATE INDEX IF NOT EXISTS idx_msg_session
-    ON message_summaries(session_id, position);
 ```
+
+- The key of `message_summaries` is not `message_uuid`: an internal run or a fork can copy messages of its session, with their uuids. Before issue #46 it was, and `_ensure_schema` drops and rebuilds a cache of that form.
 
 - WAL mode (`PRAGMA journal_mode=WAL`) enables concurrent reads.
 - Foreign keys ON (`PRAGMA foreign_keys=ON`) plus `ON DELETE CASCADE` keep the two tables consistent: a `session_files` deletion drops all child `message_summaries`. The full-regen path deletes the child rows first, then the parent row, then re-inserts both — `INSERT OR REPLACE` is used for both so an idempotent re-call is safe.

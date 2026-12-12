@@ -28,7 +28,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import ToolResult
 
-from backend.cc_subagents import is_valid_agent_id
+from backend.cc_subagents import INTERNAL_RUN_PREFIXES, is_valid_agent_id
 from backend.config import Settings, get_settings, read_env
 from backend.export import (
     conversation_to_markdown,
@@ -44,6 +44,7 @@ from backend.models import (
     ConversationSummary,
     Message,
 )
+from backend.preferences_store import include_internal_runs
 from backend.search import search_conversations
 from backend.sources.ids import SourceFilter
 from backend.sources.registry import (
@@ -286,20 +287,85 @@ def _history_links(store: ConversationStore, conv: ConversationSummary) -> dict[
     adapter = get_adapter_or_none(conv.source, store)
     if not hasattr(adapter, "child_uuids"):
         return {}
-    return {"parent_uuid": conv.parent_uuid, "child_uuids": adapter.child_uuids(conv.uuid)}
+    hidden = _hidden_threads(store)
+    return {
+        "parent_uuid": conv.parent_uuid,
+        "child_uuids": [u for u in adapter.child_uuids(conv.uuid) if u not in hidden],
+    }
+
+
+def _hidden_threads(store: ConversationStore) -> set[str]:
+    """The Codex compact threads while the internal-runs toggle is off (issue #46, plan Q1).
+
+    They are internal runs that are conversations of their own, so a list and a
+    ``conversation_id`` could reach them.
+    """
+    codex = None if include_internal_runs() else get_adapter_or_none("CODEX", store)
+    if codex is None:
+        return set()
+    from backend.search_index import internal_kind_of
+
+    return {
+        r["uuid"] for r in codex.list_rows(full_content=False, include_phantom=True) if internal_kind_of(r)
+    }
+
+
+def _list_conversations(
+    store: ConversationStore, source: SourceFilter, organization_id: str | None = None
+) -> list[ConversationSummary]:
+    """The store's list, without the threads that the internal-runs toggle hides."""
+    hidden = _hidden_threads(store)
+    return [
+        c for c in store.list_conversations(source=source, organization_id=organization_id)
+        if c.uuid not in hidden
+    ]
+
+
+def _internal_runs(store: ConversationStore, conversation_id: str) -> list[dict[str, Any]]:
+    """The session's internal runs (issue #46): the "Internal runs" group of its subagent graph."""
+    graph = store.subagent_graph(conversation_id)
+    # A Codex subagent thread gives its root's graph: only the root lists the runs.
+    if graph is None or graph.session_uuid != conversation_id:
+        return []
+    return [
+        {
+            "agent_id": n.id,
+            "internal_kind": n.internal_kind,
+            "last_write_at": _format_dt(n.last_write_at) if n.last_write_at else None,
+        }
+        for n in graph.agents if n.kind == "internal"
+    ]
 
 
 def _load_conversation(
     store: ConversationStore, conversation_id: str, agent_id: str | None
 ) -> ConversationDetail:
-    """A session, or one of its subagent transcripts (issue #96); else ValueError."""
+    """A session, or one of its subagent transcripts (issue #96); else ValueError.
+
+    An internal run (issue #46) only while the internal-runs toggle is on.
+    """
     if agent_id is not None and not is_valid_agent_id(agent_id):
         raise ValueError(f"Invalid agent_id '{agent_id}'.")
-    conversation = (
-        store.get_conversation(conversation_id)
-        if agent_id is None
-        else store.get_agent_conversation(conversation_id, agent_id)
-    )
+    conversation = None
+    if agent_id is None:
+        conversation = store.get_conversation(conversation_id)
+    else:
+        is_run, runs_on = agent_id.startswith(INTERNAL_RUN_PREFIXES), include_internal_runs()
+        # Checked here too: the store's Cowork lookup finds a run whatever ``internal`` is.
+        if runs_on or not is_run:
+            conversation = store.get_agent_conversation(conversation_id, agent_id, internal=is_run)
+        # A Codex internal run is a thread of its own.
+        if conversation is None and runs_on and any(
+            r["agent_id"] == agent_id for r in _internal_runs(store, conversation_id)
+        ):
+            conversation = store.get_conversation(agent_id)
+    # Only a source with linked threads (Codex) has hidden ones; no other source reads its list here.
+    if (
+        conversation is not None
+        and hasattr(get_adapter_or_none(conversation.source, store), "child_uuids")
+        and conversation.uuid in _hidden_threads(store)
+    ):
+        conversation = None
     if conversation is None:
         if agent_id is not None:
             raise ValueError(
@@ -338,6 +404,15 @@ def _get_db() -> sqlite3.Connection:
 
 def _ensure_schema(conn: sqlite3.Connection) -> None:
     """Create cache tables if they don't exist."""
+    # The old key was ``message_uuid`` alone: a run or a fork that copies its
+    # session's messages took their rows out of the session's outline.
+    if conn.execute(
+        "SELECT 1 FROM pragma_table_info('message_summaries') WHERE name = 'message_uuid' AND pk"
+    ).fetchone():
+        conn.executescript(
+            "BEGIN IMMEDIATE; DROP TABLE IF EXISTS message_summaries; "
+            "DROP TABLE IF EXISTS session_files; COMMIT;"
+        )
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS session_files (
             session_id TEXT PRIMARY KEY,
@@ -349,7 +424,7 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
         );
 
         CREATE TABLE IF NOT EXISTS message_summaries (
-            message_uuid TEXT PRIMARY KEY,
+            message_uuid TEXT NOT NULL,
             session_id TEXT NOT NULL,
             position INTEGER NOT NULL,
             sender TEXT NOT NULL,
@@ -357,12 +432,10 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
             char_count INTEGER NOT NULL,
             tool_count INTEGER DEFAULT 0,
             timestamp TEXT,
+            PRIMARY KEY (session_id, position),
             FOREIGN KEY (session_id)
                 REFERENCES session_files(session_id) ON DELETE CASCADE
         );
-
-        CREATE INDEX IF NOT EXISTS idx_msg_session
-            ON message_summaries(session_id, position);
     """)
 
 
@@ -755,10 +828,7 @@ def list_sessions(
         # Build a lookup map once (not per result). Pass organization_id
         # so the summary list and the search results agree on which
         # workspace they're scoped to.
-        all_summaries = store.list_conversations(
-            source=src,
-            organization_id=organization_id,
-        )
+        all_summaries = _list_conversations(store, src, organization_id)
         summary_map = {s.uuid: s for s in all_summaries}
         sessions = []
         for sr in search_response.results:
@@ -788,10 +858,7 @@ def list_sessions(
                 }
                 sessions.append(entry)
     else:
-        convs = store.list_conversations(
-            source=src,
-            organization_id=organization_id,
-        )
+        convs = _list_conversations(store, src, organization_id)
         sessions = []
         for s in convs:
             sessions.append({
@@ -811,7 +878,7 @@ def list_sessions(
             })
 
     if ticket_filter is not None:
-        in_ticket = {s.uuid for s in store.list_conversations(source=src, organization_id=organization_id)
+        in_ticket = {s.uuid for s in _list_conversations(store, src, organization_id)
                      if ticket_filter in s.tickets}
         sessions = [s for s in sessions if s["uuid"] in in_ticket]
     # Issue #92: the machine that a session came from, by id or label.
@@ -856,7 +923,7 @@ def list_projects(
     _sync_archive()
     store = _get_store()
 
-    convs = store.list_conversations(source=src)
+    convs = _list_conversations(store, src)
 
     project_counts: Counter[str] = Counter()
     for c in convs:
@@ -894,7 +961,9 @@ def get_session_outline(
         start_position: First position of the page (0-indexed, default 0).
         limit: Max entries in the page (default 100, max 500).
         agent_id: Give the outline of this subagent transcript of the session
-                  (the "agent_id" of a list_sessions hit) instead.
+                  (the "agent_id" of a list_sessions hit, or of an entry of
+                  internal_runs, which lists compaction runs and side
+                  questions when the user has turned them on) instead.
     """
     _sync_archive()
     store = _get_store()
@@ -935,6 +1004,8 @@ def get_session_outline(
         ],
         **_source_fields(conversation),
         **_history_links(store, conversation),
+        **({"internal_runs": _internal_runs(store, conversation_id)}
+           if agent_id is None and include_internal_runs() else {}),
         **_sync_fields(),
     }
 
