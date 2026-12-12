@@ -32,7 +32,7 @@ page first. Aggregates and token totals always cover the whole transcript.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -269,9 +269,11 @@ def _rows_page(
 
 def cc_steps(
     session_file: Path, agent_id: str | None = None, *, cursor: str | None = None,
-    limit: int = DEFAULT_LIMIT, from_end: bool = True, batch: str | None = None,
+    limit: int = DEFAULT_LIMIT, from_end: bool = True, batch: str | None = None, copies: Sequence[Path] = (),
 ) -> StepsPage | None:
     """One page of the calls of ``agent_id`` (None = the session's own calls) of ``<project>/<uuid>.jsonl``.
+
+    ``copies``: the session's archive copies, for the agents that this one lost.
 
     None for an id that is neither a discovered agent (internal runs too)
     nor a ghost of the graph. Raises ValueError on a bad cursor.
@@ -279,13 +281,14 @@ def cc_steps(
     root = session_file.stem
     # shortcut: reads the session twice (the graph, then the rows); P1-13 caches the page by locator.
     if agent_id is None:
-        built = _build(session_file)
+        built = _build(session_file, copies=copies)
         path: Path | None = session_file
     else:
         if not is_valid_agent_id(agent_id):
             return None
-        agent = next((a for a in discover_agents(session_file, include_internal=True) if a.agent_id == agent_id), None)
-        built = _build(session_file, agent_id)
+        agent = next((a for a in discover_agents(session_file, *copies, include_internal=True)
+                      if a.agent_id == agent_id), None)
+        built = _build(session_file, agent_id, copies)
         path = agent.path if agent is not None else None
         if path is None and not any(n.id == agent_id and n.kind == "ghost" for n in built.graph.agents):
             return None
@@ -310,7 +313,7 @@ def cc_steps(
 
 def cowork_steps(
     session_dir: Path, agent_id: str | None = None, *, cursor: str | None = None,
-    limit: int = DEFAULT_LIMIT, from_end: bool = True, batch: str | None = None,
+    limit: int = DEFAULT_LIMIT, from_end: bool = True, batch: str | None = None, copies: Sequence[Path] = (),
 ) -> StepsPage | None:
     """One page of the calls of a Cowork agent (None = the main agent's own calls) of ``local_<id>/``.
 
@@ -320,7 +323,7 @@ def cowork_steps(
     from .cowork_subagents import discover_cowork_subagents, split_subagent_rows
 
     uuid = cowork_reader.session_uuid(session_dir, cowork_reader.read_session_sidecar(session_dir))
-    found = discover_cowork_subagents(session_dir)
+    found = discover_cowork_subagents(session_dir, *copies)
     targets = {a.tool_use_id: a.agent_id for a in found.agents if a.tool_use_id and not a.is_internal}
     diags: list[SubagentDiagnostic] = []
     if agent_id is None:

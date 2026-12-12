@@ -112,9 +112,9 @@ def test_the_graph_is_cached_on_the_evidence_revision(claude: Path, monkeypatch:
     builds: list[Path] = []
     real_build = cc_subagent_graph._build
 
-    def counting(f: Path, focus: str | None = None) -> Any:
+    def counting(f: Path, *args: Any, **kw: Any) -> Any:
         builds.append(f)
-        return real_build(f, focus)
+        return real_build(f, *args, **kw)
 
     monkeypatch.setattr(cc_subagent_graph, "_build", counting)
     first = cc_subagent_graph.build_graph(session)

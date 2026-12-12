@@ -313,10 +313,23 @@ def iter_cowork_session_dirs(
         [d for org_dir in _subdirs_at_depth(root, 2) for d in _session_dirs_in(org_dir, LOCAL_SESSION_PREFIX)]
         for root in (cowork_root, *archive_roots)
     ]
-    out: list[Path] = pick_copies(groups, key=lambda d: d.name, content=lambda d: d / "audit.jsonl")
+    out = _pick_session_dirs(groups)
     for org_dir in _subdirs_at_depth(remote_root, 1):
         out.extend(_session_dirs_in(org_dir, REMOTE_SESSION_PREFIX))
     return out
+
+
+def _pick_session_dirs(groups: list[list[Path]]) -> list[Path]:
+    """:func:`pick_copies` of session folders; one that lost its ``audit.jsonl`` hides no copy that has it."""
+    full = {d for g in groups for d in g if long_paths.fs_path(d / "audit.jsonl").is_file()}
+    names = {d.name for d in full}
+    kept = [[d for d in g if d in full or d.name not in names] for g in groups]
+    return pick_copies(kept, key=lambda d: d.name, content=lambda d: d / "audit.jsonl")
+
+
+def local_session_dirs(root: Path | None, name: str) -> list[Path]:
+    """Every session folder ``name`` (``local_<uuid>``) under one root."""
+    return [c for org_dir in _subdirs_at_depth(root, 2) if long_paths.fs_path(c := org_dir / name).is_dir()]
 
 
 def find_cowork_session_dirs(
@@ -336,15 +349,9 @@ def find_cowork_session_dirs(
     Checks one candidate per org directory, so the cost is O(orgs), not
     O(sessions).
     """
-    out: list[Path] = []
-    # The first root that has the session wins: the live one, then the archive copies.
-    for root in (cowork_root, *archive_roots):
-        if out:
-            break
-        for org_dir in _subdirs_at_depth(root, 2):
-            candidate = org_dir / f"{LOCAL_SESSION_PREFIX}{uuid}"
-            if long_paths.fs_path(candidate).is_dir():
-                out.append(candidate)
+    # The live folder, else the archive copy that the list shows (iter_cowork_session_dirs).
+    groups = [local_session_dirs(root, f"{LOCAL_SESSION_PREFIX}{uuid}") for root in (cowork_root, *archive_roots)]
+    out = _pick_session_dirs(groups)
     for org_dir in _subdirs_at_depth(remote_root, 1):
         candidate = org_dir / f"{REMOTE_SESSION_PREFIX}{uuid}"
         if long_paths.fs_path(candidate).is_dir():
