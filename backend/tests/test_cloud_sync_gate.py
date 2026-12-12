@@ -9,7 +9,7 @@ Contract (orchestrator, 2026-11-19):
 
 - ``backend.write_gate.cloud_sync_block(settings)`` returns
   ``(provider, resolved target)`` or ``None``. The targets are
-  ``data_dir``, its sibling ``search-index.sqlite``, and ``cc-images/``.
+  ``data_dir``, its sibling search index, and ``cc-images/``.
 - The opt-in is ``allow_writes_in_cloud_sync`` in config.json, equal to
   ``os.path.realpath(data_dir)``.
 - ``POST /api/write-consent/cloud-sync`` with the header
@@ -37,6 +37,7 @@ import pytest
 from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
+from backend.search_index import SCHEMA_VERSION
 from backend.tests._platform_home import patch_home
 from backend.tests.test_archive_sync_wiring import (
     FakeSource,
@@ -47,6 +48,7 @@ from backend.tests.test_archive_sync_wiring import (
 )
 
 PROVIDER = "Dropbox"
+INDEX_NAME = f"search-index.v{SCHEMA_VERSION}.sqlite"
 CONSENT_URL = "/api/write-consent/cloud-sync"
 CONSENT_HEADERS = {"X-Claude-Explorer-Action": "allow-cloud-sync-writes"}
 CC_SESSION = "7a0c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
@@ -119,7 +121,7 @@ def _setup_env(
     monkeypatch.setenv("CLAUDE_EXPLORER_DATA_DIR", str(data_dir))
     monkeypatch.setenv("CLAUDE_DIR", str(claude_dir))
     # The real layout: the index is a sibling of data_dir.
-    index_path = data_dir.parent / "search-index.sqlite"
+    index_path = data_dir.parent / INDEX_NAME
     monkeypatch.setattr(si, "default_index_path", lambda: index_path)
     monkeypatch.setattr(sc, "default_index_path", lambda: index_path)
     si.reset_search_index_for_tests()
@@ -322,7 +324,7 @@ def test_cloud_sync_block_finds_a_search_index_sibling_that_links_into_a_cloud_r
 
     target = local.home / "Dropbox" / "index.sqlite"
     target.write_bytes(b"")
-    (local.data_dir.parent / "search-index.sqlite").symlink_to(target)
+    (local.data_dir.parent / INDEX_NAME).symlink_to(target)
 
     block = cloud_sync_block(get_settings())
 
@@ -546,7 +548,7 @@ def test_search_falls_back_to_the_linear_scan_and_writes_no_index(
 
     assert response.status_code == 200, response.text
     assert NEEDLE in response.text
-    assert not (cloud.data_dir.parent / "search-index.sqlite").exists()
+    assert not (cloud.data_dir.parent / INDEX_NAME).exists()
 
 
 def test_get_search_index_and_get_summary_cache_return_none_while_the_gate_is_closed(
@@ -557,7 +559,7 @@ def test_get_search_index_and_get_summary_cache_return_none_while_the_gate_is_cl
 
     assert get_search_index() is None
     assert get_summary_cache() is None
-    assert not (cloud.data_dir.parent / "search-index.sqlite").exists()
+    assert not (cloud.data_dir.parent / INDEX_NAME).exists()
 
 
 def test_the_conversation_list_still_shows_every_source_and_caches_no_summary(
@@ -568,7 +570,7 @@ def test_the_conversation_list_still_shows_every_source_and_caches_no_summary(
     assert response.status_code == 200, response.text
     assert CC_SESSION in response.text
     assert DESKTOP_UUID in response.text
-    assert not (cloud.data_dir.parent / "search-index.sqlite").exists()
+    assert not (cloud.data_dir.parent / INDEX_NAME).exists()
 
 
 def test_search_index_opens_after_the_opt_in(cloud: CloudEnv) -> None:
@@ -592,7 +594,7 @@ def test_mcp_outline_returns_the_messages_and_writes_no_outline_cache_while_the_
     assert NEEDLE in desktop["messages"][0]["summary"]
     assert code["message_count"] == 2
     assert NEEDLE in code["messages"][0]["summary"]
-    assert not (cloud.data_dir.parent / "cache.db").exists()
+    assert not list(cloud.data_dir.parent.glob("cache*.db"))
 
 
 # ---------------------------------------------------------------------------

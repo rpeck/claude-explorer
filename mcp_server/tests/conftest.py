@@ -60,7 +60,7 @@ def isolated_data_dir(
     Creates ``<tmp_path>/data`` (a SUBDIRECTORY of ``tmp_path``, NOT
     ``tmp_path`` itself) and points ``CLAUDE_EXPLORER_DATA_DIR`` at it.
     The SQLite outline cache opened by ``mcp_server`` lives at
-    ``data_dir.parent / "cache.db"`` (i.e. ``<tmp_path>/cache.db``),
+    ``data_dir.parent / "cache.v2.db"`` (i.e. ``<tmp_path>/cache.v2.db``),
     so ``data_dir`` MUST be a subdirectory of a writable root.
 
     Also pins ``CLAUDE_DIR`` to ``<tmp_path>/claude`` so the MCP

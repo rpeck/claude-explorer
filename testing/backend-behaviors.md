@@ -188,9 +188,9 @@ def test_atomic_write_recovers_from_replace_failure(isolated_data_dir, monkeypat
 
 **SQLite WAL contention.** The project uses SQLite in three places:
 
-- the FTS5 search index, in `~/.claude-explorer/search-index.sqlite`;
+- the FTS5 search index, in `~/.claude-explorer/search-index.v<SCHEMA_VERSION>.sqlite`;
 - the summary cache, in the same file;
-- the outline cache of the MCP server, in `~/.claude-explorer/cache.db`.
+- the outline cache of the MCP server, in `~/.claude-explorer/cache.v2.db`.
 
 For each of them, do these tests:
 

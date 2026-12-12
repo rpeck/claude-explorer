@@ -208,6 +208,11 @@ def scan_once() -> int:
     each pass are isolated by their own try/except so an
     image-cache error can't break search and vice versa.
     """
+    # At each scan: this process can run for weeks, and an old file must be idle first.
+    from backend.old_derived_files import remove_old_derived_files
+
+    remove_old_derived_files()
+
     # Images captured while the cloud-sync gate was closed move into
     # cc-images/ once the user opts in (plan D13).
     try:

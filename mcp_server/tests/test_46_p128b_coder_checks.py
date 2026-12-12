@@ -6,7 +6,6 @@ P1-28a's, in ``backend/tests/test_46_internal_search.py``.
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
@@ -169,15 +168,8 @@ def test_list_sessions_hides_stale_index_rows_after_a_flip_to_off(corpus: Corpus
 
 
 def test_a_run_that_copies_its_sessions_messages_leaves_the_session_outline_whole(corpus: Corpus) -> None:
-    """An old cache.db (keyed on ``message_uuid`` alone) is replaced too."""
     from backend.tests.test_subagent_discovery import _own, fake
 
-    old = sqlite3.connect(corpus.data_dir.parent / "cache.db")
-    old.execute(
-        "CREATE TABLE message_summaries (message_uuid TEXT PRIMARY KEY, session_id TEXT, position INTEGER,"
-        " sender TEXT, summary TEXT, char_count INTEGER, tool_count INTEGER, timestamp TEXT)"
-    )
-    old.close()
     before = _call("get_session_outline", SESSION)
     uuids = [m["message_uuid"] for m in before["messages"]]
     assert uuids
