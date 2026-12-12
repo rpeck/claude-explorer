@@ -419,8 +419,9 @@ jobs:
     # Windows ARM64 took 27.9 min on main before #90 and #96 added tests.
     # After #118 it passed 45 min at about 90 % of the suite (canceled on main
     # 2026-11-28); Windows x86_64 took 33 to 39 min. Windows runs serially, and
-    # ARM64 runs an x86_64 Python under emulation.
-    timeout-minutes: 75
+    # ARM64 runs an x86_64 Python under emulation. On 2026-12-10 ARM64 passed in
+    # 70 min (#160), and 75 min canceled it at 99 %, with no failure (#159).
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
