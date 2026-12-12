@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import gzip
+import itertools
 import json
 import multiprocessing
 import os
@@ -56,10 +57,16 @@ def write_gz(path: Path, data: bytes) -> Path:
     return path
 
 
+_bumps = itertools.count(1)
+
+
 def bump_mtime(path: Path) -> None:
-    """Change the mtime, so the meta-file shortcut (step 2.1) cannot skip."""
+    """Change the mtime, so the meta-file shortcut (step 2.1) cannot skip.
+
+    By more at each call: two writes in one clock tick (about 16 ms on Windows) have the same mtime.
+    """
     st = path.stat()
-    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + next(_bumps) * 1_000_000_000))
 
 
 def new_report():

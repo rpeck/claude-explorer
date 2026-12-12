@@ -108,6 +108,9 @@ function SessionScope({ center, focus, onScopeChange }: { center: string; focus:
   const { source, settled } = useCenterSource(center)
   const unsupported = source === 'CLAUDE_AI'
   const { data: graph, isError } = useSubagentGraph(settled && !unsupported ? center : null)
+  // The focus's callers, added to the same graph (P1-33). Only for a node of it: an unknown focus is a 404.
+  const inGraph = graph?.agents.some((n) => n.id === focus) || graph?.workflows.some((w) => w.run_id === focus)
+  useSubagentGraph(inGraph ? center : null, focus)
   const [rawView, setView] = usePreferences<unknown>(SUBAGENTS_VIEW_PREF, null)
   const [rawSubagents, setShowSubagents] = usePreferences<unknown>(SHOW_SUBAGENTS_PREF, true)
   const [rawToolCalls, setShowToolCalls] = usePreferences<unknown>(SHOW_TOOL_CALLS_PREF, false)

@@ -463,7 +463,7 @@ A block without a target shows the invocation facts and no "Open agent" or "Show
 | `title` | `str \| null` | The conversation's name (Codex, fork, continued nodes) |
 | `agent_type`, `description`, `model` | `str \| null` | |
 | `internal_kind` | `InternalKind \| null` | Set when `kind` is `internal` |
-| `caller_kind`, `caller_id` | | The verified immediate caller |
+| `caller_kind`, `caller_id` | | The verified immediate caller; a `parentAgentId` of this session verifies it, also while `evidence` is `partial` |
 | `tool_use_id` | `str \| null` | The linked call |
 | `link_quality`, `link_candidates` | | Old plan §4.1. `link_candidates`: the candidate tool_use ids of an `ambiguous` link |
 | `invocations` | `Invocation[]` | Oldest first |
@@ -611,10 +611,12 @@ One workflow run (`subagents/workflows/<runId>/`).
 |---|---|---|
 | `kind` | `SubagentEdgeKind` | |
 | `source`, `target` | `str` | A node `id`, a workflow `run_id`, or the graph's `session_uuid` (the root) |
-| `tool_use_id` | `str \| null` | The call behind a `spawned` or `messaged` edge |
+| `tool_use_id` | `str \| null` | The call behind a `spawned` or `messaged` edge. `null` on a `spawned` edge that rests on `parentAgentId` alone |
 | `message_uuid` | `str \| null` | The message that holds the call, or the fork point |
 
 - `spawned`: from the caller (root, agent) to an agent, or from the root to a workflow node (the old `launched_workflow` kind is folded into `spawned`).
+  - A Claude Code agent whose meta has the `parentAgentId` of another agent of the session gets the edge from that agent in every answer, also while no call is linked (`partial`, `ambiguous`, `dangling_tool_use_id`). `tool_use_id` and `message_uuid` are then `null`.
+  - No edge for a `parentAgentId` that names no agent of the session, names the agent itself, or makes a cycle. Evidence for another caller gives `conflicting_evidence` and no `tool_use_id`; the edge stays.
 - `member`: from a workflow node to each of its agents.
 - `messaged`: from the sender of a SendMessage to an agent id of this graph (renamed from the old `continued`, §9 M1).
 - `forked`: from the source conversation to a fork node.
@@ -654,7 +656,7 @@ One workflow run (`subagents/workflows/<runId>/`).
 
 ### 4.11 `SubagentGraph`
 
-`GET /api/conversations/{uuid}/subagents?resolve=<id>` (P1-13). Any Codex thread of a tree returns its root's graph.
+`GET /api/conversations/{uuid}/subagents?resolve=<id>` (P1-13). Any Codex thread of a tree returns its root's graph. A `resolve` answer has every topology edge of the plain graph and adds facts to it: it moves no node to another parent (P1-33). For an agent whose meta names no parent and whose call is not in the session's own transcript, it finds the agent whose transcript holds the call.
 
 | Field | Type | Meaning |
 |---|---|---|

@@ -436,7 +436,9 @@ def test_a7_a_nested_agent_is_partial_until_its_caller_loads_then_links_to_the_p
     assert parent_transcript not in seen, "build_graph read the parent's transcript"
     child = _nodes(first)[b]
     assert (child["evidence"], child["link_quality"], child["tool_use_id"]) == ("partial", "unresolved", None)
-    assert _topology_into(first, b) == []
+    # The meta names the parent (P1-33): an edge without a call.
+    under = {"kind": "spawned", "source": a, "target": b, "tool_use_id": None, "message_uuid": None}
+    assert _topology_into(first, b) == [under]
     assert _nodes(first)[a]["link_quality"] == "exact"
 
     g = _resolve(session, b)
@@ -459,7 +461,7 @@ def test_a7_a_parent_linked_by_prompt_does_not_load_its_own_calls_until_resolved
     first = _build(session)
     assert (_nodes(first)[a]["link_quality"], _nodes(first)[a]["tool_use_id"]) == ("prompt_match", ta)
     assert (_nodes(first)[b]["evidence"], _nodes(first)[b]["link_quality"]) == ("partial", "unresolved")
-    assert _topology_into(first, b) == []
+    assert [(e["source"], e["tool_use_id"]) for e in _topology_into(first, b)] == [(a, None)]
     g = _resolve(session, b)
     assert (_nodes(g)[b]["link_quality"], _nodes(g)[b]["tool_use_id"], _nodes(g)[b]["caller_id"]) == ("exact", tb, a)
 
@@ -479,7 +481,7 @@ def test_a7_two_equal_prompts_in_the_parent_are_ambiguous_among_the_parents_call
     assert node["link_quality"] == "ambiguous"
     assert node["link_candidates"] == sorted(calls) and root_decoy not in node["link_candidates"]
     assert (node["tool_use_id"], node["caller_id"]) == (None, p)
-    assert _topology_into(g, b1) == []
+    assert [(e["source"], e["tool_use_id"]) for e in _topology_into(g, b1)] == [(p, None)]  # P1-33
 
 
 def test_a7_parent_agent_id_alone_gives_a_prompt_match_inside_that_caller(fx: Path) -> None:
