@@ -8,7 +8,7 @@
 | Parameter | Values | Applies to | Rule |
 |---|---|---|---|
 | `tab` | `messages`, `code_mode`, `subagents` | the page | Without `tab`, or with an unknown value, the page shows Messages. So every #91 link keeps working |
-| `center` | a conversation uuid | every tab | The session scope. A Codex center on a child thread opens its root's graph with `focus=<child>` |
+| `center` | a conversation uuid | every tab | The session scope. A Codex center on a child thread opens its root's graph with `focus=<child>`. Leaving the focus sets `center=<root>` and no `focus` |
 | `scope` | `list` | `tab=subagents` only | Without `center`, or with `scope=list`, the Subagents tab shows the list scope. With `scope=list` the center stays, for "This session" |
 | `focus` | an agent id, a workflow run id, a Codex thread uuid, a fork uuid, or a continued uuid (a `SubagentNode.id` or a `WorkflowNode.run_id`) | `tab=subagents` only | `scope=list` removes `focus`. A value must `fullmatch` its id pattern (§9 M7); else it is ignored |
 | `project` or `path`, `q`, `title`, `filterMode`, `pin` | as in the sidebar | the list scope | Copied from `window.location` by every link into `/activity` |

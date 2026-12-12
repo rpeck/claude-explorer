@@ -207,6 +207,20 @@ Prove a new negative check with a mutation: put the bug back, and the test must 
 - `backend/tests/test_e2e_spec_rules.py` rejects a test with a time window and no clock call. The call can be in the test, or in a local helper function that the test calls.
 - The fake clock holds across `page.reload()`. Playwright installs it again in each new document, and its time runs on from the install time.
 
+### The subagent specs: synthetic data, on any machine
+
+To run the specs of the subagent viewer (issue #46) on a fresh checkout, run this from the repository root:
+
+```bash
+uv sync --extra dev && cd frontend && npm ci && npx playwright install chromium && npx playwright test e2e/subagent e2e/agent-route e2e/activity-wiring
+```
+
+The next time, only the last command is necessary.
+
+- **Data:** every session is made up. `playwright.config.ts` starts two backends: one on the committed fixtures, and one on the sessions that `backend/tests/fixtures/subagents_e2e.py` generates. The specs named `subagents-*.spec.ts` that import `subagents-real.helpers.ts` run on the second one, with no mock of a data route.
+- **Your own sessions stay private.** Both backends start through `backend/tests/e2e_server.py`, which gives them an empty home folder. It also refuses each read in your real `~/.claude`, `~/.codex`, `~/.claude-explorer`, and Claude Desktop folder. `subagents-synthetic-data.spec.ts` checks it, and each spec on the second backend fails if a read was refused.
+- **A new spec** imports `test` from `subagents-real.helpers.ts`. Add its session to `subagents_e2e.py`.
+
 ## 5.15 · E2E tests MUST assert zero unexpected console errors / warnings
 
 A Playwright e2e test that asserts only on DOM state is half-blind. The same is true for a Playwright MCP investigation.

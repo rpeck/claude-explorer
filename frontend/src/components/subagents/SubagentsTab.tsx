@@ -10,7 +10,7 @@
  *   sends no graph request (AT3). The source comes from the loaded list;
  *   when the list does not hold the center, from its (often cached) detail.
  * - A Codex center on a child thread gets its root's graph; the child is the
- *   focus unless the URL names one.
+ *   focus unless the URL names one. Leaving the focus makes the root the center.
  * - The view and the two switches are preferences (G10): a missing or bad
  *   stored value gives the default (Subagents on, Tool calls off, and R18:
  *   the Graph for 50 agents or fewer, the Tree above). A saved view wins.
@@ -116,7 +116,11 @@ function SessionScope({ center, focus, onScopeChange }: { center: string; focus:
 
   const root = graph?.session_uuid ?? center
   const onOpen = useCallback((node: SubagentNode | null) => navigate(node ? nodeHref(node) : `/conversations/${root}`), [navigate, root])
-  const onFocus = useCallback((id: string | null) => navigate(buildActivityHref({ tab: 'subagents', center, focus: id })), [navigate, center])
+  // Leaving the focus goes to the graph's session: a Codex child as the center would focus itself again.
+  const onFocus = useCallback(
+    (id: string | null) => navigate(buildActivityHref({ tab: 'subagents', center: id ? center : root, focus: id })),
+    [navigate, center, root],
+  )
   const onShowCalls = useCallback(() => setShowToolCalls(true), [setShowToolCalls])
 
   // Without a graph, the scope switch shows alone, so "This list" stays reachable.

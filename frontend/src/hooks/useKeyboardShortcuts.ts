@@ -31,6 +31,10 @@ function allowsShortcuts(target: EventTarget | null): boolean {
   return target.closest('[data-allow-shortcuts]') !== null
 }
 
+// What takes Enter, Space, or the arrow keys while it holds the DOM focus.
+const CONTROL =
+  'a[href], button, summary, [role="button"], [role="tree"], [role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]'
+
 // Hunt #2: replaces two `document.querySelector(...) as HTMLInputElement`
 // casts at the Vim '/' and Emacs Ctrl+S sites. querySelector returns
 // `Element | null`; the placeholder selector could match a future
@@ -98,6 +102,13 @@ export function useKeyboardShortcuts() {
         return
       }
       const cmdOrCtrl = e.metaKey || e.ctrlKey
+      // A key that moves in the list, or back to it, drops the DOM focus: the
+      // next Enter opens the selected row, not the control that had the focus.
+      const toList = (move: () => void) => {
+        e.preventDefault()
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+        move()
+      }
 
       // Cmd+R (macOS) / Ctrl+R (Windows, Linux) triggers the same
       // Build-9 capture+fetch pipeline the sidebar Refresh button runs,
@@ -169,12 +180,9 @@ export function useKeyboardShortcuts() {
       // Tab jumps to 'list'.
       if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (!isInputElement(e.target) && currentUuid) {
+          if (focusArea !== 'list') return toList(() => setFocusArea('list'))
           e.preventDefault()
-          if (focusArea === 'search' || focusArea === 'none') {
-            setFocusArea('list')
-          } else {
-            setFocusArea(focusArea === 'list' ? 'detail' : 'list')
-          }
+          setFocusArea('detail')
           return
         }
       }
@@ -278,19 +286,32 @@ export function useKeyboardShortcuts() {
       // Ignore events in input fields
       if (isInputElement(e.target)) return
 
+      // A focused control keeps its keys (UX.md §2, "Focused controls"). A
+      // Conversation List row opens itself on Enter; the Enter case below
+      // then only moves the focus to the Conversation Pane.
+      const target = e.target instanceof Element ? e.target : null
+      const onListRow = !!target?.matches('[data-list-row]')
+      if (e.defaultPrevented && !onListRow) return
+      const control = onListRow ? null : target?.closest(CONTROL)
+      const inPane = focusArea === 'detail' && currentUuid
+      if (control && !inPane) {
+        const toTitleSearch = e.key === '/' || (e.ctrlKey && e.key === 's')
+        if (control.closest('[data-sidebar]') ? e.key === 'Enter' : !toTitleSearch) return
+      }
+
       // === Universal keys (both modes) ===
 
       // Arrow keys
       if (e.key === 'ArrowDown') {
+        if (focusArea !== 'detail') return toList(selectNext)
         e.preventDefault()
-        if (focusArea === 'detail') selectNextMessage()
-        else selectNext()
+        selectNextMessage()
         return
       }
       if (e.key === 'ArrowUp') {
+        if (focusArea !== 'detail') return toList(selectPrevious)
         e.preventDefault()
-        if (focusArea === 'detail') selectPreviousMessage()
-        else selectPrevious()
+        selectPreviousMessage()
         return
       }
       if (e.key === 'ArrowRight' && focusArea === 'list') {
@@ -305,18 +326,16 @@ export function useKeyboardShortcuts() {
         return
       }
       if (e.key === 'ArrowLeft' && focusArea === 'detail') {
-        e.preventDefault()
-        setFocusArea('list')
-        return
+        return toList(() => setFocusArea('list'))
       }
 
       // Enter: Open conversation and focus detail (from list)
       if (e.key === 'Enter' && focusArea === 'list') {
         e.preventDefault()
         const id = getSelectedId()
-        if (id) {
+        if (id || onListRow) {
           setNavSource('list')
-          navigate(`/conversations/${id}`)
+          if (!onListRow) navigate(`/conversations/${id}`)
           setFocusArea('detail')
           setSelectedMessageIndex(0)
         }
@@ -325,13 +344,10 @@ export function useKeyboardShortcuts() {
 
       // Escape: Return to whichever sidebar initiated this navigation
       if (e.key === 'Escape' && focusArea === 'detail') {
+        if (navSource !== 'search') return toList(() => setFocusArea('list'))
         e.preventDefault()
-        if (navSource === 'search') {
-          if (!searchPanel.isOpen) searchPanel.open()
-          setFocusArea('search')
-        } else {
-          setFocusArea('list')
-        }
+        if (!searchPanel.isOpen) searchPanel.open()
+        setFocusArea('search')
         return
       }
 
@@ -397,23 +413,14 @@ export function useKeyboardShortcuts() {
           // List pane - vim
           switch (e.key) {
             case 'j':
-              e.preventDefault()
-              selectNext()
-              return
+              return toList(selectNext)
             case 'k':
-              e.preventDefault()
-              selectPrevious()
-              return
+              return toList(selectPrevious)
             case 'g':
-              if (!e.ctrlKey && !e.metaKey) {
-                e.preventDefault()
-                selectFirst()
-              }
+              if (!e.ctrlKey && !e.metaKey) toList(selectFirst)
               return
             case 'G':
-              e.preventDefault()
-              selectLast()
-              return
+              return toList(selectLast)
             case '/':
               e.preventDefault()
               focusSearchInput()
@@ -460,13 +467,9 @@ export function useKeyboardShortcuts() {
           if (e.ctrlKey) {
             switch (e.key) {
               case 'n':
-                e.preventDefault()
-                selectNext()
-                return
+                return toList(selectNext)
               case 'p':
-                e.preventDefault()
-                selectPrevious()
-                return
+                return toList(selectPrevious)
               case 's':
                 e.preventDefault()
                 focusSearchInput()
@@ -476,13 +479,9 @@ export function useKeyboardShortcuts() {
           if (e.altKey) {
             switch (e.key) {
               case '<':
-                e.preventDefault()
-                selectFirst()
-                return
+                return toList(selectFirst)
               case '>':
-                e.preventDefault()
-                selectLast()
-                return
+                return toList(selectLast)
             }
           }
         }

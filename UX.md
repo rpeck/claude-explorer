@@ -139,6 +139,24 @@ In addition to the universal keys above:
 - Cmd-modified shortcuts (Cmd+R, Cmd+C, Cmd+K, Cmd+F, Cmd+G,
   Cmd+Shift+G) ALWAYS run; they're checked before the input-focus guard.
 
+### Focused controls
+
+A button, a link, a menu, a tree, or a dialog that has the keyboard focus
+keeps its keys. The list keys (arrows, Enter, `j`/`k`, `g`/`G`, Ctrl+n/p,
+Alt+< and Alt+>) do not act then.
+
+- **In the sidebar**, a focused control keeps only Enter (and Space). The
+  other list keys still move the selection, and they take the focus from the
+  control, so the next Enter opens the selected row.
+- **On a conversation page**, while the Conversation Pane is the focus area,
+  the detail keys act also when a button in the pane has the focus. Left,
+  Esc, and Tab back to the list take the focus from that button.
+- **Enter on a focused Conversation List row** opens that row, also when
+  another row is the selected one.
+- **The title-search keys** (`/`, Ctrl+s) always act.
+- A key that a control has already handled (`preventDefault`) does nothing
+  more.
+
 ---
 
 ## 3. Search-scope pin
@@ -1013,8 +1031,9 @@ and searches these transcripts like a session.
     "Forks", "Continued from", and "Continued in": §16, "History links".
   - **Subagent badge on list rows:** a Claude Code, Codex, or Cowork row
     whose `subagent_count` is above 0 shows a badge with a robot icon and
-    the count (tooltip "Show <N> subagents in Activity"). A count of 0 or an
-    unknown count shows no badge. The badge is a link to
+    the count (tooltip "Show <N> subagents in Activity"), at the right end
+    of the row's id line, so the chips never push it out of the sidebar. A
+    count of 0 or an unknown count shows no badge. The badge is a link to
     `/activity?tab=subagents&center=<uuid>` with the list parameters, so a
     new-tab click works too. It does not select the row; the row's click
     and Enter still open the conversation. The old expand list of agent
@@ -1524,7 +1543,8 @@ state chip and the Activity page answer that without opening each session.
     source", and the page asks for no graph. The source comes from the loaded
     Conversation List, else from the session's detail.
   - **Codex:** a child thread as the center opens its root's tree, focused on
-    the child.
+    the child. Leaving the focus makes the root the center in the URL; Back
+    returns to the focused child.
   - **Rows:** "Session" on top, and under it each node where its edge puts
     it: an agent under its caller, a workflow agent under "Workflow: <name>",
     a fork ("Fork", its own icon) and a continuation ("Continued") under the
@@ -1555,7 +1575,8 @@ state chip and the Activity page answer that without opening each session.
     the node the anchor: a breadcrumb shows its ancestors (a click on one
     moves the focus; "Session" leaves it), its children start folded, and
     "Show calls" turns Tool calls on. Leaving focus gives back the
-    session's folds and selection. A `focus` that names no node shows "No
+    session's folds and selection, and the Graph's zoom and pan equal their
+    values before the focus. A `focus` that names no node shows "No
     subagent <id> in this session" and no tree.
   - **Errors:** a failed graph request shows "Could not load the subagents."
   - **Keys:** Up/Down, `j`/`k`, and Ctrl+n/Ctrl+p move; `g`/`G`, Home/End,
@@ -1568,12 +1589,20 @@ state chip and the Activity page answer that without opening each session.
     the Graph), `ActivityControls.tsx`.
   - **Graph:** the same nodes, groups, folds, focus, and switches as the
     Tree, drawn as boxes in a pane with "+", "−", and "Fit" (a drag pans).
+    - **Zoom and pan:** the pane fits the drawing when it first shows, when a
+      node gets the focus, and when a fold or a switch changes its size.
+      Leaving the focus does not fit: the zoom and pan are those from before
+      the focus, also when the session's calls load after that, until the
+      next fold or switch. A node that was in focus before gets its own zoom
+      and pan back in the same way.
     - **Layout:** "Session" on top, each node under its caller, by `spawned`
       and `member` edges only. "Unlinked" and an open "Internal runs (N)"
       are dashed frames around their members. A fork ("Fork", its own
       icon, a dashed border) or a continuation is its own node, never in a
       frame. Fork, continuation, and SendMessage edges are dashed lines in
       their own colors, drawn over the layout: they never move a node.
+      Siblings stand from left to right in the Tree's order; the calls of a
+      node stand left of its children.
     - **Invalid topology (both views):** a node with two topology parents, a
       self-link, or a parent chain that runs in a cycle gets no parent: it
       sits in "Unlinked", and its own children stay under it.
@@ -1591,7 +1620,10 @@ state chip and the Activity page answer that without opening each session.
       call nodes. Under the pane: the scope's name, its "own calls" chips,
       "No errors in inspected activity", and "Earlier" and "Later", which
       replace the calls with the page before or after. A click on a call
-      opens its transcript at that call.
+      opens its transcript at that call. A call's box shows the tool and its
+      short input (an Agent call: its description) before the result and the
+      time. The id of a linked agent is in the tooltip and the accessible
+      name, and in the box only when the call has no short input.
     - **Keys:** the Tree's keys move between the nodes (Up/Down, `j`/`k`,
       Home/End, Right unfolds, Left folds or goes to the parent, Esc leaves
       focus); Enter opens.

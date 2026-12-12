@@ -12,14 +12,14 @@
  *   continuation sits under its source there; here it is a free node (no
  *   edge, never in a group frame), joined to its source by its drawn edge.
  *   Nodes enter dagre in one fixed order, so an annotation edge never moves
- *   a node.
+ *   a node. Siblings stand in the Tree's order.
  * - Call nodes (S10, S16): one scope's page, at most MAX_STEP_NODES. Each
  *   hangs from the scope node by an edge whose `minlen` is its rank + 1, so
  *   the calls of one batch share a rank and the next call takes the next
  *   rank. No edge joins two calls: the "recorded next" connectors are drawn,
  *   not laid out.
  */
-import { Graph, layout } from '@dagrejs/dagre'
+import { Graph, layout, type LayoutOptions } from '@dagrejs/dagre'
 import type { Step, SubagentEdgeKind, SubagentGraph } from '@/lib/types'
 import { outcomeWords } from '@/components/message/blocks/agentFormat'
 import { entryWords, nodeFacts, TOPOLOGY, type TreeModel, type TreeRow } from './agentTreeModel'
@@ -35,6 +35,8 @@ export const NODE_H = 64
 export const CLUSTER_HEAD = 22
 export const STEP_W = 200
 export const STEP_H = 28
+
+type DagreGraph = Parameters<NonNullable<LayoutOptions['customOrder']>>[0]
 
 export interface Point {
   x: number
@@ -88,22 +90,57 @@ export interface StepScope {
 
 export const stepKey = (s: Step) => `step:${s.tool_use_id}:${s.position}`
 
+/**
+ * Order each rank as the Tree does: dagre's own order mirrors siblings, and
+ * its `constraints` do not hold for a row of three or more. No topology edge
+ * crosses another, because the places follow the Tree depth first.
+ */
+function orderAsTree(d: DagreGraph, placeOf: Map<string, number>, groupEnd: Map<string, number>) {
+  const place = (v: string): number => {
+    const n = d.node(v)
+    const group = d.parent(v) as string | undefined
+    if (n.dummy === 'border' && group) {
+      if (n.borderType === 'borderRight') return (groupEnd.get(group) ?? 0) + 0.4
+      return (placeOf.get(group) ?? 0) - (n.borderType === 'borderLeft' ? 0.4 : 0)
+    }
+    // A bend of a long edge stands where the edge's target does.
+    return placeOf.get(n.edgeObj?.w ?? v) ?? 0
+  }
+  const ranks: string[][] = []
+  for (const v of d.nodes()) {
+    const { rank } = d.node(v)
+    if (rank !== undefined) (ranks[rank] ??= []).push(v)
+  }
+  for (const rank of ranks) rank?.sort((a, b) => place(a) - place(b)).forEach((v, i) => (d.node(v).order = i))
+}
+
 /** The Graph's layout of the visible rows. */
 export function layoutAgentGraph(graph: SubagentGraph, model: TreeModel, rows: TreeRow[], calls: StepScope | null = null): GraphLayout {
   const g = new Graph({ compound: true })
   g.setGraph({ rankdir: 'TB', nodesep: 24, ranksep: 48, marginx: 8, marginy: 8 })
   g.setDefaultEdgeLabel(() => ({}))
   const shown = new Set(rows.map((r) => r.key))
+  const isFree = (r: TreeRow) => r.entry.type === 'node' && (r.entry.node.kind === 'fork' || r.entry.node.kind === 'continued')
   const clusterOf = new Map<string, string>()
   for (const r of rows) {
     const p = model.parent.get(r.key)
-    const kind = r.entry.type === 'node' ? r.entry.node.kind : null
-    if (p !== undefined && shown.has(p) && model.entries.get(p)?.type === 'group' && kind !== 'fork' && kind !== 'continued') clusterOf.set(r.key, p)
+    if (p !== undefined && shown.has(p) && model.entries.get(p)?.type === 'group' && !isFree(r)) clusterOf.set(r.key, p)
   }
   const clusters = new Set(clusterOf.values())
   const order = new Map([...model.entries.keys()].map((k, i) => [k, i]))
   const byEntry = [...rows].sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0))
   for (const r of byEntry) g.setNode(r.key, clusters.has(r.key) ? {} : { width: NODE_W, height: NODE_H })
+  // The places from left to right: the Tree's order, then the free nodes, which only an annotation edge places in the Tree.
+  const placeOf = new Map<string, number>()
+  const groupEnd = new Map<string, number>()
+  let top = ''
+  for (const r of rows) {
+    if (r.depth === 0) top = r.key
+    if (isFree(r)) continue
+    placeOf.set(r.key, placeOf.size)
+    groupEnd.set(top, placeOf.size - 1)
+  }
+  for (const r of byEntry) if (isFree(r)) placeOf.set(r.key, placeOf.size)
   for (const [member, group] of clusterOf) g.setParent(member, group)
   // Only the topology links that the model placed: never an invalid, cyclic, or annotation edge. A
   // workflow's `agent_ids` place its agents as its `member` edges do.
@@ -114,13 +151,16 @@ export function layoutAgentGraph(graph: SubagentGraph, model: TreeModel, rows: T
     if (!g.hasEdge(from, to)) g.setEdge(from, to, { kind })
   }
   const stepRanksShown = calls && shown.has(calls.scope) ? calls.ranks : []
+  let callCount = 0
   stepRanksShown.forEach((rank, r) =>
     rank.forEach((st) => {
+      // The calls stand left of the scope's children, in recorded order.
+      placeOf.set(stepKey(st), (placeOf.get(calls?.scope ?? '') ?? 0) + ++callCount / 1000)
       g.setNode(stepKey(st), { width: STEP_W, height: STEP_H })
       g.setEdge(calls?.scope ?? '', stepKey(st), { kind: 'step', minlen: r + 1 })
     }),
   )
-  layout(g)
+  layout(g, { customOrder: (d) => orderAsTree(d, placeOf, groupEnd) })
 
   const nodes: LaidNode[] = rows.map((r) => {
     const n = g.node(r.key) as { x: number; y: number; width: number; height: number }
