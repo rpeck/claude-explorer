@@ -194,16 +194,15 @@ test.describe('H7: focus', () => {
     expect(params(page).get('focus')).toBe(CHILD)
   })
 
-  // Product bug: SubagentsTab asks for the graph without `?resolve=`, and the plain graph links no nested
-  // agent of Claude Code. Session 301: the session starts agent A, and A starts agent B.
-  test.fail('a nested Claude Code agent is under its caller', async ({ page }) => {
+  // Session 301: the session starts agent A, and A starts agent B.
+  test('a nested Claude Code agent is under its caller', async ({ page }) => {
     await openTab(page, `&center=${sid(301)}`)
     await view(page, 'Tree').click()
     await expect(rows(page)).toHaveText([/^Session/, /Agent A/, /Agent B/])
     await expect(treeRow(page, aid(301, 2))).toHaveAttribute('aria-level', '3')
   })
 
-  test.fail('a link with the focus on a nested Claude Code agent shows its ancestors', async ({ page }) => {
+  test('a link with the focus on a nested Claude Code agent shows its ancestors', async ({ page }) => {
     await installLocalPrefsMock(page, { 'activity:subagentsView': 'tree' })
     await openTab(page, `&center=${sid(301)}&focus=${aid(301, 2)}`)
     await expect(page.getByTestId('agent-tree-breadcrumb')).toHaveText(/^Session›Agent›Agent/)
