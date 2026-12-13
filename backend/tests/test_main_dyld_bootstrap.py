@@ -32,6 +32,10 @@ REPO_ROOT = Path(__file__).parent.parent.parent
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="DYLD bootstrap is macOS-only")
+@pytest.mark.skipif(
+    os.environ.get("CLAUDE_EXPLORER_TEST_NO_PDF") == "1",
+    reason="no PDF libraries on this machine (CI on an Intel Mac, root conftest.py)",
+)
 def test_fresh_subprocess_import_backend_main_then_weasyprint_succeeds() -> None:
     """Spawn a fresh python process. Import ``backend.main`` (which must
     bootstrap DYLD as a side-effect of import) and then import
