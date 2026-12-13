@@ -91,7 +91,7 @@ The server reads from the same locations the FastAPI app reads:
 - **Claude Code sessions:** live-read from `~/.claude/projects/<encoded-cwd>/<uuid>.jsonl`. Override via `CLAUDE_DIR`.
 - **Cowork sessions:** local sessions live-read from `<Claude Desktop app dir>/local-agent-mode-sessions/<deployment>/<org>/local_<uuid>/audit.jsonl` (override via `CLAUDE_DESKTOP_APP_DIR`), and remote tasks from `<data_dir>/cowork-remote/<org>/remote_<id>/audit.jsonl`, which the fetch saves.
 - **Codex sessions:** read from the archive copy at `<data_dir>/codex/<home_key>/threads/<thread_id>.json` and `rollouts/<stem>.jsonl`. The archive copy (§8) copies them from the Codex home (`CODEX_HOME`, then `codex_home` in `config.json`, then `~/.codex`) and never writes there. The conversation `uuid` is the Codex thread id, so `codex resume <uuid>` works.
-- **Outline cache:** SQLite at `<data_dir>.parent / "cache.db"` — i.e. `~/.claude-explorer/cache.db` by default. Created on first call to `get_session_outline`.
+- **Outline cache:** SQLite at `<data_dir>.parent / "cache.v2.db"` — i.e. `~/.claude-explorer/cache.v2.db` by default. Created on first call to `get_session_outline`.
 
 `ConversationStore` (instantiated as a module singleton by `_get_store()`) wraps every source. Each source has one adapter in `backend/sources/`; `backend.sources.registry` lists them, and `backend.sources.ids` defines the `SourceId` and `SourceFilter` values that the `source` arguments accept. The outline cache rebuilds a session in full when its source descriptor sets `messages_change_in_place` (Codex does: a later snapshot of an item replaces the earlier one). The store is **lazily initialized** on first tool call.
 
@@ -451,7 +451,7 @@ The middleware applies only to these 3 tools. The other tools keep the generic "
 
 ## 7. Outline cache schema
 
-The SQLite file at `<data_dir>.parent / "cache.db"` carries two tables. The schema is recreated idempotently on every `get_session_outline` call via `_ensure_schema`.
+The SQLite file at `<data_dir>.parent / "cache.v2.db"` carries two tables. The schema is recreated idempotently on every `get_session_outline` call via `_ensure_schema`.
 
 ```sql
 CREATE TABLE IF NOT EXISTS session_files (
@@ -478,7 +478,7 @@ CREATE TABLE IF NOT EXISTS message_summaries (
 );
 ```
 
-- The key of `message_summaries` is not `message_uuid`: an internal run or a fork can copy messages of its session, with their uuids. Before issue #46 it was, and `_ensure_schema` drops and rebuilds a cache of that form.
+- The key of `message_summaries` is not `message_uuid`: an internal run or a fork can copy messages of its session, with their uuids. Before issue #46 it was, in `cache.db`. The number in the file name is the form of the tables, so two versions never share a file: a change of the form needs a new number.
 
 - WAL mode (`PRAGMA journal_mode=WAL`) enables concurrent reads.
 - Foreign keys ON (`PRAGMA foreign_keys=ON`) plus `ON DELETE CASCADE` keep the two tables consistent: a `session_files` deletion drops all child `message_summaries`. The full-regen path deletes the child rows first, then the parent row, then re-inserts both — `INSERT OR REPLACE` is used for both so an idempotent re-call is safe.
@@ -492,7 +492,7 @@ CREATE TABLE IF NOT EXISTS message_summaries (
   - **What:** `backend.write_gate.run_archive_syncs(store, "mcp", 0)` copies each source's new files into the archive under its `ArchiveLock`. It reads a source home and never writes into it. Today only Codex copies: its rollouts, names, and `state_5` metadata go to `<data_dir>/codex/<home_key>/`.
   - **Codex home path:** outputs show it as `~/...` (`source_home`). The absolute path (`source_home_abs`) is for the web UI copy button only; no tool returns it (plan D14).
   - **Lock busy:** the tool reads the archive as it is, and `list_sessions` and `get_session_outline` return `sync_pending: true` (plan D15). The next call tries again at once.
-  - **Gates:** a corrupt config skips the copy. A data folder in a cloud-sync folder skips it until the user opts in (plan D13), and `list_sessions` returns a `notices` item that names the provider. While that gate is closed, `get_session_outline` builds its outline in an in-memory database, so `cache.db` gets no rows.
+  - **Gates:** a corrupt config skips the copy. A data folder in a cloud-sync folder skips it until the user opts in (plan D13), and `list_sessions` returns a `notices` item that names the provider. While that gate is closed, `get_session_outline` builds its outline in an in-memory database, so `cache.v2.db` gets no rows.
 - **No network egress.** The server speaks JSON-RPC over stdin/stdout. There is no HTTP listener, no outbound socket, no auth header construction. The substrate (`backend.store`) reads local files; the export path renders Markdown without fetching anything remote.
 - **stdio-only transport.** A client must spawn the server as a subprocess to talk to it. There is no `--port` flag and no `--host` flag.
 - **No credentials handled.** Credentials live in `~/.claude-explorer/credentials.json` for fetcher use only; the MCP server does not read them.

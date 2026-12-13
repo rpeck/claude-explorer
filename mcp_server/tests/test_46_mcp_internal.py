@@ -15,7 +15,7 @@ tool call, off by default. Internal runs are ``acompact-*`` (``compact``) and
   internal run answers as before.
 * **Off:** no ``internal_runs`` key, and a run's ``agent_id`` is not found.
 * **A flip in one process** takes effect at the next call, in both directions.
-  The outline cache (``cache.db``) never serves the other state's answer.
+  The outline cache (``cache.v2.db``) never serves the other state's answer.
 
 Synthetic data only: the checked-in sets of
 ``backend/tests/fixtures/subagents_gen.py``.
@@ -409,7 +409,7 @@ def test_a_flip_takes_effect_at_the_next_call_of_every_tool(
     sessions = []
     for on in flips:
         corpus.set_toggle(on)
-        for _ in range(2):  # the second answer comes from cache.db
+        for _ in range(2):  # the second answer comes from cache.v2.db
             out = outline(run.session)
             got = {tool: opens(tool) for tool in READERS}
             got["internal_runs"] = run.agent_id in [r["agent_id"] for r in out.pop("internal_runs")] \
@@ -417,7 +417,7 @@ def test_a_flip_takes_effect_at_the_next_call_of_every_tool(
             got["list_sessions"] = (run.session, run.agent_id) in hits(run.word)
             assert got == dict.fromkeys(got, on), on
             sessions.append(out)
-    assert (corpus.root / "cache.db").exists()
+    assert (corpus.root / "cache.v2.db").exists()
     assert sessions == [sessions[0]] * len(sessions)
 
 

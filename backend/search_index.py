@@ -10,8 +10,8 @@ Backend caches at a glance (Cache landscape, 2026-05-18):
     startup.
   * ``SearchIndex`` (this module) — SQLite FTS5 inverted index;
     drift-first incremental rebuild keyed on ``indexed_files`` mtime;
-    full drop+rebuild on ``SCHEMA_VERSION`` bump or column-set drift
-    in the ``messages`` virtual table.
+    a new file per ``SCHEMA_VERSION`` (:func:`index_path`); full
+    drop+rebuild on column-set drift in the ``messages`` virtual table.
 
 Replaces the linear-scan search path (``backend/search.py``) for queries that
 can be answered by a token-based inverted index. The linear-scan code remains
@@ -45,8 +45,8 @@ Lifecycle:
        fires at query time, the search code falls back to linear scan.
 
 Schema:
-    See :data:`SCHEMA_SQL`. Bumping :data:`SCHEMA_VERSION` causes a full
-    drop+rebuild on next open.
+    See :data:`SCHEMA_SQL`. :data:`SCHEMA_VERSION` is in the file name
+    (:func:`index_path`), so a bump builds a new file on the next open.
 
 Threading:
     Read connections are per-thread (FastAPI runs sync route handlers in
@@ -69,6 +69,7 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import shutil
 import sqlite3
 import threading
 import time
@@ -85,13 +86,13 @@ from .compact_prefixes import (
     COMPACTION_TITLE_PREFIX,
     is_compaction_prefix_text,
 )
-from .config import get_settings
+from .config import Settings, get_settings
 from .long_paths import fs_path
 from .preferences_store import include_internal_runs
 from .search_text import _extract_code_mode_text, _extract_searchable_text
 from .sources.ids import SourceFilter
 from .sources.registry import get_adapter, get_adapter_or_none, get_adapters
-from .sqlite_read_conns import PerThreadReadConns
+from .sqlite_read_conns import PerThreadReadConns, enable_wal
 from .tickets import index_rows as ticket_index_rows
 
 logger = logging.getLogger(__name__)
@@ -304,7 +305,13 @@ logger = logging.getLogger(__name__)
 #     Code Mode run), so :meth:`SearchIndex.has_code_runs` answers "does the
 #     archive hold runs?" with one EXISTS over that small table. Full
 #     rebuild (v17 was never released, so users still rebuild only once).
+#
+# The number is in the file name (issue #46, P1-35), so a bump gives a new file.
 SCHEMA_VERSION = 18
+
+#: A build stops below this much free space: a full disk breaks every other
+#: write too (new images, settings). Search then uses the linear scan.
+MIN_FREE_BYTES = 200 * 1024 * 1024
 
 
 def _internal_filter() -> list[str]:
@@ -616,14 +623,19 @@ def fts5_available() -> bool:
         return False
 
 
-def default_index_path() -> Path:
-    """Return the canonical on-disk index location.
+def index_path(settings: Settings) -> Path:
+    """The one place that names the index file, a sibling of the data folder.
 
-    Lives at ``<data_dir>.parent / "search-index.sqlite"`` so it's a sibling
-    of the conversations dir (typically ``~/.claude-explorer/``). Same
-    pattern the preferences file uses.
+    The schema version is in the name, so two versions of Explorer never open
+    the same file: each would drop the other's tables (issue #46, P1-35).
+    ``backend.old_derived_files`` removes the files of the other versions.
     """
-    return get_settings().data_dir.parent / "search-index.sqlite"
+    return settings.data_dir.parent / f"search-index.v{SCHEMA_VERSION}.sqlite"
+
+
+def default_index_path() -> Path:
+    """Return the canonical on-disk index location."""
+    return index_path(get_settings())
 
 
 def translate_query(user_query: str) -> str:
@@ -724,7 +736,8 @@ class SearchIndex:
         absorb any edits that happened while the process was down.
       * **Full rebuild**: :meth:`_init_schema` drops and recreates the
         tables on ANY of (a) ``schema_version`` row missing,
-        (b) stored version ≠ :data:`SCHEMA_VERSION`, or (c) the
+        (b) stored version ≠ :data:`SCHEMA_VERSION` (the file name holds
+        the version, so this is a file opened by its path), or (c) the
         on-disk ``messages`` column set ≠ ``_EXPECTED_MESSAGES_COLS``
         (defends against the historical "version stamped but rebuild
         failed" bug). ``_schema_ok=False`` during the rebuild so
@@ -796,7 +809,7 @@ class SearchIndex:
         # outlasts all known writers (summary_cache.upsert_many is the
         # slow path here, occasionally taking seconds during a fetch
         # backfill). Matches the value set on summary_cache._write_conn.
-        self._write_conn.execute("PRAGMA journal_mode = WAL")
+        enable_wal(self._write_conn)
         self._write_conn.execute("PRAGMA synchronous = NORMAL")
         self._write_conn.execute("PRAGMA busy_timeout = 30000")
         self._write_conn.execute("PRAGMA temp_store = MEMORY")
@@ -810,7 +823,13 @@ class SearchIndex:
 
         # Issue #93: (ticket_generation.gen, ticket_key_sets()); see ticket_key_sets.
         self._ticket_keys_cache: tuple[int, dict[str, dict[str, list[str]]]] | None = None
-        self._init_schema()
+        try:
+            self._init_schema()
+        except sqlite3.OperationalError:
+            # FTS5 cannot read its tables while another process adds tables to
+            # the same new file ("vtable constructor failed").
+            time.sleep(0.2)
+            self._init_schema()
         # Outside _init_schema, so that each of its paths gets the table.
         with self._write_lock, self._write_conn:
             self._write_conn.execute(COWORK_SIDECAR_MTIMES_SQL)
@@ -843,11 +862,12 @@ class SearchIndex:
         """Create tables if missing; drop+rebuild if the on-disk schema
         doesn't match the current code.
 
+        A file with none of our tables gets them all in one transaction, and
+        drops nothing, so processes that open a new file at once agree.
+
         We trigger a drop+rebuild on ANY of:
 
-          * the ``schema_version`` row is missing (legitimately fresh DB
-            falls into this branch too — drop+rebuild on an empty file is
-            cheap and ensures a clean state);
+          * the ``schema_version`` row is missing;
           * the ``schema_version`` row doesn't equal ``SCHEMA_VERSION``;
           * the existing ``messages`` table's column set doesn't match
             ``_EXPECTED_MESSAGES_COLS`` (defensive: catches the historical
@@ -864,6 +884,17 @@ class SearchIndex:
         """
         with self._write_lock:
             cur = self._write_conn.cursor()
+
+            if not cur.execute(
+                "SELECT 1 FROM sqlite_master WHERE name IN ('messages', 'indexed_files', "
+                "'schema_version', 'conversations', 'message_rowids', 'index_entries')"
+            ).fetchone():
+                cur.executescript(
+                    f"BEGIN IMMEDIATE;\n{SCHEMA_SQL}\n"
+                    f"INSERT INTO schema_version (version) SELECT {SCHEMA_VERSION} "
+                    "WHERE NOT EXISTS (SELECT 1 FROM schema_version);\nCOMMIT;"
+                )
+                return
 
             # Inspect what's actually on disk BEFORE running CREATE IF NOT
             # EXISTS — otherwise we'd lose the ability to distinguish a
@@ -1589,8 +1620,14 @@ class SearchIndex:
         mtime: float,
         sidecar_mtime: float | None = None,
         include_internal: bool | None = None,
+        *,
+        skip_if_current: bool = False,
     ) -> int:
         """Insert all messages for one file; replace any existing rows.
+
+        ``skip_if_current``: write nothing when the file's rows already have
+        this ``mtime`` and ``sidecar_mtime``. Another process wrote them after
+        this one's drift scan (the server and the watcher both build a new index).
 
         ``sidecar_mtime`` is the mtime of a Cowork session's sidecar, or
         ``None`` when it has no sidecar (and for the other sources).
@@ -1622,6 +1659,12 @@ class SearchIndex:
         # ``messages`` between the map check and the writes.
         with self._write_lock, self._write_conn:
             self._write_conn.execute("BEGIN IMMEDIATE")
+            if skip_if_current and self._write_conn.execute(
+                "SELECT f.mtime, s.sidecar_mtime FROM indexed_files f "
+                "LEFT JOIN cowork_sidecar_mtimes s ON s.path = f.path WHERE f.path = ?",
+                (path,),
+            ).fetchone() == (float(mtime), sidecar_mtime):
+                return 0
             self._sync_message_rowids(self._write_conn)
             for key in self._keys_of_path(self._write_conn, path) | {e["key"] for e in entries}:
                 self._delete_entry(self._write_conn, key)
@@ -3339,6 +3382,20 @@ def _drift_first_scan(
     return drifted, missing
 
 
+def _check_free_space(index: SearchIndex) -> None:
+    """Raise what SQLite raises on a full disk, while some space is left."""
+    try:
+        free = shutil.disk_usage(index.path.parent).free
+    except OSError:
+        return
+    if free < MIN_FREE_BYTES:
+        raise sqlite3.OperationalError("the disk is almost full: the search index does not grow")
+
+
+def _disk_full(exc: sqlite3.Error) -> bool:
+    return getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL
+
+
 def build_full_index(
     store: Any,
     *,
@@ -3367,6 +3424,9 @@ def build_full_index(
     fallback, and the next startup's drift scan indexes the rest.
     Without the flag, a long first build kept the process alive after
     shutdown, because Python joins executor threads at exit.
+
+    A full disk raises ``sqlite3.OperationalError``, also without
+    ``mark_ready()``: a partial index would hide matches.
     """
     if index is None:
         index = get_search_index()
@@ -3398,6 +3458,7 @@ def build_full_index(
                 i, total,
             )
             return files_indexed, messages_indexed
+        _check_free_space(index)
         # Hunt #8 TOCTOU fix: check-read-check (see update_drifted_files
         # for the full rationale). Stat before AND after the read; if
         # the file was mutated during the read, skip the upsert so the
@@ -3438,11 +3499,13 @@ def build_full_index(
             mtime = mtime_before
         try:
             messages_indexed += index.upsert_conversation(
-                conv, path, mtime, sidecar_mtime, include_internal
+                conv, path, mtime, sidecar_mtime, include_internal, skip_if_current=True
             )
             files_indexed += 1
             index._forget_unloadable(path)
-        except sqlite3.Error:
+        except sqlite3.Error as exc:
+            if _disk_full(exc):
+                raise
             logger.exception("search_index: upsert failed for %s", path)
         if on_progress is not None:
             on_progress(i + 1, total)
@@ -3500,6 +3563,7 @@ def update_drifted_files(
 
     updated = 0
     for path, source in drifted:
+        _check_free_space(index)
         # Hunt #8 TOCTOU fix: check-read-check. Stat BEFORE the read so
         # the mtime we stamp into the index reflects the snapshot we
         # actually read, not a later one. If the file is mutated during
@@ -3531,10 +3595,14 @@ def update_drifted_files(
             )
             continue
         try:
-            index.upsert_conversation(conv, path, mtime_before, sidecar_mtime, include_internal)
+            index.upsert_conversation(
+                conv, path, mtime_before, sidecar_mtime, include_internal, skip_if_current=True
+            )
             updated += 1
             index._forget_unloadable(path)
-        except sqlite3.Error:
+        except sqlite3.Error as exc:
+            if _disk_full(exc):
+                raise
             logger.exception("search_index: drift-upsert failed for %s", path)
 
     return updated

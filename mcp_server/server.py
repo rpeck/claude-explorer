@@ -52,6 +52,7 @@ from backend.sources.registry import (
     get_descriptor,
     get_descriptors,
 )
+from backend.sqlite_read_conns import enable_wal
 from backend.store import ConversationStore
 from backend.tickets import key_system, parse_ticket_key, ticket_key
 from backend.write_gate import cloud_sync_block, run_archive_syncs, sync_busy
@@ -384,19 +385,21 @@ def reset_archive_sync_for_tests() -> None:
 
 
 def _db_path() -> Path:
-    return _get_settings().data_dir.parent / "cache.db"
+    # The form of the tables is in the name, so two versions never share the file
+    # (#46, P1-35): a new form needs a new number, here and in backend/old_derived_files.py.
+    return _get_settings().data_dir.parent / "cache.v2.db"
 
 
 def _get_db() -> sqlite3.Connection:
     """Open a new SQLite connection (per-call for thread safety).
 
     While the cloud-sync gate is closed (plan D13), the outline is built in
-    an in-memory database, so ``cache.db`` next to the data folder gets no
+    an in-memory database, so the cache file next to the data folder gets no
     message summaries.
     """
     gate_closed = cloud_sync_block(get_settings()) is not None
     conn = sqlite3.connect(":memory:" if gate_closed else str(_db_path()))
-    conn.execute("PRAGMA journal_mode=WAL")
+    enable_wal(conn)
     conn.execute("PRAGMA foreign_keys=ON")
     conn.row_factory = sqlite3.Row
     return conn
@@ -404,15 +407,6 @@ def _get_db() -> sqlite3.Connection:
 
 def _ensure_schema(conn: sqlite3.Connection) -> None:
     """Create cache tables if they don't exist."""
-    # The old key was ``message_uuid`` alone: a run or a fork that copies its
-    # session's messages took their rows out of the session's outline.
-    if conn.execute(
-        "SELECT 1 FROM pragma_table_info('message_summaries') WHERE name = 'message_uuid' AND pk"
-    ).fetchone():
-        conn.executescript(
-            "BEGIN IMMEDIATE; DROP TABLE IF EXISTS message_summaries; "
-            "DROP TABLE IF EXISTS session_files; COMMIT;"
-        )
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS session_files (
             session_id TEXT PRIMARY KEY,

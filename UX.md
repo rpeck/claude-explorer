@@ -1833,7 +1833,7 @@ Work transcripts must not reach a cloud service by accident. So Explorer
 writes nothing into a folder that a cloud client syncs, until the user
 allows it (plan D13).
 
-- **What counts as cloud-synced:** the data folder, `search-index.sqlite`,
+- **What counts as cloud-synced:** the data folder, the search index file,
   or `cc-images/` is under iCloud Drive, a Dropbox root, a OneDrive root, a
   Google Drive root, or `~/Library/CloudStorage/`. Symlinks are followed.
   When detection cannot decide, the folder counts as cloud-synced.
@@ -2176,7 +2176,11 @@ press Ctrl+C in.
 - **Quit during the first search-index build:** the build stops after
   the conversation in progress, so the server exits promptly. Search
   keeps working without the index until the next start, which indexes
-  the rest.
+  the rest. The same holds when the disk is almost full (less than 200 MB
+  free): the build stops, and search works without the index.
+- **First start after an upgrade with a new index format:** the index is
+  built again in a new file. Search works at once, but slower, until the
+  build ends. The old file goes away after 7 days without use.
 
 ### Sort controls (sidebar AND search panel)
 

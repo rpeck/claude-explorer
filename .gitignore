@@ -67,7 +67,7 @@ frontend/playwright-report/
 # leaves these next to the committed fixtures even though the
 # DISABLE_SEARCH_INDEX / DISABLE_SUMMARY_CACHE_WARM flags are set —
 # the modules still construct the connection to check schema/version).
-backend/tests/fixtures/search-index.sqlite*
+backend/tests/fixtures/search-index*.sqlite*
 backend/tests/fixtures/summary-cache.sqlite*
 
 # Profiler output

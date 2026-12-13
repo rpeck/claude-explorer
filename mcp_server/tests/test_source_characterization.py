@@ -66,7 +66,7 @@ def test_list_projects_golden(corpus):
 def test_get_session_outline_golden(corpus, stem, uuid):
     out = {
         "first_call": _call(server.get_session_outline, conversation_id=uuid),
-        # The second call reads the outline cache in cache.db.
+        # The second call reads the outline cache.
         "cached_call": _call(server.get_session_outline, conversation_id=uuid),
         "page_1_size_2": _call(
             server.get_session_outline, conversation_id=uuid, start_position=1, limit=2

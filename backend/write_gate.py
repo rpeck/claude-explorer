@@ -43,7 +43,9 @@ def write_targets(settings: Settings) -> tuple[Path, ...]:
     data_dir = settings.data_dir
     # Same rule as backend.cc_image_cache.cache_dir, which imports this module.
     images = data_dir.parent / "cc-images" if data_dir.name == "conversations" else data_dir / "cc-images"
-    return (data_dir, data_dir.parent / "search-index.sqlite", images)
+    from backend.search_index import index_path  # lazy: search_index imports write_gate
+
+    return (data_dir, index_path(settings), images)
 
 
 def cloud_synced_target(settings: Settings) -> tuple[str, Path] | None:

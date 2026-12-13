@@ -383,7 +383,7 @@ and give the exact fix command with a port that is free now:
 #### `claude-explorer reindex-search` (manual override only)
 
 Force a rebuild of the SQLite FTS5 search index at
-`~/.claude-explorer/search-index.sqlite`. **You should not need this in
+`~/.claude-explorer/search-index.v<SCHEMA_VERSION>.sqlite`. **You should not need this in
 normal operation:** the index is built automatically at backend startup
 (non-blocking lifespan task) and kept in sync by the same watcher
 loop that handles CC images (event-driven via `watchdog`, with a
@@ -452,8 +452,7 @@ descriptors on the index in 11 minutes, by two causes together:
     `SearchIndex._delete_messages_of`.
   - The map is additive, with no `SCHEMA_VERSION` bump. Code from before
     it ignores the map, and `_sync_message_rowids` rebuilds the map when
-    such code changed `messages`. A version bump would make old processes
-    drop and rebuild the whole index.
+    such code changed `messages`.
 - **Drift passes overlapped.** Each event during a slow pass started one
   more pass on a new Timer thread, and each waited for the write lock
   with an open read connection.
@@ -479,8 +478,33 @@ setup events (the task was opened, but no prompt was sent).
 - The list and the viewer still hide both kinds: a 0-byte file has no
   entries, and a Cowork session with no turns has nothing to show (D6).
 
-If you change the schema, bump `backend/search_index.SCHEMA_VERSION`
-and the next process startup will drop+rebuild on its own.
+If you change the schema, bump `backend/search_index.SCHEMA_VERSION`.
+The next process startup builds a new file on its own.
+
+**A derived file has its format version in its name** (issue #46, P1-35).
+Processes of several versions run at once: MCP servers and watchers live for
+days. Two versions on one file emptied each other's tables, and search then
+answered "no results".
+
+- **Names:** `search-index.v<SCHEMA_VERSION>.sqlite` (search index and
+  summary cache; only `search_index.index_path` names it) and
+  `cache.v2.db` (MCP outline cache; `_db_path` in `mcp_server/server.py`).
+  A new form of the outline cache's tables needs a new number.
+- **Nothing is migrated.** The new file is built as on a first start, and
+  search uses the linear scan until it is ready.
+  - The server and the watcher can both build it. `upsert_conversation`
+    with `skip_if_current` writes each file once.
+  - A build stops below 200 MB of free disk space (`MIN_FREE_BYTES`) or on
+    a full disk, and leaves the index not ready. A partial index must not
+    answer.
+- **Old files:** `backend/old_derived_files.py` removes `search-index.sqlite`,
+  other `search-index.v<N>.sqlite`, and `cache.db`, each with its `-wal` and
+  `-shm`. The server calls it at start, the watcher at each scan; MCP never does.
+  - It removes a set of three only when none changed for 7 days, all are
+    regular files, and the database holds Explorer's tables (a `cache.db`
+    beside a custom data folder can belong to another program). A `-wal` or
+    `-shm` without its database goes only with the index's own name.
+  - It removes nothing in safe mode or while the cloud-sync gate is closed.
 
 #### Web UI Refresh button (Build-9)
 
@@ -639,11 +663,11 @@ corrupt config and then cloud sync, and then calls each adapter's
 
 **Cloud-sync gate (plan D13).** No Explorer writer puts data into a folder that a cloud client syncs until the user opts in. `write_gate.cloud_sync_block(settings)` returns `(provider, folder)` while the gate is closed.
 
-- **Detection:** `backend/cloud_sync.py`, on `data_dir`, `search-index.sqlite`, and `cc-images/`. It fails closed.
+- **Detection:** `backend/cloud_sync.py`, on `data_dir`, the search index file, and `cc-images/`. It fails closed.
 - **Opt-in:** `allow_writes_in_cloud_sync` in `config.json` must equal the resolved `data_dir`. `POST /api/write-consent/cloud-sync` (`backend/routers/write_consent.py`) writes it, with the `shutdown` route's header and Origin rules and the corrupt-config gate.
 - **While closed:**
   - The fetch routes return 409 before any network call; the CLI `fetch` refuses. The preferences `PUT` and `PATCH` also return 409 (`write_consent.refuse_if_cloud_sync_gate`, after the corrupt-config dependency).
-  - The MCP outline cache (`cache.db`) is built in memory.
+  - The MCP outline cache (`cache.v2.db`) is built in memory.
   - The archive copy skips.
   - `get_search_index()` and `get_summary_cache()` return `None`.
   - The lifespan creates no data folder and skips the layout migration.

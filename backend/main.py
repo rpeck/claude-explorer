@@ -389,6 +389,10 @@ async def lifespan(app: FastAPI):
                 _migration_state["status"] = "stuck"
                 _migration_state["last_error"] = str(e)
 
+    from .old_derived_files import remove_old_derived_files
+
+    await asyncio.to_thread(remove_old_derived_files)
+
     # Surface the supervised-watcher install state to supervised-job
     # logs once per startup. See watcher_logging + the frontend
     # WatcherMissingBanner for the user-facing surfaces.
@@ -405,7 +409,7 @@ async def lifespan(app: FastAPI):
     #
     # 2026-05-26: skip the in-process watcher when the SUPERVISED
     # watcher is already running (launchd/systemd/Task Scheduler).
-    # Two processes writing to ``search-index.sqlite`` race on every
+    # Two processes writing to the search index race on every
     # drift pass — observed as ``sqlite3.OperationalError: database is
     # locked`` during ``update_drifted_files`` upserts. The supervised
     # watcher does the same work; running both is redundant AND

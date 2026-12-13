@@ -12,8 +12,8 @@ Backend caches at a glance (Cache landscape, 2026-05-18):
     each row valid while its stamp matches; the same wipe clears it.
   * ``SearchIndex`` (``backend/search_index.py``) — SQLite FTS5
     inverted index; drift-first incremental rebuild keyed on
-    ``indexed_files`` mtime; full drop+rebuild on ``SCHEMA_VERSION``
-    bump or column-set drift in the ``messages`` virtual table.
+    ``indexed_files`` mtime; a new file per ``SCHEMA_VERSION``; full
+    drop+rebuild on column-set drift in the ``messages`` virtual table.
 
 Powers the fast path for :func:`backend.claude_code_reader.
 list_claude_code_conversations`. The fast metadata reader
@@ -83,7 +83,7 @@ from typing import Any
 import orjson
 
 from .search_index import default_index_path, fts5_available
-from .sqlite_read_conns import PerThreadReadConns
+from .sqlite_read_conns import PerThreadReadConns, enable_wal
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +157,7 @@ class SummaryCache:
         # 2026-05-24 concurrency fix: bumped busy_timeout from 5000 ->
         # 30000 (5s -> 30s). The summary_cache and the search_index
         # SHARE the same SQLite database file
-        # (``<data_dir>.parent/search-index.sqlite``); each module
+        # (:func:`backend.search_index.index_path`); each module
         # opens its own writer connection guarded by its own Python
         # threading.Lock. WAL mode lets the writers serialize at the
         # SQLite level via busy_timeout, but only IF the timeout is
@@ -172,7 +172,7 @@ class SummaryCache:
         # case interactive request can wait up to 30 s for a write
         # slot during a rebuild, which is still better than the
         # alternative (silent data drop / observable 500).
-        self._write_conn.execute("PRAGMA journal_mode = WAL")
+        enable_wal(self._write_conn)
         self._write_conn.execute("PRAGMA synchronous = NORMAL")
         self._write_conn.execute("PRAGMA busy_timeout = 30000")
         self._write_conn.execute("PRAGMA temp_store = MEMORY")
