@@ -487,7 +487,10 @@ jobs:
         # The README's PDF prerequisite, so the PDF tests run instead of
         # skip. Without it, WeasyPrint's dlopen finds the runner's partial
         # Homebrew and segfaults, which kills the xdist worker.
-        if: runner.os == 'macOS'
+        # Not on an Intel Mac: Homebrew has no ready-made packages for it
+        # since 2026-09, and its build from source failed (2026-12-10). There
+        # the PDF tests skip, and WeasyPrint never loads (root conftest.py).
+        if: runner.os == 'macOS' && runner.arch != 'X64'
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: brew install pango cairo libffi
@@ -545,6 +548,7 @@ jobs:
         # dumps the stacks of a test that hangs for 15 minutes.
         env:
           PYTHONFAULTHANDLER: "1"
+          CLAUDE_EXPLORER_TEST_NO_PDF: ${{ (runner.os == 'macOS' && runner.arch == 'X64') && '1' || '' }}
         run: |
           if [ "$XDIST" = "0" ]; then report=-v; else report=-q; fi
           uv run pytest backend/tests fetcher/tests mcp_server/tests "$report" -n "$XDIST" -o faulthandler_timeout=900

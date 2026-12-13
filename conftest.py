@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import gc
 import os
+import sys
 import threading
 from pathlib import Path
 
@@ -21,6 +22,13 @@ import pytest
 # in backend/tests use "test". Set here, at the root, because mcp_server/tests
 # also calls the backend app.
 os.environ.setdefault("CLAUDE_EXPLORER_ALLOWED_HOSTS", "testserver,test")
+
+# CI on an Intel Mac has no PDF libraries: Homebrew builds them from source
+# there, and the build fails (2026-12). Loading WeasyPrint against a partial
+# Homebrew can crash the process, so it must not load at all: an import then
+# raises ImportError, and the PDF tests skip (backend/tests/conftest.py).
+if os.environ.get("CLAUDE_EXPLORER_TEST_NO_PDF") == "1":
+    sys.modules["weasyprint"] = None  # type: ignore[assignment]
 
 
 @pytest.fixture(autouse=True)
