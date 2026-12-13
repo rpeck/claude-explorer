@@ -23,6 +23,7 @@ Synthetic data only.
 
 from __future__ import annotations
 
+import io
 import json
 import shutil
 import sqlite3
@@ -242,14 +243,22 @@ def test_k2_agent_files_do_not_change_a_sessions_markdown(env: Env) -> None:
     assert {u: _export(env, u, "markdown", **params) for u in uuids} == with_agents
 
 
+def _pdf_text(pdf: bytes) -> list[str]:
+    from pypdf import PdfReader
+
+    return [page.extract_text() or "" for page in PdfReader(io.BytesIO(pdf)).pages]
+
+
 def test_k2_agent_files_do_not_change_a_sessions_pdf(env: Env) -> None:
+    """K2 for a PDF: the same text on the same pages. Not the bytes: a render holds its
+    creation time, so two renders in two seconds differ (a CI failure, 2026-12-13)."""
     uuid = _enrich.CASES["internal_mixed"]["session"]
-    with_agents = _export(env, uuid, "pdf")
-    assert _export(env, uuid, "pdf") == with_agents, "two renders differ: compare the text instead"
+    with_agents = _pdf_text(_export(env, uuid, "pdf"))
+    assert any("fx" in page for page in with_agents), "the PDF holds no text of the session"
 
     _without_agent_files(env)
 
-    assert _export(env, uuid, "pdf") == with_agents
+    assert _pdf_text(_export(env, uuid, "pdf")) == with_agents
 
 
 # ---------------------------------------------------------------------------
