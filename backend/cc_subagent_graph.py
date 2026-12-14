@@ -14,7 +14,7 @@ names). In this order:
    result whose ``toolUseResult.agentId`` names the agent (paired with its
    call by ``tool_use_id``). The call's transcript is the caller. Two
    different calls, or a caller other than ``parentAgentId``, give
-   ``conflicting_evidence`` and no link.
+   ``conflicting_evidence`` and no linked call.
 2. A named call that is not in a loaded caller: ``dangling_tool_use_id``,
    and no prompt match runs. While the caller is not read: ``partial``.
 3. With no exact evidence: the agent's first user message equals the
@@ -25,16 +25,22 @@ Never by time, position, nearest call, or display name. Internal runs get
 no link attempt. Nested callers load lazily: :func:`build_graph` reads the
 root session, and an agent transcript only up to its first user row (for
 the prompt rule); :func:`resolve` also reads the transcripts of one agent
-and its ``parentAgentId`` ancestors.
+and its callers.
+
+An agent whose ``parentAgentId`` names an agent of the session always sits
+under it: a ``spawned`` edge, without a ``tool_use_id`` while no call is
+linked. :func:`resolve` adds links; it moves or drops none of
+:func:`build_graph`'s.
 """
 
 from __future__ import annotations
 
 import hashlib
+import re
 import sys
 import threading
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -254,7 +260,31 @@ def _cycle_nodes(parent: dict[str, str]) -> set[str]:
     return on_cycle
 
 
-def _build(session_file: Path, focus: str | None = None, copies: Sequence[Path] = ()) -> _Built:
+def _holders(users: dict[str, AgentFile], agent: AgentFile) -> list[str]:
+    """The other agents whose transcript holds the call of ``agent``: a byte search, with no parse.
+
+    It looks for the call that the meta names, else for a result that names the agent.
+    """
+    tool_id = agent.tool_use_id or agent.enclosing_tool_use_id
+    needle = (tool_id or agent.agent_id).encode()
+    field_of = re.compile(rb'"%s"\s*:\s*"%s"' % (b"id" if tool_id else b"agentId", re.escape(needle)))
+    hits = []
+    for agent_id, a in sorted(users.items()):
+        if agent_id == agent.agent_id:
+            continue
+        try:
+            data = fs_path(a.path).read_bytes()
+        except OSError:
+            continue
+        if needle in data and field_of.search(data):
+            hits.append(agent_id)
+    return hits
+
+
+def _build(session_file: Path, focus: str | None = None, copies: Sequence[Path] = (),
+           placed: Collection[str] | None = None) -> _Built:
+    """``placed`` (:func:`resolve` only): the nodes with a place in the plain graph. The callers
+    of the others on the way up from ``focus`` are searched for."""
     root = session_file.stem
     files = discover_session_files(session_file, *copies)
     diags = list(files.diagnostics)
@@ -262,16 +292,20 @@ def _build(session_file: Path, focus: str | None = None, copies: Sequence[Path] 
     users = {i: a for i, a in by_id.items() if not a.is_internal}
     meta_parent = {i: a.parent_agent_id for i, a in users.items() if a.parent_agent_id}
 
-    # The transcripts to read: the root; with a focus, it and its parentAgentId ancestors.
-    load: list[str] = []
-    scan_all = False
-    node = focus
-    while node in users and node not in load:
-        load.append(node)
-        scan_all |= bool(users[node].enclosing_tool_use_id and not users[node].parent_agent_id)
-        node = meta_parent.get(node)
-    if scan_all:  # an enclosingToolUseId names no caller: every agent of the session may hold the call
-        load = sorted(users)
+    # The transcripts to read: the root; with a focus, it and its callers.
+    load: set[str] = set()
+    searched: set[str] = set()
+    todo = [focus] if focus else []
+    while todo:
+        node = todo.pop()
+        if node not in users or node in load:
+            continue
+        load.add(node)
+        if node in meta_parent:
+            todo.append(meta_parent[node])
+        elif placed is not None and node not in placed and users[node].layout != "workflow":
+            searched.add(node)
+            todo += _holders(users, users[node])
     loaded = {root: _load(session_file, root, diags, session_file.name)}
     for agent_id in sorted(load):
         loaded[agent_id] = _load(users[agent_id].path, agent_id, diags, f"agent-{agent_id}.jsonl")
@@ -299,6 +333,7 @@ def _build(session_file: Path, focus: str | None = None, copies: Sequence[Path] 
 
     nodes: dict[str, SubagentNode] = {}
     link: dict[str, _Call] = {}  # node id -> its linked call
+    under: dict[str, str] = {}  # agent id -> the parent that its meta names
 
     def new_node(agent_id: str, kind: str, **kw: Any) -> SubagentNode:
         n = SubagentNode(id=agent_id, kind=kind, source="CLAUDE_CODE",
@@ -342,22 +377,22 @@ def _build(session_file: Path, focus: str | None = None, copies: Sequence[Path] 
             diags.append(_diag("unknown_caller", f"parentAgentId {parent} is not an agent of this session", agent_id))
             continue
         set_caller(n, parent)
+        if parent:
+            under[agent_id] = parent
         if len(named) > 1:
             diags.append(_diag("conflicting_evidence", "; ".join(f"{s} names {t}" for s, t in sources), agent_id))
-            n.caller_kind, n.caller_id = "unknown", None
             continue
         if named:
             call = calls.get(named[0])
             if call is not None and parent and call.owner != parent:
                 diags.append(_diag("conflicting_evidence",
                                    f"{named[0]} is in {call.owner}, but parentAgentId names {parent}", agent_id))
-                n.caller_kind, n.caller_id = "unknown", None
             elif call is not None:
                 exact(n, call)
             else:
                 # Without parentAgentId the caller is the root; an enclosingToolUseId alone names none.
                 expected = parent or (None if sources[0][0] == "meta enclosingToolUseId" else root)
-                if expected in loaded or (expected is None and scan_all):
+                if expected in loaded or agent_id in searched:
                     diags.append(_diag("dangling_tool_use_id", f"{named[0]} is not in the caller's transcript", agent_id))
                 else:
                     n.evidence = "partial"
@@ -385,9 +420,10 @@ def _build(session_file: Path, focus: str | None = None, copies: Sequence[Path] 
         else:
             exact(n, call)
 
-    # Invalid topology (old plan §4.2): a self-link or a cycle through the linked calls.
-    loops = _cycle_nodes({i: c.owner for i, c in link.items() if c.owner != root})
-    for i in sorted(loops):
+    # Invalid topology (old plan §4.2): a self-link or a cycle through the linked calls. The metas
+    # alone make no cycle here (bad_parent), so a node with a parentAgentId keeps its place.
+    loops = _cycle_nodes({**under, **{i: c.owner for i, c in link.items() if c.owner != root}})
+    for i in sorted(loops - set(under)):
         diags.append(_diag("invalid_topology", f"the call {link[i].tool_use_id} closes a cycle", i))
         n = nodes[i]
         n.link_quality, n.tool_use_id, n.caller_kind, n.caller_id = "unresolved", None, "unknown", None
@@ -438,7 +474,8 @@ def _build(session_file: Path, focus: str | None = None, copies: Sequence[Path] 
                                       tool_use_id=call.tool_use_id, message_uuid=call.message_uuid))
         edges.extend(SubagentEdge(kind="member", source=run.run_id, target=i) for i in members)
     edges[:0] = [SubagentEdge(kind="spawned", source=c.owner, target=i, tool_use_id=c.tool_use_id,
-                              message_uuid=c.message_uuid) for i, c in sorted(link.items())]
+                              message_uuid=c.message_uuid) if (c := link.get(i)) else
+                 SubagentEdge(kind="spawned", source=under[i], target=i) for i in sorted({*link, *under})]
 
     # Progress rows count only for a ghost, and only with its identity and its call (C2).
     progress: dict[str, list[dict[str, Any]]] = {}
@@ -495,6 +532,11 @@ def build_graph(session_file: Path, links: fork_links.LinkIndex | None = None,
     evidence revision (plan P1-10). Fork and continuation nodes come from
     ``links``, else from the session files of the project folder.
     """
+    return _with_links(_plain(session_file, copies), session_file, links, title_of)
+
+
+def _plain(session_file: Path, copies: Sequence[Path]) -> SubagentGraph:
+    """:func:`build_graph`'s graph without the fork and continuation nodes (cached)."""
     cache = cc_subagents._cache()
     stamp = f"{_CODE}:{evidence_revision(session_file, *copies)}"  # before the build: a change during it misses
     graph = None
@@ -506,17 +548,39 @@ def build_graph(session_file: Path, links: fork_links.LinkIndex | None = None,
         graph = _build(session_file, copies=copies).graph
         if cache is not None:
             cache.put_entries("graph", {str(session_file): (stamp, graph.model_dump_json().encode())})
-    return _with_links(graph, session_file, links, title_of)
+    return graph
+
+
+_PLACES = ("spawned", "member")  # the topology edges (models.md §4.9)
+
+
+def _keep_places(graph: SubagentGraph, plain: SubagentGraph) -> SubagentGraph:
+    """``graph``, with each node that ``plain`` places left where it is.
+
+    A caller's transcript can hold evidence against a link of the plain graph
+    (two calls, another caller). The diagnostic says so; the node stays, so the
+    tree does not depend on which agents were opened.
+    """
+    here = {e.target: e.source for e in graph.edges if e.kind in _PLACES}
+    kept = {e.target: e for e in plain.edges if e.kind in _PLACES and here.get(e.target) != e.source}
+    if not kept:
+        return graph
+    before = {n.id: n for n in plain.agents if n.id in kept}
+    facts = ("caller_kind", "caller_id", "tool_use_id", "link_quality", "link_candidates")
+    agents = [n if (p := before.get(n.id)) is None else n.model_copy(update={
+        **{f: getattr(p, f) for f in facts}, "invocations": p.invocations or n.invocations}) for n in graph.agents]
+    edges = [*kept.values(), *(e for e in graph.edges if e.kind not in _PLACES or e.target not in kept)]
+    return graph.model_copy(update={"agents": agents, "edges": edges})
 
 
 def resolve(session_file: Path, agent_id: str, links: fork_links.LinkIndex | None = None,
             title_of: fork_links.TitleOf | None = None, copies: Sequence[Path] = ()) -> SubagentGraph:
     """The graph with the evidence of ``agent_id`` and its callers read (``?resolve=``).
 
-    Reads the transcripts of the agent and of its ``parentAgentId``
-    ancestors (all of the session's agents when only an
-    ``enclosingToolUseId`` names its call). An unknown id gives
-    :func:`build_graph`'s graph.
+    Reads the transcripts of the agent and of its callers: the ``parentAgentId``
+    ancestors, and for an agent that the plain graph does not place (older
+    Claude Code), the agent whose transcript holds its call. An unknown id
+    gives :func:`build_graph`'s graph.
     """
     if not is_valid_agent_id(agent_id):
         return build_graph(session_file, links, title_of, copies)
@@ -529,7 +593,9 @@ def resolve(session_file: Path, agent_id: str, links: fork_links.LinkIndex | Non
     if hit is not None and hit[0] == stamp:
         graph = hit[1]
     else:
-        graph = _build(session_file, agent_id, copies).graph
+        plain = _plain(session_file, copies)
+        placed = {e.target for e in plain.edges if e.kind in _PLACES}
+        graph = _keep_places(_build(session_file, agent_id, copies, placed).graph, plain)
         with _RESOLVED_LOCK:
             _RESOLVED[key] = (stamp, graph)
             while len(_RESOLVED) > _RESOLVED_MAX:

@@ -1553,6 +1553,14 @@ state chip and the Activity page answer that without opening each session.
     unknown, "<k> of <n> invocations report usage" when some do not) and its
     latest outcome ("launched; completion not observed", never "running").
     A ghost adds "Transcript not on disk".
+  - **Nested agents:** an agent that another agent started sits under that
+    agent. Its meta names the parent, so the place needs no transcript, and
+    it is the same whichever agents you opened before. Its outcome and usage
+    show after the parent's transcript is read: when you open its page, or
+    make it the focus (the tab then asks `?resolve=<focus>`). Such an answer
+    adds facts and moves no row. An agent of an older Claude Code, whose meta
+    names no parent, stays in "Unlinked" until you open it, focus it, or
+    open its caller.
   - **Groups:** "Unlinked" (agents and runs with no call link) and "Internal
     runs (N)" (compactions and side questions), folded unless the session has
     only internal runs.
@@ -1605,7 +1613,8 @@ state chip and the Activity page answer that without opening each session.
       node stand left of its children.
     - **Invalid topology (both views):** a node with two topology parents, a
       self-link, or a parent chain that runs in a cycle gets no parent: it
-      sits in "Unlinked", and its own children stay under it.
+      sits in "Unlinked", and its own children stay under it. So does an
+      agent whose meta names a parent that is no agent of the session.
     - **Nodes:** each is a button named by its words, description, and
       outcome. A click or Enter opens the agent route or the conversation;
       on a workflow run or a group it folds or unfolds. The node under the
