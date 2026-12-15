@@ -228,19 +228,7 @@ def _read(home: Path) -> tuple[Any, _Guard]:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
-def real_deadline() -> None:
-    """Keep ``DEADLINE_S`` at its real value in this test."""
-
-
-@pytest.fixture(autouse=True)
-def _relaxed_deadline(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Many test sessions share the machine; a loaded CPU must not turn a
-    # test of another rule into a deadline fallback. Deadline tests opt out.
-    from backend.codex import state_db
-
-    if "real_deadline" not in request.fixturenames:
-        monkeypatch.setattr(state_db, "DEADLINE_S", 5.0)
+# ``real_deadline`` and the relaxed deadline of every other test: the root conftest.py.
 
 
 @pytest.fixture

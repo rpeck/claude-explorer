@@ -145,6 +145,26 @@ def _isolate_codex_home(
         config.get_settings.cache_clear()
 
 
+@pytest.fixture
+def real_deadline() -> None:
+    """Keep the Codex ``state_db.DEADLINE_S`` (250 ms) at its real value in this test."""
+
+
+@pytest.fixture(autouse=True)
+def _relaxed_codex_state_deadline(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Autouse: the Codex state_5 read may take 5 s, not 250 ms.
+
+    A loaded CI runner must not turn a test of another rule into a deadline
+    fallback. On 2026-12-15 a Windows x86_64 job read state_5 too slowly, so
+    the copier left ``updated_at_ms`` empty, and the MCP parity test failed.
+    The deadline tests opt out with the ``real_deadline`` fixture.
+    """
+    if "real_deadline" not in request.fixturenames:
+        from backend.codex import state_db
+
+        monkeypatch.setattr(state_db, "DEADLINE_S", 5.0)
+
+
 _REAL_HOME = Path.home()
 
 
