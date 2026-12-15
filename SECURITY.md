@@ -29,7 +29,7 @@ An Oxlint-based AST scanner with roughly 250 React rules spanning architecture, 
 
 ### Pre-push secret / hygiene greps
 
-A 12-step checklist runs before every push to the public repo (it lives in full in `CLAUDE.md`). Greps 1 through 10 hunt the leak classes a public flip makes permanent: secrets in unpushed commit diffs, personal `/Users/<name>/` paths, real session keys or cookies in test fixtures, AI-attribution lines across the whole unpushed batch, accidentally-tracked credential / cache / `.env` files, real email addresses, `~/.claude` paths in the PyPI sdist, non-loopback IP addresses, private-infrastructure URLs, and stray `TODO` / `FIXME` markers in user-facing code. Step 11 is the React Doctor diff-gate above; step 12 is the `/security-review` diff review above.
+A [13-step checklist](./docs/development/pre-push.md) runs before every push to the public repo. Greps 1 through 10 hunt the leak classes a public flip makes permanent: secrets in unpushed commit diffs, personal `/Users/<name>/` paths, real session keys or cookies in test fixtures, AI-attribution lines across the whole unpushed batch, accidentally-tracked credential / cache / `.env` files, real email addresses, `~/.claude` paths in the PyPI sdist, non-loopback IP addresses, private-infrastructure URLs, and stray `TODO` / `FIXME` markers in user-facing code. Step 11 is the React Doctor diff-gate above; step 12 is the `/security-review` diff review above; step 13 checks article image and link formats.
 
 ### Deep maintainability review — strict code-quality review
 
