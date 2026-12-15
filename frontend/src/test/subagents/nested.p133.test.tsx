@@ -1,6 +1,6 @@
 /**
  * Issue #46 P1-33: nested agents under their caller, in the Subagents tab
- * (UX.md §23: "an agent under its caller").
+ * (UX.md §23, "What the tree holds": "A nested agent sits under its caller").
  *
  * - With a `focus` in the URL, the tab asks `?resolve=<focus>`, in both views.
  * - The tree does not depend on the pages that were opened before, or on their

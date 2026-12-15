@@ -1027,7 +1027,8 @@ The block:
 Conversation Pane.
 
 - **Ways in:** an agent block, a "Subagent finished" card, the "Subagents:"
-  row in the session's Details (one link per agent), a node of the Subagents
+  row in the session's Details (one link per agent; only a session with an
+  agent has it), a node of the Subagents
   tab, a search hit, a bookmark, or the URL.
 - **Breadcrumb:** above the title, one link per level from the session to the
   open agent ("Session › Agent A › Agent B").
@@ -1090,8 +1091,9 @@ Conversation Pane.
   `backend/cc_subagent_graph.py` (the links), `backend/cc_subagent_enrich.py`
   (the blocks and the cards), `backend/cowork_subagents.py`,
   `backend/codex/subagents.py`, and the routes in
-  `backend/routers/conversations.py`. AGENTS.md, "Subagents", has the file
-  layouts and the rules.
+  `backend/routers/conversations.py`.
+  [docs/development/subagents.md](./docs/development/subagents.md) has the
+  file layouts and the rules.
 - Frontend: `frontend/src/components/message/blocks/AgentToolBlock.tsx`,
   `NoticeRow.tsx`, `frontend/src/components/subagents/AgentBreadcrumb.tsx`,
   `AgentInvocations.tsx`, and
@@ -1703,10 +1705,10 @@ a **Tree** or a **Graph**. It shows Claude Code, Codex, and Cowork sessions.
     open its caller.
   - Its place is impossible: two parents, itself as the parent, a cycle, or a
     parent that is no agent of this session. Its own children stay under it.
-- **A nested agent** sits under its caller at once, whichever agents you
+- **A nested agent sits under its caller** at once, whichever agents you
   opened before. Its outcome and usage show after Explorer read the caller's
   transcript: when you open the agent's page or focus it. This adds facts, and
-  moves no other row.
+  moves no row.
 - **A Codex child thread** as the center shows the tree of its root thread,
   with the child in focus. When you leave the focus, the root becomes the
   center in the URL. Back returns to the child.
@@ -1715,7 +1717,8 @@ a **Tree** or a **Graph**. It shows Claude Code, Codex, and Cowork sessions.
 
 - **"Tree" or "Graph":** the Graph for 50 agents or fewer, and the Tree for
   more, until you choose one.
-- **"Subagents"** (on by default) shows the nodes. When the session has none,
+- **"Subagents"** (on by default) shows the nodes. When the session has no
+  node at all (no agent, internal run, fork, continuation, or workflow run),
   it is disabled, with the tooltip "This session has no subagents".
 - **"Tool calls"** (off by default) shows the calls of one node, as described
   below.
