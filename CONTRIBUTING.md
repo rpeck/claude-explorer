@@ -17,8 +17,12 @@ Follow [From source](./README.md#prerequisites) in the README. It covers every p
 These commands work in bash, zsh, and PowerShell, except where a note says otherwise.
 
 - **Back end, with auto-reload:** `uv run uvicorn backend.main:app --reload --port 8765`
-  - macOS only, for PDF export: put `DYLD_LIBRARY_PATH=/opt/homebrew/lib` in front of that command. On an Intel Mac, use `/usr/local/lib`. [AGENTS.md](./AGENTS.md) explains why.
+  - macOS only, for PDF export: put `DYLD_LIBRARY_PATH=/opt/homebrew/lib` in front of that command. On an Intel Mac, use `/usr/local/lib`. The [platform/PDF contracts](./docs/development/launchers-and-platforms.md) explain why.
 - **Frontend, a separate dev server:** in the `frontend` folder, run `npm run dev`.
+- **Python version:** `.python-version` pins Python 3.13 for development.
+  - Without the pin, `uv` can choose the newest Python on the machine. On 2026-11-08 that was 3.15, and `pydantic-core` and `rpds-py` from the lockfile had no wheels for it, so `uv sync` failed.
+  - A CI job that tests another Python sets `UV_PYTHON`. `uv sync --python X` alone is not enough: the next plain `uv run` replaces the venv with the `.python-version` Python. `backend/tests/test_workflow_python.py` pins the rule for every workflow. The install job does not set it, on purpose: it runs the README's commands as a user types them.
+  - To use another Python locally, for example offline with only 3.12 installed, set `UV_PYTHON=3.12` in the shell for every `uv` command.
 - **Tests:** [TESTING.md §0](./TESTING.md) explains how to run them and how to trust the result. In short:
   - Python: `uv run pytest`
   - Vitest: in the `frontend` folder, run `npm run test:run`.
