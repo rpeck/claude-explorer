@@ -9,6 +9,7 @@ Backend caches at a glance (Cache landscape, 2026-05-18):
     ``claude_code_reader.LOGIC_VERSION`` mismatch at lifespan startup.
     Its ``subagent_cache`` table (issue #46) holds the subagent
     membership, legacy owners, and graphs of ``backend.cc_subagents``,
+    the fork links, and the transcript facts of big settled sessions,
     each row valid while its stamp matches; the same wipe clears it.
   * ``SearchIndex`` (``backend/search_index.py``) — SQLite FTS5
     inverted index; drift-first incremental rebuild keyed on

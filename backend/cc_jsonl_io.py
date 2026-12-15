@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -224,6 +225,28 @@ LOGIC_VERSION = hashlib.sha256(
     (inspect.getsource(read_conversation_summary_fast) + inspect.getsource(_extract_title_from_message)
      + "46-P1-10 subagent counts").encode()
 ).hexdigest()[:16]
+
+
+def find_jsonl_files(claude_dir: Path, stem: str) -> list[Path]:
+    """The files of :func:`discover_jsonl_files` with this stem, in the same order.
+
+    Fast: it lists names. ``stem`` can come from a request: it is only compared
+    with the listed names.
+    """
+    name = f"{stem}.jsonl"
+    if not stem or name.startswith("agent-"):
+        return []
+    out = []
+    try:
+        for project_dir in long_paths.iterdir(claude_dir / "projects"):
+            try:
+                if name in os.listdir(long_paths.fs_path(project_dir)):
+                    out.append(project_dir / name)
+            except OSError:  # not a folder, or not readable
+                continue
+    except OSError:  # no projects folder
+        pass
+    return out
 
 
 def discover_jsonl_files(claude_dir: Path = DEFAULT_CLAUDE_DIR) -> Iterator[Path]:

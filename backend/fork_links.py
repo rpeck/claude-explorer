@@ -22,7 +22,7 @@ detail needs no scan of the sessions once the evidence is cached.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -77,30 +77,38 @@ def read_cc_evidence(path: Path) -> LinkEvidence:
     Parses only the first dated row and the rows whose bytes name
     ``forkedFrom`` or ``continued-in``. An unreadable file has no links.
     """
-    own = path.stem
-    sources: set[Any] = set()
-    point = start = target = created = None
-    try:
+    def rows() -> Iterator[dict[str, Any]]:
+        dated = False
         with open(fs_path(path), "rb") as f:
             for line in f:
-                if created is not None and b'"forkedFrom"' not in line and b'"continued-in"' not in line:
+                if dated and b'"forkedFrom"' not in line and b'"continued-in"' not in line:
                     continue
                 try:
                     row = orjson.loads(line)
                 except orjson.JSONDecodeError:
                     continue
-                if not isinstance(row, dict):
-                    continue
-                if created is None:
-                    created = _str(row.get("timestamp"))
-                fork = row.get("forkedFrom")
-                if isinstance(fork, dict):
-                    sources.add(fork.get("sessionId"))
-                    point, start = _str(fork.get("messageUuid")), _str(row.get("uuid"))
-                if row.get("type") == "continued-in":
-                    target = _uuid(row.get("continuedInSessionId"), own) or target
+                if isinstance(row, dict):
+                    dated = dated or _str(row.get("timestamp")) is not None
+                    yield row
+
+    try:
+        return _evidence_of(path.stem, rows())
     except OSError:
-        return LinkEvidence(own)
+        return LinkEvidence(path.stem)
+
+
+def _evidence_of(own: str, rows: Iterable[dict[str, Any]]) -> LinkEvidence:
+    sources: set[Any] = set()
+    point = start = target = created = None
+    for row in rows:
+        if created is None:
+            created = _str(row.get("timestamp"))
+        fork = row.get("forkedFrom")
+        if isinstance(fork, dict):
+            sources.add(fork.get("sessionId"))
+            point, start = _str(fork.get("messageUuid")), _str(row.get("uuid"))
+        if row.get("type") == "continued-in":
+            target = _uuid(row.get("continuedInSessionId"), own) or target
     # Copied records that name two sources are not exact evidence of either.
     source = _uuid(next(iter(sources)), own) if len(sources) == 1 else None
     return LinkEvidence(own, fork_of=source, fork_point=point if source else None,
@@ -130,6 +138,19 @@ def cc_evidence(paths: Iterable[Path]) -> list[LinkEvidence]:
     if cache is not None:
         cache.put_entries(_CACHE_KIND, fresh)
     return out
+
+
+def keep_evidence(path: Path, fp: tuple[int, int, int], rows: Iterable[dict[str, Any]]) -> None:
+    """Cache the evidence of a session file from its rows, just read. ``fp``: its fingerprint before the read."""
+    from . import cc_subagents
+
+    cache = cc_subagents._cache()
+    if cache is None or not _UUID_RE.fullmatch(path.stem):
+        return
+    stamp = f"{_EVIDENCE_VERSION}:{fp}"
+    hit = cache.get_entries(_CACHE_KIND, [str(path)]).get(str(path))
+    if hit is None or hit[0] != stamp:
+        cache.put_entries(_CACHE_KIND, {str(path): (stamp, orjson.dumps(asdict(_evidence_of(path.stem, rows))))})
 
 
 def project_evidence(session_file: Path) -> list[LinkEvidence]:

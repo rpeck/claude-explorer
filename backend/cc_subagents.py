@@ -33,7 +33,7 @@ import logging
 import os
 import re
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -558,29 +558,50 @@ def agent_display_name(agent: AgentFile) -> str:
     return agent.description or f"Agent {agent.agent_id}"
 
 
+#: A session's ``cwd``, by file: ``{path: (fingerprint, cwd)}``.
+_cwd_cache: dict[str, tuple[Fingerprint, str]] = {}
+
+
 def _session_cwd(session_file: Path) -> str:
-    """The ``cwd`` of the session's first turn, as the list reader picks it."""
-    first_other = None
-    try:
+    """The ``cwd`` of the session's first turn, as the list reader picks it. Cached per file."""
+    fp = stable_fingerprint(session_file)
+    hit = _cwd_cache.get(str(session_file))
+    if hit is not None and hit[0] == fp:
+        return hit[1]
+
+    def rows() -> Iterator[dict[str, Any]]:
         with open(fs_path(session_file), "rb") as f:
             for line in f:
                 try:
                     entry = orjson.loads(line)
                 except orjson.JSONDecodeError:
                     continue
-                if not isinstance(entry, dict):
-                    continue
-                kind = entry.get("type")
-                if kind == "user":
-                    return entry.get("cwd") or ""
-                if first_other is None and (
-                    kind == "assistant"
-                    or (kind == "system" and entry.get("subtype") == "local_command")
-                ):
-                    first_other = entry
+                if isinstance(entry, dict):
+                    yield entry
+
+    try:
+        return keep_session_cwd(session_file, fp, rows())
     except OSError:
         return ""
-    return (first_other or {}).get("cwd") or ""
+
+
+def keep_session_cwd(session_file: Path, fp: Fingerprint | None, rows: Iterable[dict[str, Any]]) -> str:
+    """:func:`_session_cwd` from the session's rows. ``fp``: :func:`stable_fingerprint` before the read."""
+    first_other = None
+    for entry in rows:
+        kind = entry.get("type")
+        if kind == "user":
+            first_other = entry
+            break
+        if first_other is None and (
+            kind == "assistant"
+            or (kind == "system" and entry.get("subtype") == "local_command")
+        ):
+            first_other = entry
+    cwd = (first_other or {}).get("cwd") or ""
+    if fp is not None:
+        _cwd_cache[str(session_file)] = (fp, cwd)
+    return cwd
 
 
 def as_agent_conversation(
@@ -632,6 +653,12 @@ _RACY_NS = 20_000_000
 
 def _racy(fp: Fingerprint) -> bool:
     return time.time_ns() - fp[1] < _RACY_NS
+
+
+def stable_fingerprint(path: Path) -> Fingerprint | None:
+    """The fingerprint to take before a read whose result is cached; None (do not cache) for a racy file."""
+    fp = _fingerprint(path)
+    return None if fp is None or _racy(fp) else fp
 
 
 def _stamp(parts: list[tuple[str, Fingerprint | None]]) -> str:
