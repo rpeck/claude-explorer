@@ -500,15 +500,21 @@ source of truth.
   for every source. Codex review threads are rows of the list, so search
   always covers them.
 - **Off:** search leaves internal runs out, and the index holds no rows for
-  them. **On:** search finds them, each as an agent of its session (a Codex
-  compact thread as its own thread).
+  them. The MCP tools do not list or open them.
+- **On:** search finds them, each as an agent of its session (a Codex compact
+  thread as its own thread). In MCP, `get_session_outline` of a session lists
+  them in `internal_runs`, and `get_session_outline`, `get_messages`, and
+  `export_session` accept their `agent_id`.
+- **Not covered:** the Activity page shows internal runs whatever the toggle
+  is (§23), and their pages open and export.
 - **The control:** the Settings page, section "Search", one checkbox
   "Include internal runs in search and MCP" with the help text of
   `PLANS/contracts/46-phase1/ui-words.md` §5.
-- **A change:** search follows it at once, because every query reads the
-  setting. The PATCH or PUT that changes it also starts a drift pass, which
-  adds or drops the rows. Once the server saved it, the page marks the
-  Search Pane's cached results stale, so the pane searches again.
+- **A change:** search and MCP follow it at once, because each query and each
+  tool call reads the setting. The PATCH or PUT that changes it also starts a
+  drift pass, which adds or drops the rows. Once the server saved it, the
+  page marks the Search Pane's cached results stale, so the pane searches
+  again.
 - **A refused write** (corrupt `config.json`: 503; cloud-sync gate: 409):
   the checkbox keeps the local choice, as every setting does, and the
   app's banner for that gate says why nothing was saved. The search caches
@@ -779,8 +785,7 @@ both ways, for Claude Code and Codex (`ConversationLinkRows` in
 - The backend fills both ends of each link (`fork_of`, `forks`,
   `continued_from`, `continued_in`), so the header makes no other call.
 - A Codex subagent thread links to its parent through the breadcrumb
-  above its title (§19), not through these rows. The rows replace the
-  Codex "Parent:" and "Forks and subagents:" rows of 1.2.0.
+  above its title (§19), not through these rows.
 
 When Explorer can rebuild the history of a compaction, a rollback, or a
 history base, the session shows no "incomplete:" notice for it. A
@@ -950,110 +955,149 @@ each call with its input and output, and what went back to the model.
   (`_CodeMode`), `frontend/src/components/message/blocks/CodeRunBlock.tsx`,
   `frontend/src/components/diagram/SequenceDiagram.tsx`.
 
-## 19. Subagent transcripts (issue #96)
+## 19. Subagent transcripts (issues #96 and #46)
 
-A Claude Code session can start subagents. Each agent writes its own
-transcript, and the answer you need is often in one of them. Explorer opens
-and searches these transcripts like a session.
+A session can start subagents. Each agent writes its own transcript, and the
+answer you need is often in one of them. Explorer opens and searches these
+transcripts like a session. This section covers an agent's call, its page,
+and search. §23 covers the Activity page, which shows all agents of a session
+as a tree or a graph.
 
-- **Which transcripts:** for one session, the agent files in
-  `<project>/<session>/subagents/agent-<id>.jsonl` and the older
-  `<project>/agent-<id>.jsonl` whose first `sessionId` is the session.
-  - Compaction runs (`acompact-*`) and side questions (`aside_question-*`)
-    are Claude Code's own runs (internal runs). Search covers them only while
-    "Include internal runs in search and MCP" is on (§10).
-  - A file whose real path is outside the session's project folder is left
-    out (a symlink that points elsewhere).
-- **The agent page:** `/conversations/<session>/agents/<agent>` shows the
-  transcript in the Conversation Pane.
-  - Above the title, a breadcrumb with one link per level (below,
-    "Agent route view").
-  - The title is the description from the agent's `.meta.json`, else
-    "Agent <id>". The Details add an "Agent ID:" row.
-  - Show Tools, Show Code Mode, Show Compactions, Copy as Markdown, the
-    Markdown export, the bundle, and the PDF work as for a session. The
-    export file name holds the agent id.
-- **Ways in:**
-  - The session's Details have a "Subagents:" row, with one link per agent
-    (only when the session has one).
-  - A search hit inside an agent.
-  - The URL.
-  - The Conversation List does not change: it shows sessions only.
+### Which runs count
+
+| Kind | What it is |
+|---|---|
+| Agent | A run that an `Agent` or `Task` call started, or a Codex subagent thread. |
+| Workflow agent | An agent of a Claude Code workflow run. |
+| Internal run | A run that the agent started by itself: a compaction (`acompact-*`), a side question (`aside_question-*`), or a Codex compact thread. |
+| Ghost | An agent that a call result names, but whose transcript is not on disk. |
+
+- **Claude Code:** an agent's transcript is in the session's `subagents/`
+  folder, or (older Claude Code) in the project folder, where its first
+  `sessionId` names the session.
+- **Cowork:** an agent's transcript is the rows inside the session's
+  `audit.jsonl`, else a transcript inside the session folder. Those rows do
+  not show in the session's own messages. The call and its result do.
+- **Codex:** a subagent is a thread of its own, so it is also a row of the
+  Conversation List. A review, guardian-review, or memory-consolidation
+  thread that names its parent is such a row too.
+- **Left out:** a file whose real path is outside the session's project
+  folder (a symlink that points elsewhere).
+- **Kept after Claude Code deletes it:** Explorer reads the live files and
+  the archive copies together. An agent that any copy holds is not a ghost.
+
+### The call in the parent session
+
+Some calls show as an **agent block**. Show Tools hides and shows it, like
+any tool call. These calls have one:
+
+- every `Agent`, `Task`, and `Workflow` call;
+- a `SendMessage` call to an agent of this session;
+- a Codex `spawn_agent` call whose thread Explorer found.
+
+The block:
+
+- **Header:** "Agent · <type> · <description> · <N> tools · <time> · <tokens>
+  tokens · <outcome>". `SendMessage` and `Workflow` have a short header.
+  - An unknown counter is "—", never 0.
+  - An asynchronous call with no completion evidence says "launched;
+    completion not observed", never "running".
+  - An `isFork` agent has a "forked" badge.
+- **Body:** open by default. It shows the prompt as Markdown. "Raw input"
+  unfolds the JSON. "Result" unfolds the agent's final report, when the files
+  hold it.
+- **Actions:**
+  - "Open agent" opens the agent's page. A Codex agent opens its thread.
+  - "Show steps" loads one page of the agent's calls. It sends no request
+    before the click.
+  - On a `Workflow` call, "Show in Activity" opens the Subagents tab with the
+    run in focus.
+  - A call with no verified target has no action.
+- **A ghost:** "Transcript not on disk" shows under the header, and the
+  recorded outcome stays. "Show steps" shows its old progress steps, or
+  "Steps unavailable".
+- **The launch result:** "Async agent launched" is one line that unfolds.
+- **The "Subagent finished" card:** a task notification of a known agent
+  shows as a card with the status, the summary, the usage, "Open agent", and
+  "Raw". Any other notification stays a folded notice (§17).
+
+### The agent page
+
+`/conversations/<session>/agents/<agent>` shows the transcript in the
+Conversation Pane.
+
+- **Ways in:** an agent block, a "Subagent finished" card, the "Subagents:"
+  row in the session's Details (one link per agent; only a session with an
+  agent has it), a node of the Subagents
+  tab, a search hit, a bookmark, or the URL.
+- **Breadcrumb:** above the title, one link per level from the session to the
+  open agent ("Session › Agent A › Agent B").
+  - A level opens its transcript at the call of the level below. A workflow
+    level ("Workflow: <name>") opens the Subagents tab with the run in focus.
+  - Until the graph answers, it reads "Session › <description or id>".
+  - A Codex subagent thread has the same breadcrumb, on its own page.
+- **A link to a call** has `?tool=<toolUseId>`. The call shows expanded,
+  highlighted, and scrolled into view. It shows also with Show Tools off, as
+  long as the URL names it.
+- **Title:** the description from the agent's `.meta.json`, else "Agent
+  <id>". An internal run's title is its kind: "Compaction" or "Side question".
+- **Under the title:** the latest outcome, the usage totals, and "<k> of <n>
+  invocations report usage". An agent that was called more than once has one
+  line per call, which opens the call. A ghost says "Transcript not on disk".
+- **Details:** an "Agent ID:" row. "Show in Activity" in that row opens the
+  Subagents tab with the agent in focus. The "Session ID:" row of a session
+  and the "Thread ID:" row of a Codex thread have the same link. A Claude
+  Desktop conversation has none.
+- **As for a session:** Show Tools, Show Code Mode, Show Compactions, Copy as
+  Markdown, and the Markdown, bundle, and PDF exports. The export's file name
+  holds the agent id.
+- **Bookmarks:** a bookmark made here holds the agent id, and opens this page
+  (§15).
+- **Forks and continuations** are sessions, not agents. Their links are in
+  the Details (§16, "History links").
+
+### Subagent badge on list rows
+
+- A row whose subagent count is above 0 has a badge: a robot icon and the
+  count, with the tooltip "Show <N> subagents in Activity". It is at the right
+  end of the row's id line, so the chips never push it out of the sidebar.
+- The count includes workflow agents, and no internal runs or ghosts. A Codex
+  row counts all the threads under it.
+- A count of 0 or an unknown count has no badge. The count of a Cowork
+  session is unknown.
+- The badge is a link to `/activity?tab=subagents&center=<uuid>` with the list
+  parameters, so a new-tab click works. It does not select the row. A click on
+  the row, and Enter, still open the conversation.
+
+### Search and MCP
+
 - **Search:** each agent transcript is its own result, under its session's
   name, with the agent's description (or id) on the card. A click or Cmd+G
-  opens the agent page at the message.
+  opens the agent's page at the message. A Codex agent is a result like any
+  thread.
   - The scope pin, the bookmarks scope, the active filter, the project, and
     the source apply to an agent through its session.
   - Show Tools, Show Code Mode, and Show Compactions apply as for a session.
   - An agent's description gives no title hit.
-- **MCP:** a `list_sessions` hit inside an agent carries `agent_id`;
+  - The result of a Cowork session holds the session's own messages only.
+- **Internal runs:** search and MCP cover them only while "Include internal
+  runs in search and MCP" is on (§10).
+- **MCP:** a `list_sessions` hit inside an agent carries `agent_id`.
   `get_session_outline`, `get_messages`, and `export_session` take it.
-- **What #46 adds later:** the Agent call block in the parent session, links
-  from each call to its agent, nested agents, workflow agents, agents whose
-  transcript is gone, and the Activity panel.
-  - **Agent call block and "Subagent finished" card:** an Agent, Task,
-    Workflow, SendMessage, or Codex `spawn_agent` call that the backend linked
-    (`subagent_ref`) shows as an agent block, under Show Tools like any tool
-    call. The header reads "Agent · <type> · <description> · <N> tools ·
-    <time> · <tokens> tokens · <outcome>"; an unknown counter is "—", and an
-    async call with no completion evidence says "launched; completion not
-    observed", never "running". An `isFork` agent gets a "forked" badge. The
-    block opens on the prompt (Markdown); "Raw input" shows the JSON.
-    "Open agent" opens the agent route (a Codex child opens its thread);
-    "Show steps" loads one page of the agent's calls only when clicked.
-    "Result" unfolds the agent's final report, when the files hold it. A
-    ghost (its transcript is gone) shows "Transcript not on disk" under the
-    header and keeps its recorded outcome; its "Show steps" shows its old
-    progress steps, or "Steps unavailable". A call with no verified target
-    has neither action. SendMessage and Workflow
-    get a short header; a Workflow's "Show in Activity" opens the Subagents
-    tab with the run in focus. An "Async agent launched" result is one line
-    that unfolds. A task notification for a known agent shows as a "Subagent
-    finished" card (status, summary, usage, "Open agent", "Raw"); any other
-    notification stays a folded notice.
-  - **Agent route view, breadcrumb, "Forked from" and "Forks":** the
-    breadcrumb above the title has one link per level, from the session to
-    the open agent ("Session › Agent A › Agent B"), built from the graph
-    route's `?resolve=` answer; a workflow level ("Workflow: <name>") opens
-    the Subagents tab with the run in focus. Until the graph answers, it
-    reads "Session › <the agent's description, or its id>". A level opens
-    its transcript at the call of the level below (`?tool=<toolUseId>`, the
-    `#tool-<id>` anchor): the call shows, expanded, scrolled into view, and
-    highlighted, also with Show Tools off, for as long as the URL names it.
-    A Codex subagent thread gets the same breadcrumb from its root's graph.
-    Under the title, an agent route shows its invocation header: the latest
-    outcome, the usage totals, "<k> of <n> invocations report usage", and,
-    for an agent invoked more than once, one line per invocation that opens
-    its call. An internal run's title is its kind ("Compaction", "Side
-    question"); a ghost says "Transcript not on disk". The "Agent ID:" row
-    (and a Codex child's "Thread ID:" row) has "Show in Activity", which
-    opens the Subagents tab with the agent in focus. "Forked from",
-    "Forks", "Continued from", and "Continued in": §16, "History links".
-  - **Subagent badge on list rows:** a Claude Code, Codex, or Cowork row
-    whose `subagent_count` is above 0 shows a badge with a robot icon and
-    the count (tooltip "Show <N> subagents in Activity"), at the right end
-    of the row's id line, so the chips never push it out of the sidebar. A
-    count of 0 or an unknown count shows no badge. The badge is a link to
-    `/activity?tab=subagents&center=<uuid>` with the list parameters, so a
-    new-tab click works too. It does not select the row; the row's click
-    and Enter still open the conversation. The old expand list of agent
-    rows is gone (a Codex subagent thread stays a row of its own). Code:
-    `ConversationList.tsx`.
-  - **Internal runs in search (the toggle, §10):** off by default. When it is
-    on, a hit inside a Claude Code `acompact-*` or `aside_question-*` run
-    carries the run's id as `agent_id` and opens it like an agent; a Codex
-    compact thread is its own result. MCP follows the same toggle (P1-28b).
-  - **Cowork subagents in search:** each Cowork subagent is its own result,
-    with the agent id, as for Claude Code: the rows inline in `audit.jsonl`,
-    else the inner transcript. A hit opens the agent route. The session's
-    result holds the main stream (the call and its result stay there).
-- **Bookmarks:** a bookmark made on an agent page holds the agent id and
-  opens the agent page (§15).
-- Code: `backend/cc_subagents.py`, the route in
-  `backend/routers/conversations.py`,
-  `frontend/src/components/conversation/SubagentLinks.tsx`,
-  `frontend/src/components/subagents/AgentBreadcrumb.tsx`,
-  `frontend/src/components/subagents/AgentInvocations.tsx`.
+
+### Code
+
+- Backend: `backend/cc_subagents.py` (which files belong to a session),
+  `backend/cc_subagent_graph.py` (the links), `backend/cc_subagent_enrich.py`
+  (the blocks and the cards), `backend/cowork_subagents.py`,
+  `backend/codex/subagents.py`, and the routes in
+  `backend/routers/conversations.py`.
+  [docs/development/subagents.md](./docs/development/subagents.md) has the
+  file layouts and the rules.
+- Frontend: `frontend/src/components/message/blocks/AgentToolBlock.tsx`,
+  `NoticeRow.tsx`, `frontend/src/components/subagents/AgentBreadcrumb.tsx`,
+  `AgentInvocations.tsx`, and
+  `frontend/src/components/conversation/SubagentLinks.tsx`.
 
 ---
 
@@ -1494,7 +1538,7 @@ Jira API and assumes no launcher.
   `ticket_sessions` tables in `backend/search_index.py`, the join in
   `backend/store.py`, `backend/routers/tickets.py`,
   `frontend/src/components/tickets/`.
-## 23. Session state and the Activity page (issue #91)
+## 23. Session state and the Activity page (issues #91 and #46)
 
 You run many sessions at once, and most questions are about the ones that
 still work: who talks to whom now, and what a session's workers do. The
@@ -1524,156 +1568,30 @@ state chip and the Activity page answer that without opening each session.
 
 ### The Activity page
 
-- **Where:** `/activity`. The sidebar link "Activity", the toolbar button
-  "Activity", and "Open in Messages tab" open it; the last two add
-  `?center=<uuid>`, which names the open session. Every link keeps the
-  Conversation List's parameters (`project` or `path`, `q`, `title`,
-  `filterMode`, `pin`); on `/projects/<slug>` it adds `project=<slug>`.
-- **Tabs:** Messages, Code Mode, and Subagents. The tab is in the URL
-  (`?tab=messages|code_mode|subagents`; none or an unknown value shows
-  Messages), so Back, Forward, and reload restore it. `scope` and `focus`
-  apply only to the Subagents tab; a change to another tab drops them.
-- **Toolbar button:** on a session it opens the tab you used last on this
-  page (kept in the preferences; Messages the first time). On an agent
-  transcript it opens the Subagents tab focused on the agent. A link with
-  `tab=` opens that tab.
-- **Subagents tab:** the subagents of the center session, as a Tree or a
-  Graph, from `GET /api/conversations/<uuid>/subagents`.
-  - **Desktop:** a Desktop center shows "Activity is not available for this
-    source", and the page asks for no graph. The source comes from the loaded
-    Conversation List, else from the session's detail.
-  - **Codex:** a child thread as the center opens its root's tree, focused on
-    the child. Leaving the focus makes the root the center in the URL; Back
-    returns to the focused child.
-  - **Rows:** "Session" on top, and under it each node where its edge puts
-    it: an agent under its caller, a workflow agent under "Workflow: <name>",
-    a fork ("Fork", its own icon) and a continuation ("Continued") under the
-    conversation they came from. A row shows the kind, the type and the
-    description (or the title), and for an agent its usage ("—" when
-    unknown, "<k> of <n> invocations report usage" when some do not) and its
-    latest outcome ("launched; completion not observed", never "running").
-    A ghost adds "Transcript not on disk".
-  - **Nested agents:** an agent that another agent started sits under that
-    agent. Its meta names the parent, so the place needs no transcript, and
-    it is the same whichever agents you opened before. Its outcome and usage
-    show after the parent's transcript is read: when you open its page, or
-    make it the focus (the tab then asks `?resolve=<focus>`). Such an answer
-    adds facts and moves no row. An agent of an older Claude Code, whose meta
-    names no parent, stays in "Unlinked" until you open it, focus it, or
-    open its caller.
-  - **Groups:** "Unlinked" (agents and runs with no call link) and "Internal
-    runs (N)" (compactions and side questions), folded unless the session has
-    only internal runs.
-  - **Switches:** "Tree" or "Graph"; "Subagents" (the hierarchy) and "Tool
-    calls" (one page of the anchor's own calls, the last page first, with
-    "Earlier" and "Later", and "No errors in inspected activity" when the
-    page has no error). Above the calls, "own calls" and the anchor's top 3
-    tools as chips ("Read (5)", ...), then "more": only the anchor's own
-    calls, never a child's. "Subagents" is disabled, with the tooltip "This
-    session has no subagents", when the graph has no node at all. The view
-    and the switches are kept in the preferences (defaults: Subagents on,
-    Tool calls off, and the Graph for 50 agents or fewer, the Tree above; a
-    saved view wins).
-  - **The switches win over the focus** (no exceptions in UI controls):
-    Subagents off shows no node row at all, the focused one included. Tool
-    calls then shows the session's own calls, from one request without an
-    agent id, with an Agent call as a plain step. Both off: "Both layers are
-    hidden".
-  - **Focus:** "Focus" on the selected row, or `focus=<id>` in the URL, makes
-    the node the anchor: a breadcrumb shows its ancestors (a click on one
-    moves the focus; "Session" leaves it), its children start folded, and
-    "Show calls" turns Tool calls on. Leaving focus gives back the
-    session's folds and selection, and the Graph's zoom and pan equal their
-    values before the focus. A `focus` that names no node shows "No
-    subagent <id> in this session" and no tree.
-  - **Errors:** a failed graph request shows "Could not load the subagents."
-  - **Keys:** Up/Down, `j`/`k`, and Ctrl+n/Ctrl+p move; `g`/`G`, Home/End,
-    and Alt+</Alt+> go to the first and last row; Right unfolds; Left folds
-    or goes to the parent; Enter opens the agent route or the conversation
-    ("Session" opens the session); Esc leaves focus. The keys work while the
-    tree has the keyboard focus.
-  - Code: `frontend/src/components/subagents/SubagentsTab.tsx`,
-    `AgentTree.tsx`, `agentTreeModel.ts`, `AgentTreeParts.tsx` (shared with
-    the Graph), `ActivityControls.tsx`.
-  - **Graph:** the same nodes, groups, folds, focus, and switches as the
-    Tree, drawn as boxes in a pane with "+", "−", and "Fit" (a drag pans).
-    - **Zoom and pan:** the pane fits the drawing when it first shows, when a
-      node gets the focus, and when a fold or a switch changes its size.
-      Leaving the focus does not fit: the zoom and pan are those from before
-      the focus, also when the session's calls load after that, until the
-      next fold or switch. A node that was in focus before gets its own zoom
-      and pan back in the same way.
-    - **Layout:** "Session" on top, each node under its caller, by `spawned`
-      and `member` edges only. "Unlinked" and an open "Internal runs (N)"
-      are dashed frames around their members. A fork ("Fork", its own
-      icon, a dashed border) or a continuation is its own node, never in a
-      frame. Fork, continuation, and SendMessage edges are dashed lines in
-      their own colors, drawn over the layout: they never move a node.
-      Siblings stand from left to right in the Tree's order; the calls of a
-      node stand left of its children.
-    - **Invalid topology (both views):** a node with two topology parents, a
-      self-link, or a parent chain that runs in a cycle gets no parent: it
-      sits in "Unlinked", and its own children stay under it. So does an
-      agent whose meta names a parent that is no agent of the session.
-    - **Nodes:** each is a button named by its words, description, and
-      outcome. A click or Enter opens the agent route or the conversation;
-      on a workflow run or a group it folds or unfolds. The node under the
-      pointer or the keyboard shows "Focus", "Expand" or "Collapse", and
-      with Tool calls on, "Calls".
-    - **Tool calls:** Tool calls on shows the anchor's own calls at once
-      (the focused node, else the session), from one request for the last
-      page. One scope at a time: a new focus, or "Calls" on another node,
-      moves the calls there (S16). The calls hang under their node in the
-      pane, top to bottom in recorded order (the dashed connector means
-      "recorded next"), the calls of one batch side by side; at most 200
-      call nodes. Under the pane: the scope's name, its "own calls" chips,
-      "No errors in inspected activity", and "Earlier" and "Later", which
-      replace the calls with the page before or after. A click on a call
-      opens its transcript at that call. A call's box shows the tool and its
-      short input (an Agent call: its description) before the result and the
-      time. The id of a linked agent is in the tooltip and the accessible
-      name, and in the box only when the call has no short input.
-    - **Keys:** the Tree's keys move between the nodes (Up/Down, `j`/`k`,
-      Home/End, Right unfolds, Left folds or goes to the parent, Esc leaves
-      focus); Enter opens.
-    - Code: `AgentGraph.tsx`, `AgentGraphSteps.tsx`, `agentGraphModel.ts`.
-  - **List scope, "This session" and "This list":** without a center, or
-    with `scope=list`, the tab shows the subagents of the Conversation
-    List's sessions: the rows that the sidebar's filters show, in its order,
-    with its folder headers when it groups (collapsed folders still count).
-    No exception for the open conversation: a center that the filters hide
-    is no row, and "This session is hidden by the Conversation List
-    filters" says so.
-    - **Scope switch:** "This session" and "This list", first in the
-      controls, also while the session scope loads. "This session" is
-      disabled without a center ("Open a conversation to see its session").
-      "This list" keeps the center and drops `focus`; each switch pushes a
-      history entry.
-    - **Totals** for the whole filtered list, from the list data: sessions,
-      sessions with subagent transcripts, subagents, and internal runs. An
-      unknown count (Cowork) makes its sum "at least N"; a Desktop chat
-      counts 0. When every count is 0: "No subagent transcripts or internal
-      runs reported in these N sessions. Expand a session to inspect its
-      activity."
-    - **Rows:** pages of 50 sessions ("Earlier", "Later"). A row shows the
-      name, its two counts ("—" when unknown), and its last activity; a
-      session with 0 counts is still a row. The Tree (the default here)
-      draws rows; the Graph draws one box per session.
-    - **Expand:** a click expands one session and collapses the one before.
-      Only the expanded session loads its graph: opening the scope loads
-      none, and a cached graph loads none. It shows that session's Tree or
-      Graph with the same switches (a session with more than 50 agents
-      opens in the Tree). A Desktop row shows "Activity is not available
-      for this source". A session that leaves the page or the filters
-      collapses. "Focus" opens the session scope, focused on the node.
-    - **Empty list:** the Conversation List's empty texts and clear actions
-      ("Clear active filter", "Show all projects", "Show older sessions").
-    - Code: `ListActivityView.tsx`; the empty state is `ListEmptyState` in
-      `ConversationList.tsx`.
-- Code: `frontend/src/lib/activityUrl.ts` (the URL), `ActivityPage.tsx`.
-- **Code Mode tab:** the Code Mode runs of the center session, each with its
-  data-flow diagram (§18). A click opens the run in the conversation. Without
-  a center: "Pick a session to see its Code Mode runs."
+`/activity` shows what your sessions and their workers do.
+
+- **Ways in:** the "Activity" icon in the sidebar footer, the "Activity"
+  button in the conversation toolbar, "Open in Messages tab" (§20), "Show in
+  Activity" in the Details (§19), and the subagent badge (§19).
+- **Tabs:** Messages, Code Mode, and Subagents.
+- **The URL** holds the whole state, so Back, Forward, and reload restore it.
+
+| Parameter | Meaning |
+|---|---|
+| `tab` | `messages`, `code_mode`, or `subagents`. With none, or an unknown value: Messages. |
+| `center` | The session that the page is about. The sidebar link gives none. |
+| `scope=list` | Subagents tab only: the sessions of the Conversation List, not one session. It removes `focus`. |
+| `focus` | Subagents tab only: the agent, run, or conversation in focus. |
+| `project` or `path`, `q`, `title`, `filterMode`, `pin` | The Conversation List's parameters. Every link to the page keeps them. From `/projects/<slug>`, a link adds `project=<slug>`. |
+
+- A change of the tab, the scope, or the focus adds a history entry. A change
+  to another tab drops `scope` and `focus`.
+- **The toolbar button:** on a session it opens the tab that you used last on
+  this page (kept in the preferences; Messages the first time). On an agent's
+  page it opens the Subagents tab with the agent in focus. A link with `tab=`
+  opens that tab.
+- Code: `frontend/src/lib/activityUrl.ts` (the URL),
+  `frontend/src/components/messages/ActivityPage.tsx`.
 
 ### Messages tab
 
@@ -1737,6 +1655,186 @@ state chip and the Activity page answer that without opening each session.
 - **Data:** `GET /api/peers/active` and `GET /api/conversations/{uuid}/peers?hops=&subagents=`
   (`backend/store.py:peer_graph`). Time and text come from the search index.
 - Code: `frontend/src/components/messages/`.
+
+### Code Mode tab
+
+The Code Mode runs of the center session, each with its data-flow diagram
+(§18). A click opens the run in the conversation. Without a center: "Pick a
+session to see its Code Mode runs."
+
+### Subagents tab
+
+The subagents of one session, or of the sessions in the Conversation List, as
+a **Tree** or a **Graph**. It shows Claude Code, Codex, and Cowork sessions.
+
+#### Scope: one session or the list
+
+- The switch "This session" / "This list" is the first control.
+- **"This session"** shows the center session. Without a center it is
+  disabled, with the tooltip "Open a conversation to see its session".
+- **"This list"** shows the sessions of the Conversation List ("List scope",
+  below). It keeps the center and drops `focus`. Without a center, the tab
+  shows this scope.
+- The switch works also while a session loads, or when it cannot load.
+
+#### What the tree holds
+
+"Session" is at the top. Each node is under the one that it came from:
+
+| Node | Its place |
+|---|---|
+| Agent | Under the agent or the session that called it |
+| Workflow agent | Under "Workflow: <name>", which is under its caller |
+| Fork, Continued | Under the conversation it came from. Each has its own icon |
+| Codex review, guardian-review, or memory-consolidation thread | Under its parent thread |
+| Compaction, Side question | In the group "Internal runs (N)" |
+
+- **A row** shows the kind, the type, and the description or title. An
+  agent's row also shows its usage and its latest outcome.
+  - An unknown counter is "—". "<k> of <n> invocations report usage" shows
+    when some calls report none.
+  - "launched; completion not observed" is never "running".
+  - A ghost adds "Transcript not on disk".
+- **"Internal runs (N)"** is folded, unless the session has only internal
+  runs. The toggle in §10 does not change this group.
+- **"Unlinked"** holds the agents and the runs whose call Explorer cannot
+  name for sure. It is not an error. Three things put an agent there:
+  - Its files do not name the call, or two calls fit.
+  - It comes from an older Claude Code, which does not name the parent of a
+    nested agent. The agent moves to its place when you open it, focus it, or
+    open its caller.
+  - Its place is impossible: two parents, itself as the parent, a cycle, or a
+    parent that is no agent of this session. Its own children stay under it.
+- **A nested agent sits under its caller** at once, whichever agents you
+  opened before. Its outcome and usage show after Explorer read the caller's
+  transcript: when you open the agent's page or focus it. This adds facts, and
+  moves no row.
+- **A Codex child thread** as the center shows the tree of its root thread,
+  with the child in focus. When you leave the focus, the root becomes the
+  center in the URL. Back returns to the child.
+
+#### Views and switches
+
+- **"Tree" or "Graph":** the Graph for 50 agents or fewer, and the Tree for
+  more, until you choose one.
+- **"Subagents"** (on by default) shows the nodes. When the session has no
+  node at all (no agent, internal run, fork, continuation, or workflow run),
+  it is disabled, with the tooltip "This session has no subagents".
+- **"Tool calls"** (off by default) shows the calls of one node, as described
+  below.
+- The preferences keep all three. The list scope keeps its own choice of view,
+  and shares the two switches.
+- **The switches win over the focus,** with no exception. With "Subagents"
+  off, no node shows, the focused one included, and "Tool calls" shows the
+  session's own calls. An `Agent` call is then a plain call. With both off:
+  "Both layers are hidden".
+
+#### Focus
+
+- "Focus" on the selected node, or `focus=<id>` in the URL, makes that node
+  the top of the tree. Its children start folded.
+- A breadcrumb shows the levels above. A click on a level moves the focus.
+  "Session" or Esc leaves it. "Show calls" turns on "Tool calls".
+- When you leave the focus, the session's folds and selection come back, and
+  in the Graph also its zoom and pan.
+- A `focus` that names no node shows "No subagent <id> in this session", and
+  no tree.
+
+#### Tool calls
+
+- They are the calls of the top node only, never of its children: the
+  session's, or the focused node's. A workflow run has none.
+- "own calls" names the 3 most used tools with their counts ("Read (5)"),
+  then "more".
+- One page shows at a time, the last page first, from one request. "Earlier"
+  and "Later" replace it.
+- "No errors in inspected activity" shows when the page has no error. It says
+  nothing about the other pages.
+
+#### Tree keys
+
+The keys work while the tree has the keyboard focus.
+
+| Key | Action |
+|---|---|
+| Up, Down, `j`, `k`, Ctrl+n, Ctrl+p | Move |
+| `g`, `G`, Home, End, Alt+<, Alt+> | First or last row |
+| Right | Unfold |
+| Left | Fold, or go to the parent |
+| Enter | Open the agent's page or the conversation. A workflow run or a group folds or unfolds |
+| Esc | Leave the focus |
+
+#### Graph
+
+The same nodes, groups, folds, focus, switches, and keys as the Tree, drawn as
+boxes.
+
+- **Zoom and pan:** "+", "−", and "Fit"; a drag pans. The pane fits the
+  drawing when it first shows, when a node gets the focus, and when a fold or
+  a switch changes its size. It does not fit when you leave the focus, or
+  return to a node that was in focus: that view gets its zoom and pan back,
+  until the next fold or switch.
+- **Layout:** siblings stand from left to right in the Tree's order.
+  "Unlinked" and an open "Internal runs (N)" are dashed frames. A fork (a
+  dashed border) or a continuation is never in a frame.
+- **Lines:** a solid line joins a caller and its agent. Dashed lines in their
+  own colors show forks, continuations, and `SendMessage`. They move no node.
+- **Nodes** are buttons, named by their kind, description, and outcome. A
+  click or Enter opens the agent's page or the conversation. On a workflow run
+  or a group, it folds or unfolds. The node under the pointer or the keyboard
+  shows "Focus", "Expand" or "Collapse", and with "Tool calls" on, "Calls".
+- **Tool calls** hang under their node from top to bottom, in recorded order.
+  They stand left of its children. The calls of one batch stand side by side.
+  A dashed line between calls means "recorded next". At most 200 show.
+  - One node shows its calls at a time: the top node first. "Calls" on
+    another node, or a new focus, moves them there.
+  - Under the pane: the node's name, "own calls", the error line, and
+    "Earlier" and "Later".
+  - A call's box shows the tool, its short input (for an `Agent` call, the
+    description), then the result and the time. A click opens the transcript
+    at that call. The id of the agent is in the tooltip and the accessible
+    name. The box shows it only when the call has no short input.
+
+#### List scope
+
+The sessions of the Conversation List: the rows that the sidebar's filters
+show, in the same order, under the same folder headers. Rows in a collapsed
+folder count too. The scope pin hides nothing here, as in the list.
+
+- **No exception for the open conversation.** When the filters hide the
+  center, it is no row. "This session is hidden by the Conversation List
+  filters" says so.
+- **Totals** cover the whole filtered list, from the list's own data: sessions,
+  sessions with subagent transcripts, subagents, and internal runs.
+  - An unknown count (Cowork) makes its sum "at least N". A Desktop chat
+    counts 0.
+  - When every count is 0: "No subagent transcripts or internal runs reported
+    in these N sessions. Expand a session to inspect its activity."
+- **Rows:** pages of 50 sessions ("Earlier", "Later"). A row shows the name,
+  the two counts ("—" when unknown), and the last activity. A session with no
+  subagents is a row too. The Tree draws rows, and the Graph draws one box per
+  session. The rows are the default.
+- **Expand:** a click opens one session and closes the one before. It shows
+  that session's Tree or Graph, with the same switches and the same default
+  for 50 agents.
+  - Only the open session loads its graph. The scope itself loads none.
+  - A session that leaves the page or the filters closes.
+  - "Focus" opens the session scope, focused on the node.
+- **Empty list:** the empty texts and the buttons of the Conversation List
+  ("Clear active filter", "Show all projects", "Show older sessions").
+
+#### When there is nothing to show
+
+- **A Claude Desktop conversation:** "Activity is not available for this
+  source". The page asks the server for no graph. It takes the source from the
+  loaded Conversation List, else from the conversation itself.
+- **A failed request:** "Could not load the subagents."
+
+Code: `frontend/src/components/subagents/`. `SubagentsTab.tsx` (the session
+scope), `ListActivityView.tsx` (the list scope), `agentTreeModel.ts` (the one
+rule set for both views), `AgentTree.tsx`, `AgentGraph.tsx`,
+`AgentGraphSteps.tsx`, `agentGraphModel.ts`, and `ActivityControls.tsx`. The
+empty state is `ListEmptyState` in `ConversationList.tsx`.
 
 ---
 
@@ -1910,10 +2008,9 @@ their work (AGENTS.md, "Guiding Principles").
   - a file with only metadata rows;
   - a remote task that was opened but never got a prompt.
 - The list, the viewer, and search agree: each one shows the same sessions.
-- Claude Code and Cowork agents are never rows; a Codex subagent thread
-  stays a row of its own. A session with subagents shows a badge with
-  their count, which opens the Activity page's Subagents tab (§19,
-  "Subagent badge on list rows").
+- Claude Code and Cowork agents are never rows. A Codex subagent thread is a
+  row of its own. A row can have a badge with the count of its subagents
+  (§19, "Subagent badge on list rows").
 
 ### Emoji in titles
 
@@ -1969,6 +2066,16 @@ project. These controls hide the other rows. Spec and test cases:
 **No exceptions.** Each filter applies to every row. The open
 conversation is hidden when a filter excludes it. The Conversation Pane
 still shows it.
+
+**The same rows on the Activity page.** The list scope of the Subagents tab
+(§23, "List scope") shows the rows that these filters leave, in the list's
+order and under its folder headers.
+
+- A change of a filter changes both at once. This includes the typed search,
+  which is not in the URL.
+- A link to the Activity page keeps the list's URL parameters (§23, "The
+  Activity page"), so the filter stays.
+- The scope pin only dims rows (§5), so it hides nothing in either place.
 
 **Filters and Sorting** (round 4 of the spec,
 [PLANS/2026.10.26-sidebar-filters-accordion.md](./PLANS/2026.10.26-sidebar-filters-accordion.md)):
