@@ -2409,6 +2409,12 @@ filters on the left, editor for the selected filter on the right.
   enabled toggle, member chips with an "Add member" `<Select>`. The Add
   member options exclude (a) self and (b) any node that would create a
   cycle.
+- **The enabled checkbox of the open filter:** the row and the editor show
+  the same value, and a click on either one changes both.
+  - While a saved filter is open in the editor, a click on its row's
+    checkbox changes only the editor's draft. Save keeps the change, and
+    Cancel undoes it in both places.
+  - On any other row, a click saves the change at once.
 - **"Used by:" line** sits directly under the name input and lists the
   groups that reference the current filter. Deletion is blocked while
   the filter is referenced; the block message names the referencing
