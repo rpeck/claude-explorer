@@ -313,7 +313,7 @@ export function ManageFiltersModal({ isOpen, onClose }: ManageFiltersModalProps)
   }
 
   const handleToggleEnabled = (node: FilterNode) => {
-    // Sync rule (UX.md "Atom editor: ... synced both directions"): when
+    // Sync rule (UX.md "The enabled checkbox of the open filter"): when
     // the row IS the active draft (not isNew), toggling on the row is
     // part of the active edit session and only mutates the draft.
     // Cancel reverts; Save commits. When the row is NOT the active
@@ -444,7 +444,7 @@ export function ManageFiltersModal({ isOpen, onClose }: ManageFiltersModalProps)
                   </div>
                 )}
                 {visibleNodes.map((n) => {
-                  // CFR1 sync rule (UX.md "synced both directions"):
+                  // CFR1 sync rule (UX.md "The enabled checkbox of the open filter"):
                   // when this row is the active draft, the row's enabled
                   // checkbox reflects the DRAFT value rather than the
                   // node's persisted value. That preserves the

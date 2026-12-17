@@ -3,7 +3,7 @@
 .python-version pins the development Python. After `uv sync --python X`, a
 plain `uv run` replaces the venv with the pinned Python, unless UV_PYTHON is
 set. So a matrix row for 3.15 would test 3.13 and stay green (2026-11-08,
-verified with uv 0.7.2). AGENTS.md, "Python (Backend & Fetcher)", states the
+verified with uv 0.7.2). CONTRIBUTING.md, "Python version", states the
 rule; this test pins it.
 """
 
