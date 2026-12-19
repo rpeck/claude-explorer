@@ -1,7 +1,9 @@
 """The Antigravity shape report: counts only, for a verification issue (#170, G0).
 
-It reads the Antigravity homes and writes nothing. It never opens a SQLite
-file: it only checks that ``conversation_summaries.db`` exists and its size.
+It reads the Antigravity homes and writes nothing. It reads
+``conversation_summaries.db`` only through the checked private copy of
+``backend.antigravity.summaries`` (version 2): SQLite never gets a path in a
+home.
 The output holds no message text, no path, no title, and no id, so a tester
 can paste it into a public issue. Every key is a fixed name; a value from a
 file becomes a key only when it is one of the known values, else "other".
@@ -15,9 +17,10 @@ from typing import Any
 
 import orjson
 
+from backend.antigravity.summaries import is_own_row, read_summaries
 from backend.long_paths import fs_path, glob, iterdir, open_file
 
-REPORT_VERSION = 1
+REPORT_VERSION = 2
 
 KNOWN_TYPES = ("USER_INPUT", "PLANNER_RESPONSE", "SYSTEM_MESSAGE", "GENERIC", "CHECKPOINT")
 KNOWN_SOURCES = ("USER_EXPLICIT", "MODEL", "SYSTEM")
@@ -57,6 +60,10 @@ def _empty_home(index: int, found: bool) -> dict[str, Any]:
         "tools": _zero(KNOWN_TOOLS),
         "subagent_files": 0,
         "message_files": 0,
+        "summary_rows": {
+            "own_home": 0, "other_homes": 0, "without_brain": 0,
+            "brain_without_row": 0, "with_parent": 0, "fell_back": False,
+        },
     }
 
 
@@ -111,6 +118,20 @@ def _count_step(home: dict[str, Any], step: dict[str, Any]) -> None:
         home["tools"][_known(name, KNOWN_TOOLS)] += 1
 
 
+def _count_summaries(counts: dict[str, Any], root: Path, brain_names: set[str]) -> None:
+    """Count the summary rows against the ``brain/`` folders (A5: only this home's rows match)."""
+    read = read_summaries(root, all_homes=True)
+    if read.rows is None:
+        counts["fell_back"] = True
+        return
+    own = {conv: row for conv, row in read.rows.items() if is_own_row(row, root)}
+    counts["own_home"] = len(own)
+    counts["other_homes"] = len(read.rows) - len(own)
+    counts["without_brain"] = len(own.keys() - brain_names)
+    counts["brain_without_row"] = len(brain_names - own.keys())
+    counts["with_parent"] = sum(1 for row in own.values() if row["parent_conversation_id"])
+
+
 def _report_home(index: int, root: Path) -> dict[str, Any]:
     home = _empty_home(index, fs_path(root).is_dir())
     if home["state"] == "missing":
@@ -151,6 +172,8 @@ def _report_home(index: int, root: Path) -> dict[str, Any]:
             home["message_files"] += _count_glob(generated / "messages", "*.json")
         except OSError:
             home["unreadable_folders"] += 1
+    if home["summary_db"]["exists"]:
+        _count_summaries(home["summary_rows"], root, {folder.name for folder in folders})
     return home
 
 
@@ -201,4 +224,13 @@ def format_report(report: dict[str, Any]) -> str:
             f"  subagent files: {home['subagent_files']}",
             f"  message files: {home['message_files']}",
         ]
+        sm = home["summary_rows"]
+        if sm["fell_back"]:
+            lines.append("  summary rows: not read (the summary database could not be read)")
+        elif db["exists"]:
+            lines += [
+                f"  summary rows: {sm['own_home']} of this home, {sm['other_homes']} of other homes",
+                f"    without a brain folder: {sm['without_brain']}, with a parent: {sm['with_parent']}",
+                f"  brain folders without a summary row: {sm['brain_without_row']}",
+            ]
     return "\n".join(lines)

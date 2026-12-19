@@ -1,13 +1,13 @@
-"""G0: the Antigravity shape report (``claude-explorer antigravity-report``, issue #170).
+"""G0 and G2: the Antigravity shape report (``claude-explorer antigravity-report``, issue #170).
 
-Plan §5 (G0) and §6. The report runs on users' machines, so it holds counts
+Plan §5 (G0, G2) and §6. The report runs on users' machines, so it holds counts
 and fixed names only: no message text, no path, no title, and no id. It is
-read-only, and it never opens a database (G0 does not touch
-``conversation_summaries.db`` at all).
+read-only. Version 2 (G2) reads ``conversation_summaries.db`` only through the
+shared private-copy reader: ``sqlite3.connect`` never gets a path in a home.
 
 The layout (``build_report(homes)``), fixed by the orchestrator on 2026-12-18::
 
-    {"report_version": 1,
+    {"report_version": 2,
      "homes": [                                  # in the order of the homes given
        {"index": 0,                              # never the path
         "state": "found" | "missing",            # a path that is a file is missing
@@ -19,9 +19,19 @@ The layout (``build_report(homes)``), fixed by the orchestrator on 2026-12-18::
         "step_types": {...}, "step_sources": {...}, "step_statuses": {...},
         "tools": {...},
         "subagent_files": int,                   # subagents/*.json
-        "message_files": int}]}                  # messages/*.json, read.json too
+        "message_files": int,                    # messages/*.json, read.json too
+        "summary_rows": R}]}                     # version 2 (G2)
 
     S = {"files", "unreadable", "lines", "damaged_lines", "no_final_newline", "truncated_lines"}
+    R = {"own_home": int,           # rows that read_summaries keeps (A5)
+         "other_homes": int,        # rows with another home's app_data_dir
+         "without_brain": int,      # own rows with no brain/<id>/ folder
+         "brain_without_row": int,  # brain/ subfolders that name no own row
+         "with_parent": int,        # own rows with a parent (conversation_parents included)
+         "fell_back": bool}         # the summary read fell back (then the counts are 0)
+
+  The names of R were chosen by the G2 tester (the brief named the counts only).
+  A missing home has R at 0 and ``fell_back`` False.
 
 - The four counters always hold every known value and "other", from 0. A
   missing home has the same keys, all 0.
@@ -44,9 +54,10 @@ import hashlib
 import json
 import os
 import re
-import sqlite3
 import sys
 import tempfile
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -58,6 +69,23 @@ from backend.tests import antigravity_fake as af
 from backend.tests._platform_home import patch_home
 
 VAR = "CLAUDE_EXPLORER_ANTIGRAVITY_HOMES"
+
+_HOOKS: list[Any] = []
+_HOOKED = False
+
+
+def _dispatch(event: str, args: tuple[Any, ...]) -> None:
+    for hook in _HOOKS:
+        hook(event, args)
+
+
+def _add_hook(hook: Any) -> None:
+    """Audit hooks cannot be removed: one dispatcher, and a list the tests change."""
+    global _HOOKED
+    if not _HOOKED:
+        sys.addaudithook(_dispatch)
+        _HOOKED = True
+    _HOOKS.append(hook)
 FILES = ("transcript_full.jsonl", "transcript.jsonl")
 S_KEYS = ("files", "unreadable", "lines", "damaged_lines", "no_final_newline", "truncated_lines")
 COUNTERS = {
@@ -66,6 +94,8 @@ COUNTERS = {
     "step_statuses": af.STEP_STATUSES,
     "tools": af.KNOWN_TOOLS,
 }
+V2_KEY = "summary_rows"
+R_KEYS = ("own_home", "other_homes", "without_brain", "brain_without_row", "with_parent", "fell_back")
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}")
 
 
@@ -94,6 +124,15 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     config.get_settings.cache_clear()
     yield SimpleNamespace(root=root, cli=cli, desktop=desktop, missing=missing, homes=homes, tmp=tmp)
     config.get_settings.cache_clear()
+
+
+def v1(home: dict[str, Any]) -> dict[str, Any]:
+    """The version-1 part of a home's report (G0's keys)."""
+    return {k: v for k, v in home.items() if k != V2_KEY}
+
+
+def r_counts(own: int, other: int, no_brain: int, brain_only: int, parents: int, fell_back: bool) -> dict[str, Any]:
+    return dict(zip(R_KEYS, (own, other, no_brain, brain_only, parents, fell_back), strict=True))
 
 
 def build(homes: list[Path]) -> dict[str, Any]:
@@ -224,10 +263,13 @@ def test_the_oracle_counts_the_cases_of_the_fake(env: SimpleNamespace) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_report_version_is_1_and_the_homes_keep_their_order(env: SimpleNamespace) -> None:
+def test_report_version_is_2_and_the_homes_keep_their_order(env: SimpleNamespace) -> None:
+    from cli.antigravity_report import REPORT_VERSION
+
     report = build(env.homes)
     assert set(report) == {"report_version", "homes"}
-    assert report["report_version"] == 1
+    assert REPORT_VERSION == 2
+    assert report["report_version"] == 2
     assert [(h["index"], h["state"]) for h in report["homes"]] == [(0, "found"), (1, "found"), (2, "missing")]
 
 
@@ -238,7 +280,7 @@ def test_the_report_is_json_safe(env: SimpleNamespace) -> None:
 
 @pytest.mark.parametrize("index", [0, 1], ids=["cli", "desk"])
 def test_a_found_home_gives_the_counts_of_its_files(env: SimpleNamespace, index: int) -> None:
-    assert build(env.homes)["homes"][index] == expected_home(env.homes[index], index)
+    assert v1(build(env.homes)["homes"][index]) == expected_home(env.homes[index], index)
 
 
 def test_every_counter_holds_every_known_value_and_other(env: SimpleNamespace) -> None:
@@ -253,14 +295,14 @@ def test_a_missing_home_and_a_file_have_every_key_at_zero(env: SimpleNamespace) 
     a_file = env.root / "not-a-home"
     a_file.write_text("x", encoding="utf-8")
     report = build([env.missing, a_file])
-    assert report["homes"] == [zero_home(0), zero_home(1)]
+    assert [v1(h) for h in report["homes"]] == [zero_home(0), zero_home(1)]
     assert not env.missing.exists()
 
 
 def test_an_empty_home_is_found_with_zero_counts(tmp_path: Path) -> None:
     empty = tmp_path / "empty-home"
     empty.mkdir()
-    assert build([empty])["homes"] == [zero_home(0, "found")]
+    assert [v1(h) for h in build([empty])["homes"]] == [zero_home(0, "found")]
 
 
 def test_blank_lines_are_skipped_and_a_json_line_that_is_not_an_object_is_damaged(env: SimpleNamespace) -> None:
@@ -273,7 +315,7 @@ def test_blank_lines_are_skipped_and_a_json_line_that_is_not_an_object_is_damage
     full = home["transcripts"]["transcript_full.jsonl"]
     assert full["lines"] == base["lines"] + 4  # the two blank lines are not counted
     assert full["damaged_lines"] == base["damaged_lines"] + 2
-    assert home == expected_home(env.cli, 0)
+    assert v1(home) == expected_home(env.cli, 0)
 
 
 def test_unknown_missing_and_non_string_values_count_only_as_other(env: SimpleNamespace) -> None:
@@ -290,7 +332,7 @@ def test_unknown_missing_and_non_string_values_count_only_as_other(env: SimpleNa
     assert home["step_sources"]["other"] == 2  # NEW_SOURCE and null
     assert home["step_statuses"]["other"] == 2  # NEW_STATUS and missing
     assert home["tools"]["other"] == 4  # UNKNOWN_TOOL, new_tool, a list, and missing
-    assert home == expected_home(env.cli, 0)
+    assert v1(home) == expected_home(env.cli, 0)
 
 
 def test_a_conversation_with_only_the_short_transcript_counts_its_steps_from_it(env: SimpleNamespace) -> None:
@@ -299,7 +341,7 @@ def test_a_conversation_with_only_the_short_transcript_counts_its_steps_from_it(
     home = build(env.homes)["homes"][0]
     assert home["transcripts"]["transcript_full.jsonl"]["files"] == 9
     assert home["transcripts"]["transcript.jsonl"]["files"] == 10
-    assert home == expected_home(env.cli, 0)
+    assert v1(home) == expected_home(env.cli, 0)
 
 
 def test_brain_folders_count_every_subfolder(env: SimpleNamespace) -> None:
@@ -391,23 +433,82 @@ def test_the_report_changes_no_file_in_the_homes_and_leaves_no_temp_file(env: Si
     assert list(env.tmp.iterdir()) == []
 
 
-def test_the_report_never_calls_sqlite3_connect(env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_report_gives_sqlite3_connect_no_path_in_a_home(env: SimpleNamespace) -> None:
+    """Plan §6: a summary read goes through a private copy; the home never reaches SQLite."""
     build([])  # the coder's module exists
-    calls: list[Any] = []
+    seen: list[str] = []
+    homes = [os.path.realpath(h) for h in env.homes]
 
-    def spy(*args: Any, **kwargs: Any) -> Any:
-        calls.append(args or kwargs)
-        raise AssertionError("antigravity-report opened a database")
+    def hook(event: str, args: tuple[Any, ...]) -> None:
+        if event == "sqlite3.connect" and recording:
+            db = os.fsdecode(args[0])
+            if db.startswith("file:"):
+                db = urllib.request.url2pathname(urllib.parse.urlparse(db).path)
+            seen.append(os.path.realpath(db) if db != ":memory:" else db)
 
-    monkeypatch.setattr(sqlite3, "connect", spy)
-    monkeypatch.setattr(sqlite3.dbapi2, "connect", spy)
+    recording = False
+    _add_hook(hook)
     before = snapshot(env.root)
-    report = build(env.homes)
-    text(report)
-    assert run_cli("--json").exit_code == 0
-    assert calls == []
+    recording = True
+    try:
+        report = build(env.homes)
+        text(report)
+        assert run_cli("--json").exit_code == 0
+    finally:
+        recording = False
+        _HOOKS.remove(hook)
+    inside = [os.path.basename(db) for db in seen if any(db == h or db.startswith(h + os.sep) for h in homes)]
+    assert inside == [], f"sqlite3.connect got a path in a home: {inside}"
     assert report["homes"][0]["summary_db"]["exists"] is True
     assert snapshot(env.root) == before
+    assert list(env.tmp.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# Version 2 (G2): the summary rows, counts only
+# ---------------------------------------------------------------------------
+
+
+def test_v2_counts_the_summary_rows_of_each_home(env: SimpleNamespace) -> None:
+    homes = build(env.homes)["homes"]
+    for home in homes:
+        assert set(home) == set(zero_home(0)) | {V2_KEY}
+    # CLI: ten own rows; SUMMARY_ONLY has no brain/ folder, CLEANED has no row, CHILD has a parent.
+    assert homes[0][V2_KEY] == r_counts(10, 0, 1, 1, 1, False)
+    # Desktop: four own rows, and the CLI's ten rows that its database lists too.
+    assert homes[1][V2_KEY] == r_counts(4, 10, 0, 0, 1, False)
+    assert homes[2][V2_KEY] == r_counts(0, 0, 0, 0, 0, False)
+
+
+def test_v2_counts_a_parent_link_an_empty_app_data_dir_and_another_home(env: SimpleNamespace) -> None:
+    at = af._t("2026-12-17", "13:00:00")
+    lines: list[dict[str, Any] | str] = [af.user_input(0, at, "Name a herb."), af.planner(1, at, content="Dill.")]
+    one, two, three = af._cid(0x9101), af._cid(0x9102), af._cid(0x9103)
+    af.write_conversation(env.cli, one, lines)
+    af.add_summary_rows(env.cli, [
+        af.summary_row(one, lines, app_data_dir="", workspace=None, project_id=af.CLI_PROJECT),
+        af.summary_row(two, lines, app_data_dir="antigravity-cli", workspace=None, project_id=af.CLI_PROJECT),
+        af.summary_row(three, lines, app_data_dir="antigravity", workspace=None, project_id=af.CLI_PROJECT),
+    ])
+    af.write_parent_links(env.cli, {one: af.PLAIN, two: af.PLAIN, three: af.PLAIN})
+    # Own: the ten, one (empty app_data_dir), and two. Two has no brain/ folder. One and two got a parent.
+    assert build(env.homes)["homes"][0][V2_KEY] == r_counts(12, 1, 2, 1, 3, False)
+
+
+def test_v2_a_damaged_summary_db_is_a_fallback(env: SimpleNamespace) -> None:
+    (env.cli / "conversation_summaries.db").write_bytes(b"not a database " * 300)
+    home = build(env.homes)["homes"][0]
+    assert home[V2_KEY]["fell_back"] is True
+    assert (home[V2_KEY]["own_home"], home[V2_KEY]["other_homes"]) == (0, 0)
+    assert v1(home)["brain_folders"] == 10
+
+
+def test_v2_the_marker_home_rows_are_read(marker_env: SimpleNamespace) -> None:
+    """Guards the privacy tests of version 2: the summary rows with markers were really read."""
+    report = build(marker_env.homes)
+    assert report["homes"][0][V2_KEY] == r_counts(2, 1, 0, 0, 1, False)
+    assert_private(json.dumps(report), marker_env.homes)
+    assert_private(text(report), marker_env.homes)
 
 
 # ---------------------------------------------------------------------------
@@ -445,7 +546,14 @@ def build_marker_home(home: Path) -> None:
     )])
     row = af.summary_row(parent, lines, app_data_dir=home.name, workspace="/home/MRKPATHUSER/MRKPROJ",
                          project_id="MRKPROJECTID", title="MRKTITLEROW")
-    af.write_summaries_db(home, [row])
+    child_lines: list[dict[str, Any] | str] = [af.system_message(0, t, parent, "MRKTEXTTASK")]
+    child_row = af.summary_row(child, child_lines, app_data_dir="", workspace="/home/MRKPATHUSER/MRKPROJ",
+                               project_id="MRKPROJECTID", title="MRKTITLECHILD")
+    other = af.summary_row("7e110000-0000-4000-8000-0000000000c3", lines, app_data_dir="MRKAPPDIR",
+                           workspace="/home/MRKPATHUSER/MRKOTHER", project_id="MRKPROJECTOTHER",
+                           title="MRKTITLEOTHER", parent=parent)
+    af.write_summaries_db(home, [row, child_row, other])
+    af.write_parent_links(home, {child: parent})
     (home / "history.jsonl").write_text('{"text":"MRKTEXTHISTORY /home/MRKPATHUSER"}\n', encoding="utf-8")
     (home / "brain" / parent / "implementation_plan.md").write_text("MRKTEXTARTIFACT", encoding="utf-8")
 
@@ -505,5 +613,6 @@ def test_the_marker_home_really_holds_the_markers(marker_env: SimpleNamespace) -
     home = marker_env.homes[0]
     raw = b"".join(p.read_bytes() for p in home.rglob("*") if p.is_file())
     for marker in (b"MRKTEXTUSER", b"MRKTOOL /home/MRKPATHUSER", b"MRKTYPE", b"MRKSOURCE", b"MRKSTATUS",
-                   b"MRKTEXTDAMAGED", b"MRKTITLEROW", b"MRKTEXTMSG", b"MRKROLE", M_IDS[0].encode()):
+                   b"MRKTEXTDAMAGED", b"MRKTITLEROW", b"MRKTEXTMSG", b"MRKROLE", M_IDS[0].encode(),
+                   b"MRKTITLECHILD", b"MRKTITLEOTHER", b"MRKAPPDIR"):
         assert marker in raw, marker
