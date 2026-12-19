@@ -233,11 +233,12 @@ def test_codex_descriptor_has_the_plan_values() -> None:
     assert DESCRIPTOR.messages_change_in_place is True
 
 
-def test_codex_is_the_last_source_in_the_registry() -> None:
+def test_codex_comes_after_the_claude_sources_in_the_registry() -> None:
     from backend.sources.registry import get_descriptors, reset_for_tests
 
     reset_for_tests()
-    assert [d.id for d in get_descriptors()] == ["CLAUDE_AI", "CLAUDE_CODE", "CLAUDE_COWORK", "CODEX"]
+    # Issue #170: Antigravity registers after Codex.
+    assert [d.id for d in get_descriptors()] == ["CLAUDE_AI", "CLAUDE_CODE", "CLAUDE_COWORK", "CODEX", "ANTIGRAVITY"]
 
 
 def test_source_id_and_source_filter_include_codex() -> None:
@@ -252,12 +253,13 @@ def test_source_id_and_source_filter_include_codex() -> None:
     assert set(get_args(SourceId)) == {d.id for d in get_descriptors()}
 
 
-def test_the_generated_sources_json_has_the_codex_entry_last() -> None:
+def test_the_generated_sources_json_has_the_codex_entry_before_antigravity() -> None:
     from backend.sources.codex import DESCRIPTOR
 
     root = Path(__file__).resolve().parents[2]
     entries = json.loads((root / "frontend" / "src" / "lib" / "sources.generated.json").read_text("utf-8"))
-    assert entries[-1] == {
+    assert entries[-1]["id"] == "ANTIGRAVITY"  # issue #170
+    assert entries[-2] == {
         "id": "CODEX",
         "label": "Codex",
         "short_label": "Codex",
@@ -276,7 +278,8 @@ def test_every_descriptor_has_an_assistant_label_and_the_json_matches() -> None:
 
     reset_for_tests()
     labels = {d.id: d.assistant_label for d in get_descriptors()}
-    assert labels == {"CLAUDE_AI": "Claude", "CLAUDE_CODE": "Claude", "CLAUDE_COWORK": "Claude", "CODEX": "Codex"}
+    assert labels == {"CLAUDE_AI": "Claude", "CLAUDE_CODE": "Claude", "CLAUDE_COWORK": "Claude", "CODEX": "Codex",
+                      "ANTIGRAVITY": "Antigravity"}
     root = Path(__file__).resolve().parents[2]
     entries = json.loads((root / "frontend" / "src" / "lib" / "sources.generated.json").read_text("utf-8"))
     assert {e["id"]: e["assistant_label"] for e in entries} == labels

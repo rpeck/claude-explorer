@@ -4,7 +4,7 @@
 
 ## 1. Purpose and design principles
 
-The MCP server exposes a saved conversation archive (Claude Desktop, Claude Code, Cowork, and OpenAI Codex) as five tools an LLM client (Claude Desktop, Claude Code, or any MCP-compatible client) can call. It is a **read-only facade** over the same on-disk store the FastAPI/React app uses. Its one write path is the archive copy (§8): before each tool call it copies new source files into the Explorer archive, so an MCPB-only user without `serve` or the watcher also keeps their history.
+The MCP server exposes a saved conversation archive (Claude Desktop, Claude Code, Cowork, OpenAI Codex, and Google Antigravity) as five tools an LLM client (Claude Desktop, Claude Code, or any MCP-compatible client) can call. It is a **read-only facade** over the same on-disk store the FastAPI/React app uses. Its one write path is the archive copy (§8): before each tool call it copies new source files into the Explorer archive, so an MCPB-only user without `serve` or the watcher also keeps their history.
 
 Design rules, in priority order:
 
@@ -20,7 +20,7 @@ Design rules, in priority order:
 - **Server name.** `Claude Session Explorer` (the `FastMCP(...)` call in `mcp_server/server.py`).
 - **Server-level instructions** (passed to the client at handshake):
 
-  > These tools query saved conversation history (Claude and Codex). ONLY use them when the user EXPLICITLY asks to search, browse, analyze, or export past conversation sessions. Never call these tools proactively or speculatively.
+  > These tools query saved conversation history (Claude, Codex, and Antigravity). ONLY use them when the user EXPLICITLY asks to search, browse, analyze, or export past conversation sessions. Never call these tools proactively or speculatively.
 
   Source: the `instructions=` argument of `FastMCP(...)` in `mcp_server/server.py`.
 
@@ -91,9 +91,10 @@ The server reads from the same locations the FastAPI app reads:
 - **Claude Code sessions:** live-read from `~/.claude/projects/<encoded-cwd>/<uuid>.jsonl`. Override via `CLAUDE_DIR`.
 - **Cowork sessions:** local sessions live-read from `<Claude Desktop app dir>/local-agent-mode-sessions/<deployment>/<org>/local_<uuid>/audit.jsonl` (override via `CLAUDE_DESKTOP_APP_DIR`), and remote tasks from `<data_dir>/cowork-remote/<org>/remote_<id>/audit.jsonl`, which the fetch saves.
 - **Codex sessions:** read from the archive copy at `<data_dir>/codex/<home_key>/threads/<thread_id>.json` and `rollouts/<stem>.jsonl`. The archive copy (§8) copies them from the Codex home (`CODEX_HOME`, then `codex_home` in `config.json`, then `~/.codex`) and never writes there. The conversation `uuid` is the Codex thread id, so `codex resume <uuid>` works.
+- **Antigravity conversations (issue #170):** read from the archive copy at `<data_dir>/antigravity/<home_key>/conversations/<id>.json` (the summary snapshot) and `transcripts/<id>.jsonl` (the step log, with its `.rev-<n>.jsonl` revisions), and from the same folders of other machines under `machines/<machine_id>/antigravity/`. The archive copy (§8) copies them from each Antigravity home (`CLAUDE_EXPLORER_ANTIGRAVITY_HOMES`, then `antigravity_homes` in `config.json`, then `~/.gemini/antigravity-cli`, `~/.gemini/antigravity`, and `~/.gemini/antigravity-ide`) and never writes there. The conversation `uuid` is the Antigravity conversation id, so `agy --conversation <uuid>` works.
 - **Outline cache:** SQLite at `<data_dir>.parent / "cache.v2.db"` — i.e. `~/.claude-explorer/cache.v2.db` by default. Created on first call to `get_session_outline`.
 
-`ConversationStore` (instantiated as a module singleton by `_get_store()`) wraps every source. Each source has one adapter in `backend/sources/`; `backend.sources.registry` lists them, and `backend.sources.ids` defines the `SourceId` and `SourceFilter` values that the `source` arguments accept. The outline cache rebuilds a session in full when its source descriptor sets `messages_change_in_place` (Codex does: a later snapshot of an item replaces the earlier one). The store is **lazily initialized** on first tool call.
+`ConversationStore` (instantiated as a module singleton by `_get_store()`) wraps every source. Each source has one adapter in `backend/sources/`; `backend.sources.registry` lists them, and `backend.sources.ids` defines the `SourceId` and `SourceFilter` values that the `source` arguments accept. The outline cache rebuilds a session in full when its source descriptor sets `messages_change_in_place` (Codex and Antigravity do: a later snapshot of an item or a step replaces the earlier one). The store is **lazily initialized** on first tool call.
 
 ## 6. Tool reference
 
@@ -115,7 +116,7 @@ All tools are registered via the `@mcp.tool()` decorator. Argument types are inf
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `query` | `str \| None` | `None` | Full-text search across session names and message content. Omit to list all sessions. |
-| `source` | `str \| None` | `None` | Filter by source: `"CLAUDE_AI"`, `"CLAUDE_CODE"`, `"CLAUDE_COWORK"`, or `"CODEX"`, in any case. `"all"` (any case) or `None` means every source. Any other value is a tool error. |
+| `source` | `str \| None` | `None` | Filter by source: `"CLAUDE_AI"`, `"CLAUDE_CODE"`, `"CLAUDE_COWORK"`, `"CODEX"`, or `"ANTIGRAVITY"`, in any case. `"all"` (any case) or `None` means every source. Any other value is a tool error. |
 | `project` | `str \| None` | `None` | Filter by project name (case-insensitive substring match against `ConversationSummary.project_name`). |
 | `organization_id` | `str \| None` | `None` | Workspace UUID. Only conversations whose `organization_id` matches exactly. Claude Code sessions have none, so they never match. |
 | `limit` | `int` | `20` | Max results to return. Clamped to `[1, 100]`. |
@@ -130,7 +131,7 @@ All tools are registered via the `@mcp.tool()` decorator. Argument types are inf
     {
       "uuid": "<session-uuid>",
       "name": "<title>",
-      "source": "CLAUDE_AI" | "CLAUDE_CODE" | "CLAUDE_COWORK" | "CODEX",
+      "source": "CLAUDE_AI" | "CLAUDE_CODE" | "CLAUDE_COWORK" | "CODEX" | "ANTIGRAVITY",
       "project": "<project-name-or-null>",
       "message_count": <int>,
       "human_message_count": <int>,
@@ -140,8 +141,9 @@ All tools are registered via the `@mcp.tool()` decorator. Argument types are inf
       "match_count": <int>,  // ONLY present when `query` was provided
       "agent_id": "<id>" | null,            // ONLY with `query`: set on a hit inside a subagent transcript
       "agent_description": "<text>" | null, // ONLY with `query`: that agent's description, if any
-      "source_name": "<Codex session name>" | null,  // Codex only
-      "source_home": "~/<Codex home>",               // Codex only; never the absolute path
+      "source_name": "<Codex session name or Antigravity title>" | null,  // Codex and Antigravity only
+      "source_home": "~/<Codex or Antigravity home>",                      // Codex and Antigravity only; never the absolute path
+      "source_interface": "CLI" | "desktop",          // Antigravity only: the interface of its home
       "notices": ["<text>"]  // ONLY present when not empty, e.g. "incomplete: compacted"
     },
     ...
@@ -159,7 +161,7 @@ All tools are registered via the `@mcp.tool()` decorator. Argument types are inf
 - Without `query`: lists all conversations from the store via `list_conversations(source=...)`, without the Codex compact threads while the internal-runs toggle is off (§6.3). No `match_count` field is added.
 - `project` filter applies *after* the query/list step, in Python, on `entry["project"]`. Case-insensitive substring.
 - `total` is the size of the filtered list *before* `[offset : offset + limit]` slicing. Pagination consumers should use `total` to detect end-of-list.
-- Source matching: the value loses its outer spaces, and a known source id then matches in any case (`" Codex "` means `"CODEX"`). An empty value means `"all"`. An unknown value raises a `ToolError` that names the value and lists every valid value from `backend.sources.registry`, for example `Unknown source "codx". Use one of: all, CLAUDE_AI, CLAUDE_CODE, CLAUDE_COWORK, CODEX.` Both tools use `_source_filter`, and it runs before the archive copy (issue #73).
+- Source matching: the value loses its outer spaces, and a known source id then matches in any case (`" Codex "` means `"CODEX"`). An empty value means `"all"`. An unknown value raises a `ToolError` that names the value and lists every valid value from `backend.sources.registry`, for example `Unknown source "codx". Use one of: all, CLAUDE_AI, CLAUDE_CODE, CLAUDE_COWORK, CODEX, ANTIGRAVITY.` Both tools use `_source_filter`, and it runs before the archive copy (issue #73).
 
 **Errors:** an unknown `source` (above). Other bad inputs produce empty results or are clamped.
 
@@ -178,7 +180,7 @@ All tools are registered via the `@mcp.tool()` decorator. Argument types are inf
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `source` | `str \| None` | `None` | Filter by source: `"CLAUDE_AI"`, `"CLAUDE_CODE"`, `"CLAUDE_COWORK"`, or `"CODEX"`, in any case. `"all"` (any case) or `None` means every source. Any other value is a tool error. |
+| `source` | `str \| None` | `None` | Filter by source: `"CLAUDE_AI"`, `"CLAUDE_CODE"`, `"CLAUDE_COWORK"`, `"CODEX"`, or `"ANTIGRAVITY"`, in any case. `"all"` (any case) or `None` means every source. Any other value is a tool error. |
 
 **Return shape:**
 
@@ -234,7 +236,7 @@ All tools are registered via the `@mcp.tool()` decorator. Argument types are inf
   "agent_description": "<text>" | null,
   "name": "<title>",
   "model": "<model-or-empty>",
-  "source": "CLAUDE_AI" | "CLAUDE_CODE" | "CLAUDE_COWORK" | "CODEX",
+  "source": "CLAUDE_AI" | "CLAUDE_CODE" | "CLAUDE_COWORK" | "CODEX" | "ANTIGRAVITY",
   "project": "<project-name-or-null>",
   "message_count": <int>,
   "created_at": "<iso8601>",
@@ -253,8 +255,9 @@ All tools are registered via the `@mcp.tool()` decorator. Argument types are inf
     },
     ...
   ],
-  "source_name": "<Codex session name>" | null,  // Codex only
-  "source_home": "~/<Codex home>",               // Codex only; never the absolute path
+  "source_name": "<Codex session name or Antigravity title>" | null,  // Codex and Antigravity only
+  "source_home": "~/<Codex or Antigravity home>",                      // Codex and Antigravity only; never the absolute path
+  "source_interface": "CLI" | "desktop",          // Antigravity only: the interface of its home
   "notices": ["<text>"],      // ONLY present when not empty: the session's notices
   "internal_runs": [          // ONLY present on a session (no `agent_id`) while the toggle is on; [] for none
     {"agent_id": "<id>", "internal_kind": "compact" | "aside_question", "last_write_at": "<iso8601>" | null}
@@ -368,7 +371,7 @@ The function returns `list[dict]`. Each entry's shape depends on the verbosity f
 Fields of both modes (issue #52):
 
 - `label`: the sender name that the viewer and the exports show.
-  - A reply: the source's assistant label plus the model name, for example `"Claude Opus 5.5"` or `"Codex gpt-5.6-codex"`.
+  - A reply: the source's assistant label plus the model name, for example `"Claude Opus 5.5"`, `"Codex gpt-5.6-codex"`, or `"Antigravity gemini-4-neon-high"`.
   - A row that Claude Code made itself (model `<synthetic>`): `"Claude Code"`. A reply with no model: the assistant label alone.
   - A user message: `"You"`. A `!` command: `"Shell"`. A notice that Claude Code wrote: its kind, for example `"Task notification"`.
 - `model`: the raw model id of a reply, or `null`. Claude Desktop and Codex record one model for the conversation, so their replies carry that model.
@@ -489,8 +492,8 @@ CREATE TABLE IF NOT EXISTS message_summaries (
 
 - **Read-only, except the archive copy.** No tool mutates the conversation store, the SQLite cache (other than its own outline rows), or anything else outside the cache table writes. The one exception is the archive copy:
   - **When:** at the start of each tool call, at most once per debounce interval (`CLAUDE_EXPLORER_SEARCH_DRIFT_DEBOUNCE_SEC`, default 2 s), inline, with no thread and no timer (`_sync_archive`).
-  - **What:** `backend.write_gate.run_archive_syncs(store, "mcp", 0)` copies each source's new files into the archive under its `ArchiveLock`. It reads a source home and never writes into it. Today only Codex copies: its rollouts, names, and `state_5` metadata go to `<data_dir>/codex/<home_key>/`.
-  - **Codex home path:** outputs show it as `~/...` (`source_home`). The absolute path (`source_home_abs`) is for the web UI copy button only; no tool returns it (plan D14).
+  - **What:** `backend.write_gate.run_archive_syncs(store, "mcp", 0)` copies each source's new files into the archive under its `ArchiveLock`. It reads a source home and never writes into it. Codex and Antigravity copy: the Codex rollouts, names, and `state_5` metadata go to `<data_dir>/codex/<home_key>/`, and the Antigravity transcripts, summary rows, sidecars, and artifacts of each home go to `<data_dir>/antigravity/<home_key>/`.
+  - **Codex and Antigravity home paths:** outputs show them as `~/...` (`source_home`). The absolute path (`source_home_abs`) is for the web UI copy button only; no tool returns it (plan D14).
   - **Lock busy:** the tool reads the archive as it is, and `list_sessions` and `get_session_outline` return `sync_pending: true` (plan D15). The next call tries again at once.
   - **Gates:** a corrupt config skips the copy. A data folder in a cloud-sync folder skips it until the user opts in (plan D13), and `list_sessions` returns a `notices` item that names the provider. While that gate is closed, `get_session_outline` builds its outline in an in-memory database, so `cache.v2.db` gets no rows.
 - **No network egress.** The server speaks JSON-RPC over stdin/stdout. There is no HTTP listener, no outbound socket, no auth header construction. The substrate (`backend.store`) reads local files; the export path renders Markdown without fetching anything remote.

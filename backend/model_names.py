@@ -64,6 +64,9 @@ NOTICE_LABELS = {
     "bash-notification": "Bash notification",
     "scheduled-task": "Scheduled task",
     "system-reminder": "System reminder",
+    # Antigravity SYSTEM_MESSAGE and CHECKPOINT steps (#170).
+    "system-message": "System message",
+    "checkpoint": "Checkpoint",
 }
 
 

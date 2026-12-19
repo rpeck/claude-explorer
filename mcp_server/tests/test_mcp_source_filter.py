@@ -39,7 +39,7 @@ from backend.tests._platform_home import patch_home
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SPEC = REPO_ROOT / "mcp_server" / "SPEC.md"
 VISIBLE_CODEX = sorted(t for t in fake.ALL_THREADS if t != fake.THREAD_ARCHIVED)
-EXPECTED_IDS = "all, CLAUDE_AI, CLAUDE_CODE, CLAUDE_COWORK, CODEX"
+EXPECTED_IDS = "all, CLAUDE_AI, CLAUDE_CODE, CLAUDE_COWORK, CODEX, ANTIGRAVITY"
 BAD_VALUES = ("codx", "claude", "*", "CODEX,CLAUDE_AI")
 TOOLS = ("list_sessions", "list_projects")
 

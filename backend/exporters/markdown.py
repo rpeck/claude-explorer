@@ -176,11 +176,16 @@ def conversation_to_markdown(
     ]
     if conversation.source_home is not None:
         # A Codex session (plan §4.5): the id works with `codex resume <id>`.
+        # An Antigravity conversation (#170): with `agy --conversation <id>`.
+        label = getattr(get_descriptor(conversation.source), "label", "Codex")
+        id_label = "Thread ID" if label == "Codex" else "Conversation ID"
         lines += [
-            f"**Thread ID:** {conversation.uuid}",
-            f"**Codex name:** {conversation.source_name or 'none'}",
-            f"**Codex home:** {conversation.source_home}",
+            f"**{id_label}:** {conversation.uuid}",
+            f"**{label} name:** {conversation.source_name or 'none'}",
+            f"**{label} home:** {conversation.source_home}",
         ]
+        if conversation.source_interface:
+            lines.append(f"**{label} interface:** {conversation.source_interface}")
     lines += ["", "---", ""]
 
     assistant_label = getattr(get_descriptor(conversation.source), "assistant_label", "Claude")

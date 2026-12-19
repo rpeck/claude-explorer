@@ -312,9 +312,12 @@ class Message(BaseModel):
     # A `!` shell command and its output (stdout and stderr), as one message.
     shell_command: str | None = None
     shell_output: str | None = None
-    # A notice that Claude Code wrote into the session, not the user.
+    # A notice that Claude Code (or Antigravity, #170) wrote into the session, not the user.
     notice_kind: (
-        Literal["task-notification", "bash-notification", "scheduled-task", "system-reminder"]
+        Literal[
+            "task-notification", "bash-notification", "scheduled-task", "system-reminder",
+            "system-message", "checkpoint",
+        ]
         | None
     ) = None
     # Issue #91: a message from another session (shown without its envelope),
@@ -393,6 +396,8 @@ class ConversationListItem(BaseModel):
     machine_id: str | None = None
     machine_label: str | None = None
     machine_labels: list[str] = Field(default_factory=list)
+    #: Issue #170: see ConversationSummary (the source badge).
+    source_interface: str | None = Field(default=None, exclude_if=_omit_none)
     # Issue #46: see ConversationSummary.
     subagent_count: int | None = Field(default=None, exclude_if=_omit_none)
     internal_run_count: int | None = Field(default=None, exclude_if=_omit_none)
@@ -479,6 +484,9 @@ class ConversationSummary(BaseModel):
     source_home: str | None = None
     #: The absolute Codex home, for the UI copy button only. MCP never returns it.
     source_home_abs: str | None = None
+    #: Issue #170: the Antigravity interface of the home, "CLI" or "desktop". None (left
+    #: out of the JSON) for the other sources.
+    source_interface: str | None = Field(default=None, exclude_if=_omit_none)
     #: Warnings and states that the viewer shows above the messages.
     notices: list[str] = Field(default_factory=list)
     #: The parent thread of a subagent or fork.

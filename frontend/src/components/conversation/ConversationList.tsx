@@ -932,7 +932,7 @@ const ConversationListItem = memo(function ConversationListItem({
               three-way source→icon+color map lives in SourceBadge so the
               Sidebar.tsx:230-234 dropdown is the only OTHER place that
               needs to track source-shape changes. */}
-          <SourceBadge source={conversation.source} variant="row" />
+          <SourceBadge source={conversation.source} variant="row" sourceInterface={conversation.source_interface} />
           <SessionStateChip state={conversation.state} compact />
           <EntrypointChip entrypoint={conversation.entrypoint} className="text-[10px] px-1.5 py-0" />
           <MachineChip

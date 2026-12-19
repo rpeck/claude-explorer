@@ -41,6 +41,8 @@ export const NOTICE_LABELS: Record<NoticeKind, string> = {
   'bash-notification': 'Bash notification',
   'scheduled-task': 'Scheduled task',
   'system-reminder': 'System reminder',
+  'system-message': 'System message',
+  checkpoint: 'Checkpoint',
 }
 
 /** The sender name of a message: the reply label, "You", or the kind of a

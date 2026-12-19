@@ -21,6 +21,8 @@ from backend.antigravity.transcript import (
     project_conversation,
     read_steps,
 )
+from backend.model_names import sender_label
+from backend.models import Message
 from backend.tests import antigravity_fake as fake
 
 T0 = datetime(2026, 12, 17, 9, 0, tzinfo=UTC)
@@ -144,7 +146,7 @@ def test_subagent_call_records_the_child_and_system_messages_are_notices(gemini:
     (use,) = _blocks(conv, "tool_use")
     assert use["name"] == "invoke_subagent" and use["child_conversation_id"] == fake.CHILD
     notices = [m for m in conv["chat_messages"] if m.get("notice_kind")]
-    assert [m["notice_kind"] for m in notices] == [NOTICE_KIND, NOTICE_KIND]
+    assert [m["notice_kind"] for m in notices] == ["system-message", "system-message"]
     assert "Regular files: 1" in notices[0]["text"]
 
 
@@ -232,7 +234,10 @@ def test_only_system_steps_have_no_turn(tmp_path: Path) -> None:
                                          fake.step(1, "CHECKPOINT", "SYSTEM", "DONE", T0, content="cp")]
     conv = _conv(tmp_path, lines)
     assert conv["has_turn"] is False
-    assert [m["notice_kind"] for m in conv["chat_messages"]] == [NOTICE_KIND, NOTICE_KIND]
+    assert [m["notice_kind"] for m in conv["chat_messages"]] == ["system-message", "checkpoint"]
+    # The model accepts both kinds, and the exports and MCP label them.
+    assert [sender_label(Message.model_validate(m), "Antigravity") for m in conv["chat_messages"]] == [
+        "System message", "Checkpoint"]
 
 
 def test_unknown_type_from_the_system_still_has_a_turn(tmp_path: Path) -> None:

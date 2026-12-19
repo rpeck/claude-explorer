@@ -94,7 +94,7 @@ def test_the_server_instructions_name_claude_and_codex() -> None:
     from mcp_server.server import mcp
 
     instructions = getattr(mcp, "instructions", None) or getattr(mcp, "_instructions", None) or ""
-    assert "saved conversation history (Claude and Codex)" in instructions
+    assert "saved conversation history (Claude, Codex, and Antigravity)" in instructions  # issue #170
 
 
 def test_list_sessions_documents_the_codex_source() -> None:
