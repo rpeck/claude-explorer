@@ -145,6 +145,31 @@ def _isolate_codex_home(
         config.get_settings.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def _isolate_antigravity_homes(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+):
+    """Autouse: point CLAUDE_EXPLORER_ANTIGRAVITY_HOMES at one empty temp folder.
+
+    Without this, ``Settings.antigravity_homes`` falls back to the real
+    ``~/.gemini/antigravity-cli``, ``~/.gemini/antigravity``, and
+    ``~/.gemini/antigravity-ide``, and no test may read those (issue #170,
+    plan A12). Tests that want Antigravity data build homes with
+    ``backend.tests.antigravity_fake`` and set the variable to them with
+    ``monkeypatch``; their setting wins.
+    """
+    from backend import config
+
+    monkeypatch.setenv(
+        "CLAUDE_EXPLORER_ANTIGRAVITY_HOMES", str(tmp_path_factory.mktemp("antigravity_home_isolated"))
+    )
+    config.get_settings.cache_clear()
+    try:
+        yield
+    finally:
+        config.get_settings.cache_clear()
+
+
 @pytest.fixture
 def real_deadline() -> None:
     """Keep the Codex ``state_db.DEADLINE_S`` (250 ms) at its real value in this test."""
