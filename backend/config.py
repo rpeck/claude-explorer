@@ -38,6 +38,21 @@ def canonical_home_dir() -> Path:
     return Path.home() / CANONICAL_HOME_DIR_NAME
 
 
+ANTIGRAVITY_HOMES_ENV = "CLAUDE_EXPLORER_ANTIGRAVITY_HOMES"
+
+
+def default_antigravity_homes() -> list[Path]:
+    """The CLI home, the desktop apps' home, and the older IDE home (plan A5)."""
+    gemini = Path.home() / ".gemini"
+    return [gemini / "antigravity-cli", gemini / "antigravity", gemini / "antigravity-ide"]
+
+
+def _env_antigravity_homes() -> list[Path] | None:
+    """The homes in ``CLAUDE_EXPLORER_ANTIGRAVITY_HOMES`` (``os.pathsep``-separated), or None."""
+    parts = [p for p in os.environ.get(ANTIGRAVITY_HOMES_ENV, "").split(os.pathsep) if p]
+    return [Path(p) for p in parts] or None
+
+
 def files_dir_for(data_dir: Path) -> Path:
     """Where attachments live for a given conversations data directory.
 
@@ -222,6 +237,13 @@ class Settings(BaseModel):
             os.environ.get("CODEX_HOME") or Path.home() / ".codex"
         )
     )
+    # Issue #170: the Antigravity homes, in order. Explorer only reads them,
+    # and a missing home is not an error. Precedence: the variable
+    # ``CLAUDE_EXPLORER_ANTIGRAVITY_HOMES``, then ``config.json``
+    # ``antigravity_homes`` (a list of strings), then the defaults.
+    antigravity_homes: list[Path] = Field(
+        default_factory=lambda: _env_antigravity_homes() or default_antigravity_homes()
+    )
     # Layer 1 of PLANS/2026.05.18-config-corruption-safe-mode.md.
     #
     # Set to a one-line, human-readable description of WHY the config
@@ -285,6 +307,7 @@ class Settings(BaseModel):
         config_claude_dir: Path | None = None
         config_claude_desktop_app_dir: Path | None = None
         config_codex_home: Path | None = None
+        config_antigravity_homes: list[Path] | None = None
         allow_writes_in_cloud_sync: str | None = None
         ticket_keys: dict[str, list[str]] = {}
         ticket_hosts: dict[str, str] = {}
@@ -347,6 +370,11 @@ class Settings(BaseModel):
                     )
                 if "codex_home" in parsed:
                     config_codex_home = Path(parsed["codex_home"])
+                homes = parsed.get("antigravity_homes")
+                if isinstance(homes, list) and homes and all(isinstance(h, str) and h for h in homes):
+                    config_antigravity_homes = [Path(h) for h in homes]
+                elif homes is not None:
+                    log.warning("config.json antigravity_homes must be a list of paths; ignored.")
                 if isinstance(parsed.get("allow_writes_in_cloud_sync"), str):
                     allow_writes_in_cloud_sync = parsed["allow_writes_in_cloud_sync"]
                 ticket_keys = _ticket_keys(parsed.get("ticket_keys"))
@@ -435,6 +463,9 @@ class Settings(BaseModel):
             claude_dir=claude_dir,
             claude_desktop_app_dir=claude_desktop_app_dir,
             codex_home=codex_home,
+            antigravity_homes=(
+                _env_antigravity_homes() or config_antigravity_homes or default_antigravity_homes()
+            ),
             allow_writes_in_cloud_sync=allow_writes_in_cloud_sync,
             ticket_keys=ticket_keys,
             ticket_hosts=ticket_hosts,
