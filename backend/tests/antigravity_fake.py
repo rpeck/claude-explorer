@@ -950,3 +950,31 @@ def write_summaries_db_with_columns(home: Path, rows: list[dict[str, Any]], colu
     finally:
         conn.close()
     return path
+
+
+# ---------------------------------------------------------------------------
+# Extra cases for the copier (G3): brain artifacts and the row of a cleaned case
+# ---------------------------------------------------------------------------
+
+
+def write_artifact(home: Path, conv: str, name: str, body: str) -> tuple[Path, Path]:
+    """``brain/<id>/<name>`` (a Markdown artifact) and its ``<name>.metadata.json``."""
+    folder = home / "brain" / conv
+    folder.mkdir(parents=True, exist_ok=True)
+    doc = folder / name
+    doc.write_bytes(body.encode("utf-8"))
+    meta = folder / f"{name}.metadata.json"
+    info = {"artifactType": "ARTIFACT_TYPE_OTHER", "summary": f"Synthetic artifact {name}", "version": "1"}
+    meta.write_bytes(json.dumps(info, separators=(",", ":")).encode())
+    return doc, meta
+
+
+def case_lines(home: Path, conv: str) -> list[dict[str, Any] | str]:
+    """The transcript lines of a case of either home (``home`` only fills the ``file://`` links)."""
+    return {**_cli_conversations(home), **_desktop_conversations(home)}[conv]["lines"]
+
+
+def cleaned_row(home: Path) -> dict[str, Any]:
+    """The summary row that ``CLEANED`` had before ``agy conversations clean``."""
+    return summary_row(CLEANED, case_lines(home, CLEANED), app_data_dir=HOME_NAMES["cli"],
+                       workspace=CLI_WORK, project_id=CLI_PROJECT)
