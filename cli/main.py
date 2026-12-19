@@ -689,6 +689,21 @@ def codex_report(as_json: bool) -> None:
     click.echo(json.dumps(report) if as_json else format_report(report))
 
 
+@main.command("antigravity-report")
+@click.option("--json", "as_json", is_flag=True, help="Print the report as JSON")
+def antigravity_report(as_json: bool) -> None:
+    """Print counts about the Antigravity sessions, for a verification issue.
+
+    Read-only: it writes nothing and opens no database. The output holds no
+    message text, path, title, or id.
+    """
+    from backend.config import get_settings
+    from cli.antigravity_report import build_report, format_report
+
+    report = build_report(get_settings().antigravity_homes)
+    click.echo(json.dumps(report) if as_json else format_report(report))
+
+
 _PLACEHOLDER_TEXT = "This block is not supported on your current device yet."
 
 

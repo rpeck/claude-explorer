@@ -19,7 +19,13 @@ from click.testing import CliRunner
 
 from cli.main import main
 
-_FOLDER_VARS = ("CLAUDE_EXPLORER_DATA_DIR", "CLAUDE_DIR", "CLAUDE_DESKTOP_APP_DIR", "CODEX_HOME")
+_FOLDER_VARS = (
+    "CLAUDE_EXPLORER_DATA_DIR",
+    "CLAUDE_DIR",
+    "CLAUDE_DESKTOP_APP_DIR",
+    "CODEX_HOME",
+    "CLAUDE_EXPLORER_ANTIGRAVITY_HOMES",  # one path; the fixture sets a single temp folder
+)
 
 
 def _real_home() -> Path:
