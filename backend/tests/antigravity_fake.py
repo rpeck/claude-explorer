@@ -875,3 +875,78 @@ def build_antigravity_home(root: Path, kind: Kind) -> Path:
     else:
         raise ValueError(f"unknown kind: {kind!r}")
     return home
+
+
+# ---------------------------------------------------------------------------
+# Extra summary-database cases (G2): the WAL, an older schema, parent links
+# ---------------------------------------------------------------------------
+
+
+def add_summary_rows(conn_or_home: sqlite3.Connection | Path, rows: list[dict[str, Any]]) -> None:
+    """Insert more rows into a home's ``conversation_summaries`` (or through an open writer)."""
+    conn = conn_or_home if isinstance(conn_or_home, sqlite3.Connection) else sqlite3.connect(
+        conn_or_home / "conversation_summaries.db"
+    )
+    try:
+        conn.executemany(
+            f"INSERT INTO conversation_summaries ({', '.join(SUMMARY_COLUMNS)}) "
+            f"VALUES ({', '.join('?' for _ in SUMMARY_COLUMNS)})",
+            [tuple(r[c] for c in SUMMARY_COLUMNS) for r in rows],
+        )
+        conn.commit()
+    finally:
+        if conn is not conn_or_home:
+            conn.close()
+
+
+def write_parent_links(conn_or_home: sqlite3.Connection | Path, links: dict[str, str]) -> None:
+    """Rows of ``conversation_parents``: child conversation id -> parent id.
+
+    The table is created when it is missing (the recording found it only in
+    the ``-wal`` file of a fresh home, §3.3).
+    """
+    conn = conn_or_home if isinstance(conn_or_home, sqlite3.Connection) else sqlite3.connect(
+        conn_or_home / "conversation_summaries.db"
+    )
+    try:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS conversation_parents "
+            "(conversation_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL) WITHOUT ROWID"
+        )
+        conn.executemany("INSERT INTO conversation_parents VALUES (?, ?)", list(links.items()))
+        conn.commit()
+    finally:
+        if conn is not conn_or_home:
+            conn.close()
+
+
+def wal_writer(home: Path) -> sqlite3.Connection:
+    """Switch the summary database to WAL and return an open writer that never checkpoints.
+
+    What the writer commits stays only in ``conversation_summaries.db-wal``
+    while the connection is open, as with a running Antigravity. The caller
+    closes it.
+    """
+    conn = sqlite3.connect(home / "conversation_summaries.db", isolation_level=None)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA wal_autocheckpoint=0")
+    return conn
+
+
+def write_summaries_db_with_columns(home: Path, rows: list[dict[str, Any]], columns: tuple[str, ...]) -> Path:
+    """A summary database whose table has only ``columns`` (an older or newer schema)."""
+    path = home / "conversation_summaries.db"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute(
+            f"CREATE TABLE conversation_summaries ({', '.join(columns)}, PRIMARY KEY (conversation_id))"
+        )
+        conn.executemany(
+            f"INSERT INTO conversation_summaries ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
+            [tuple(r[c] for c in columns) for r in rows],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return path

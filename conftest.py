@@ -185,9 +185,11 @@ def _relaxed_codex_state_deadline(request: pytest.FixtureRequest, monkeypatch: p
     The deadline tests opt out with the ``real_deadline`` fixture.
     """
     if "real_deadline" not in request.fixturenames:
+        from backend.antigravity import summaries
         from backend.codex import state_db
 
         monkeypatch.setattr(state_db, "DEADLINE_S", 5.0)
+        monkeypatch.setattr(summaries, "DEADLINE_S", 5.0)  # the same private-copy read (#170)
 
 
 _REAL_HOME = Path.home()
