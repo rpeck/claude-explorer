@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.request import url2pathname
 
 import pytest
 
@@ -196,7 +197,7 @@ def test_the_list_row_fields(ag: Env) -> None:
     assert plain.source_interface == "CLI"
     assert plain.source_home == "~/.gemini/antigravity-cli"
     assert plain.source_home_abs == os.path.abspath(ag.cli)
-    assert plain.project_path == af.CLI_WORK
+    assert plain.project_path == url2pathname(af.CLI_WORK)  # native path, as the reader makes it
     assert plain.model == af.MODEL
     assert plain.message_count >= 2 and plain.human_message_count == 1
     assert rows[af.NO_WORKSPACE].source_interface == "desktop"
@@ -240,7 +241,7 @@ def test_a_summary_title_names_the_row(ag: Env) -> None:
 def test_the_project_is_the_first_mention_when_the_summary_has_no_workspace(ag: Env) -> None:
     ag.sync()
     row = ag.rows()[af.NO_WORKSPACE]
-    assert row.project_path and row.project_path.startswith(af.DESKTOP_WORK)
+    assert row.project_path and row.project_path.startswith(url2pathname(af.DESKTOP_WORK))
 
 
 def test_the_summary_only_conversation_has_one_notice_and_its_summary_name(ag: Env) -> None:
