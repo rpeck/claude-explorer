@@ -12,6 +12,7 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+from urllib.request import url2pathname
 
 import pytest
 
@@ -58,7 +59,8 @@ def test_the_cli_home_gives_its_rows_with_the_known_columns(gemini: Path, system
     assert af.CLEANED not in read.rows and af.SUMMARY_ONLY in read.rows
     for row in read.rows.values():
         assert set(row) == ROW_KEYS  # raw_summary is never read
-    assert read.rows[af.PLAIN]["workspaces"] == [af.CLI_WORK]
+    # The reader turns the file URI into a native path (backslashes on Windows).
+    assert read.rows[af.PLAIN]["workspaces"] == [url2pathname(af.CLI_WORK)]
     assert read.rows[af.CHILD]["parent_conversation_id"] == af.PARENT
     assert read.rows[af.CHILD]["nesting_depth"] == 1
     assert list(system_tmp.iterdir()) == [], "the private temp folder must be removed"
