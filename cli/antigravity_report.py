@@ -129,6 +129,15 @@ def _report_home(index: int, root: Path) -> dict[str, Any]:
     for folder in folders:
         generated = folder / ".system_generated"
         try:
+            # From Python 3.14, is_file() returns False on a PermissionError
+            # instead of raising it, so open the folder itself to find out.
+            next(iter(iterdir(generated)), None)
+        except FileNotFoundError:
+            continue  # no step log in this folder: nothing to count
+        except OSError:
+            home["unreadable_folders"] += 1
+            continue
+        try:
             # Both transcripts hold the same steps: count the values from the
             # full one, and from the short one only when the full one is missing.
             full = generated / "logs" / TRANSCRIPTS[0]
