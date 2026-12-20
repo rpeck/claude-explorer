@@ -284,6 +284,30 @@ def test_a_drift_pass_that_still_runs_makes_scan_once_return_before_indexing(
     assert path in real_search_index.list_indexed_paths()
 
 
+def test_a_stopped_watcher_makes_scan_once_skip_the_drift_pass_until_a_reset(
+    watcher_env, real_search_index,
+):
+    """The cause of the CI failure of ``test_scan_once_runs_search_index_drift_pass``.
+
+    A test that ran the app's lifespan stopped the watcher, and
+    ``run_watcher`` called ``shutdown_projects_drift``. The flag stayed set
+    for the rest of the worker, so ``scan_once`` indexed nothing and logged
+    nothing. The root conftest resets it after every test.
+    """
+    from backend import cc_watcher
+
+    real_search_index.mark_ready()
+    path = _write_real_cc_session(
+        watcher_env["claude_dir"], "proj-A", "abcdef01-0000-0000-0000-000000000003", "needle_after_shutdown",
+    )
+    cc_watcher.shutdown_projects_drift()
+    cc_watcher.scan_once()
+    assert path not in real_search_index.list_indexed_paths(), "a stopped watcher still ran a drift pass"
+    cc_watcher.reset_projects_drift_for_tests()
+    cc_watcher.scan_once()
+    assert path in real_search_index.list_indexed_paths()
+
+
 def test_scan_once_skips_drift_when_index_not_ready(
     watcher_env, real_search_index,
 ):

@@ -193,19 +193,26 @@ def _relaxed_codex_state_deadline(request: pytest.FixtureRequest, monkeypatch: p
 
 
 @pytest.fixture(autouse=True)
-def _no_drift_pass_leaks_into_the_next_test():
-    """Autouse: after each test, no search-index drift pass still runs.
+def _no_drift_state_leaks_into_the_next_test():
+    """Autouse: after each test, the watcher's drift gate is open and idle.
 
-    A pass that a test started (a debounce Timer, or a route that starts one)
-    could still run in the next test of the same worker. That test's
-    ``scan_once`` then returned before its own file was indexed: on
-    2026-12-20, ``test_scan_once_runs_search_index_drift_pass`` failed in
-    5 CI jobs of main. Only a process that imported the watcher has a pass.
+    ``test_scan_once_runs_search_index_drift_pass`` failed in 5 CI jobs of
+    main on 2026-12-20, because state of an earlier test in the same worker
+    made ``scan_once`` skip its drift pass, with no log:
+
+    - A test that ran the app's lifespan (``with TestClient(app)``) stopped
+      the watcher, and ``run_watcher`` then called ``shutdown_projects_drift``:
+      the shutdown flag stayed set, so every later drift pass was refused.
+    - A drift pass that a test started (a debounce Timer, or a route) could
+      still run; ``scan_once`` then only asked it to run once more.
+
+    Only a process that imported the watcher has this state.
     """
     yield
     watcher = sys.modules.get("backend.cc_watcher")
     if watcher is not None:
         watcher._wait_drift_idle_for_tests(timeout=30.0)
+        watcher.reset_projects_drift_for_tests()
 
 
 _REAL_HOME = Path.home()
