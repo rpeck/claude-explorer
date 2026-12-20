@@ -95,6 +95,7 @@ import asyncio
 import fnmatch
 import logging
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -888,6 +889,36 @@ def _drain_projects_drift_for_tests() -> None:
         started.join(timeout=10.0)
     if had_pending:
         _fire_drift_pass()
+
+
+def _wait_drift_idle_for_tests(timeout: float = 30.0) -> bool:
+    """Test hook: cancel pending drift work, and wait until no drift pass runs.
+
+    A pass that one test started (a Timer that fired, or a route that starts
+    a pass) can still run when the next test begins. That test's
+    ``scan_once`` then only asks the running pass to run once more, returns
+    at once, and finds its own file not yet indexed (CI, 2026-12-20).
+    Returns False if a pass still runs after ``timeout`` seconds.
+
+    Production code MUST NOT call this.
+    """
+    global _drift_timer
+    with _drift_lock:
+        if _drift_timer is not None:
+            _drift_timer.cancel()
+            _drift_timer = None
+        _drift_pending.clear()
+        started = _drift_last_timer
+    if started is not None and started is not threading.current_thread():
+        started.join(timeout=timeout)
+    deadline = time.monotonic() + timeout
+    while True:
+        with _drift_lock:
+            if not _drift_running:
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
 
 
 async def run_watcher(stop_event: asyncio.Event) -> None:
