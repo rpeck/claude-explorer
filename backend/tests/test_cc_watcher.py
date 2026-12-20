@@ -244,6 +244,46 @@ def test_scan_once_runs_search_index_drift_pass(
     )
 
 
+def test_a_drift_pass_that_still_runs_makes_scan_once_return_before_indexing(
+    watcher_env, real_search_index,
+):
+    """The cause of the CI failure of the test above (main, 2026-12-20).
+
+    ``scan_once`` does not wait for a drift pass that already runs: it asks
+    that pass to run once more and returns. So a pass left over from an
+    earlier test made the test above read an empty index. The root
+    conftest now waits, after every test, until no pass runs
+    (``_wait_drift_idle_for_tests``).
+    """
+    import threading
+
+    from backend import cc_watcher
+
+    real_search_index.mark_ready()
+    started, release = threading.Event(), threading.Event()
+
+    def blocked_pass() -> None:
+        started.set()
+        release.wait(10)
+
+    other = threading.Thread(target=cc_watcher._run_drift_single_flight, args=(blocked_pass,), daemon=True)
+    other.start()
+    try:
+        assert started.wait(5)
+        path = _write_real_cc_session(
+            watcher_env["claude_dir"], "proj-A", "abcdef01-0000-0000-0000-000000000002", "needle_blocked_pass",
+        )
+        cc_watcher.scan_once()
+        assert path not in real_search_index.list_indexed_paths(), "scan_once waited for the other pass"
+        assert cc_watcher._wait_drift_idle_for_tests(timeout=0.2) is False
+    finally:
+        release.set()
+        other.join(10)
+    assert cc_watcher._wait_drift_idle_for_tests(timeout=10) is True
+    cc_watcher.scan_once()  # no pass runs now, so this one indexes the file
+    assert path in real_search_index.list_indexed_paths()
+
+
 def test_scan_once_skips_drift_when_index_not_ready(
     watcher_env, real_search_index,
 ):

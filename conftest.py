@@ -192,6 +192,22 @@ def _relaxed_codex_state_deadline(request: pytest.FixtureRequest, monkeypatch: p
         monkeypatch.setattr(summaries, "DEADLINE_S", 5.0)  # the same private-copy read (#170)
 
 
+@pytest.fixture(autouse=True)
+def _no_drift_pass_leaks_into_the_next_test():
+    """Autouse: after each test, no search-index drift pass still runs.
+
+    A pass that a test started (a debounce Timer, or a route that starts one)
+    could still run in the next test of the same worker. That test's
+    ``scan_once`` then returned before its own file was indexed: on
+    2026-12-20, ``test_scan_once_runs_search_index_drift_pass`` failed in
+    5 CI jobs of main. Only a process that imported the watcher has a pass.
+    """
+    yield
+    watcher = sys.modules.get("backend.cc_watcher")
+    if watcher is not None:
+        watcher._wait_drift_idle_for_tests(timeout=30.0)
+
+
 _REAL_HOME = Path.home()
 
 
