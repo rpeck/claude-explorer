@@ -554,6 +554,9 @@ def test_a_writer_appending_during_passes_leaves_a_prefix_of_whole_lines(cli: Pa
     archive = archive_of(data, cli)
     run_pass(cli, archive)
     done = threading.Event()
+    # The writer waits for one more pass every 25 lines, so at least 5 passes
+    # overlap with it on any machine (a slow Windows runner managed only 4).
+    pass_done = threading.Event()
     errors: list[BaseException] = []
 
     def writer() -> None:
@@ -568,6 +571,9 @@ def test_a_writer_appending_during_passes_leaves_a_prefix_of_whole_lines(cli: Pa
                 time.sleep(0.002)
                 with open(source, "ab") as fh:
                     fh.write(line[cut:])
+                if i % 25 == 24 and i < 149:
+                    pass_done.clear()
+                    pass_done.wait(60)
         except BaseException as exc:  # noqa: BLE001
             errors.append(exc)
         finally:
@@ -587,6 +593,7 @@ def test_a_writer_appending_during_passes_leaves_a_prefix_of_whole_lines(cli: Pa
             for raw in copy.splitlines():
                 json.loads(raw)
             passes += 1
+            pass_done.set()
     finally:
         t.join(30)
     assert not errors, errors
