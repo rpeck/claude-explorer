@@ -241,7 +241,7 @@ def test_a_summary_title_names_the_row(ag: Env) -> None:
 def test_the_project_is_the_first_mention_when_the_summary_has_no_workspace(ag: Env) -> None:
     ag.sync()
     row = ag.rows()[af.NO_WORKSPACE]
-    assert row.project_path and row.project_path.startswith(url2pathname(af.DESKTOP_WORK))
+    assert row.project_path and row.project_path.startswith(af.DESKTOP_WORK)  # raw @[...] text, not converted
 
 
 def test_the_summary_only_conversation_has_one_notice_and_its_summary_name(ag: Env) -> None:

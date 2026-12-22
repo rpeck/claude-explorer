@@ -156,6 +156,8 @@ export default defineConfig({
         // nothing, so the committed archive in desktop/codex/ stays as it is.
         // Without it the copy would read the developer's real ~/.codex.
         CODEX_HOME: path.join(REPO_ROOT, 'backend/tests/fixtures/codex-home-missing'),
+        // The same for Antigravity (#170): without it the copy would read ~/.gemini.
+        CLAUDE_EXPLORER_ANTIGRAVITY_HOMES: path.join(REPO_ROOT, 'backend/tests/fixtures/antigravity-home-missing'),
         ...BACKEND_ENV,
       },
     },
