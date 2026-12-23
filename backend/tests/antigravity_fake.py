@@ -18,6 +18,7 @@ A home, as recorded::
 
     conversation_summaries.db                 one row per conversation
     conversations/<id>.db                     steps as protobuf blobs (never parsed)
+    conversations/<id>.pb                     an older IDE's conversation, no step log (G8b)
     brain/<id>/.system_generated/
         logs/transcript_full.jsonl            one JSON object per step
         logs/transcript.jsonl                 the same steps; long content cut,
@@ -978,3 +979,59 @@ def cleaned_row(home: Path) -> dict[str, Any]:
     """The summary row that ``CLEANED`` had before ``agy conversations clean``."""
     return summary_row(CLEANED, case_lines(home, CLEANED), app_data_dir=HOME_NAMES["cli"],
                        workspace=CLI_WORK, project_id=CLI_PROJECT)
+
+
+# ---------------------------------------------------------------------------
+# Conversations that Explorer cannot read (G8b, plan 3.4): older IDE versions
+# keep only ``conversations/<id>.pb``, maybe encrypted, with no ``brain/`` step log
+# ---------------------------------------------------------------------------
+
+#: A ``.pb`` file and a summary row with a title.
+RAW_WITH_ROW = _cid(0x401)
+#: A ``.pb`` file only: no summary row, no ``brain/`` folder.
+RAW_ONLY = _cid(0x402)
+RAW_TITLE = "Prune the pear trees"
+#: The folder name of the older IDE home (A5); it can hold only raw files.
+IDE_HOME_NAME = "antigravity-ide"
+#: A word that is only inside the raw files, so a test can see that nothing read it.
+RAW_WORD = "kohlrabiquill"
+
+
+def raw_pb(text: str = RAW_WORD) -> bytes:
+    """A synthetic stand-in for an older IDE's ``.pb`` file: a protobuf-like
+    header, ``text`` as a plain field, and bytes that look encrypted."""
+    body = text.encode("utf-8")[:120]
+    return b"\x08\x01\x12" + bytes([len(body)]) + body + bytes((i * 37 + 11) % 256 for i in range(64))
+
+
+#: The default raw bytes (Explorer never parses them); they hold ``RAW_WORD``.
+RAW_PB = raw_pb()
+
+
+def write_raw_conversation(home: Path, conv: str, data: bytes | None = None) -> Path:
+    """``conversations/<id>.pb`` of an older IDE version (``RAW_PB`` when ``data`` is None)."""
+    path = home / "conversations" / f"{conv}.pb"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(RAW_PB if data is None else data)
+    return path
+
+
+def raw_row(conv: str, *, app_data_dir: str, title: str = "", preview: str = "") -> dict[str, Any]:
+    """A summary row of a ``.pb``-only conversation (two steps, no workspace, no title by default)."""
+    at = _t("2026-12-10", "08:00:00")
+    lines: list[dict[str, Any] | str] = [user_input(0, at, "Prune the pears."), planner(1, _s(at, 5), content="Pruned.")]
+    return summary_row(conv, lines, app_data_dir=app_data_dir, workspace=None, project_id=NO_PROJECT,
+                       title=title, preview=preview)
+
+
+def write_raw_cases(home: Path) -> tuple[Path, Path]:
+    """Add ``RAW_WITH_ROW`` (a ``.pb`` and a summary row) and ``RAW_ONLY`` (a ``.pb`` only) to ``home``.
+
+    The row goes into the home's summary database, which is created when missing.
+    """
+    row = raw_row(RAW_WITH_ROW, app_data_dir=home.name, title=RAW_TITLE)
+    if (home / "conversation_summaries.db").is_file():
+        add_summary_rows(home, [row])
+    else:
+        write_summaries_db(home, [row])
+    return write_raw_conversation(home, RAW_WITH_ROW), write_raw_conversation(home, RAW_ONLY)

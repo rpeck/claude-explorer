@@ -7,12 +7,13 @@ shared private-copy reader: ``sqlite3.connect`` never gets a path in a home.
 
 The layout (``build_report(homes)``), fixed by the orchestrator on 2026-12-18::
 
-    {"report_version": 2,
+    {"report_version": 3,
      "homes": [                                  # in the order of the homes given
        {"index": 0,                              # never the path
         "state": "found" | "missing",            # a path that is a file is missing
         "brain_folders": int,                    # every subfolder of brain/
         "conversation_dbs": int,                 # conversations/*.db files
+        "raw_only_conversations": int,           # version 3 (G8b): conversations/*.pb with no transcript
         "summary_db": {"exists": bool, "size_mib": float},   # rounded to 0.1
         "unreadable_folders": int,
         "transcripts": {"transcript_full.jsonl": S, "transcript.jsonl": S},
@@ -95,6 +96,8 @@ COUNTERS = {
     "tools": af.KNOWN_TOOLS,
 }
 V2_KEY = "summary_rows"
+#: Version 3 (G8b): conversations/*.pb files with no transcript in brain/.
+V3_KEY = "raw_only_conversations"
 R_KEYS = ("own_home", "other_homes", "without_brain", "brain_without_row", "with_parent", "fell_back")
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}")
 
@@ -128,7 +131,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 def v1(home: dict[str, Any]) -> dict[str, Any]:
     """The version-1 part of a home's report (G0's keys)."""
-    return {k: v for k, v in home.items() if k != V2_KEY}
+    return {k: v for k, v in home.items() if k not in (V2_KEY, V3_KEY)}
 
 
 def r_counts(own: int, other: int, no_brain: int, brain_only: int, parents: int, fell_back: bool) -> dict[str, Any]:
@@ -263,13 +266,13 @@ def test_the_oracle_counts_the_cases_of_the_fake(env: SimpleNamespace) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_report_version_is_2_and_the_homes_keep_their_order(env: SimpleNamespace) -> None:
+def test_report_version_is_3_and_the_homes_keep_their_order(env: SimpleNamespace) -> None:
     from cli.antigravity_report import REPORT_VERSION
 
     report = build(env.homes)
     assert set(report) == {"report_version", "homes"}
-    assert REPORT_VERSION == 2
-    assert report["report_version"] == 2
+    assert REPORT_VERSION == 3
+    assert report["report_version"] == 3
     assert [(h["index"], h["state"]) for h in report["homes"]] == [(0, "found"), (1, "found"), (2, "missing")]
 
 
@@ -472,7 +475,7 @@ def test_the_report_gives_sqlite3_connect_no_path_in_a_home(env: SimpleNamespace
 def test_v2_counts_the_summary_rows_of_each_home(env: SimpleNamespace) -> None:
     homes = build(env.homes)["homes"]
     for home in homes:
-        assert set(home) == set(zero_home(0)) | {V2_KEY}
+        assert set(home) == set(zero_home(0)) | {V2_KEY, V3_KEY}
     # CLI: ten own rows; SUMMARY_ONLY has no brain/ folder, CLEANED has no row, CHILD has a parent.
     assert homes[0][V2_KEY] == r_counts(10, 0, 1, 1, 1, False)
     # Desktop: four own rows, and the CLI's ten rows that its database lists too.
