@@ -717,10 +717,13 @@ buttons follow the same rules.
 | Value | Shows when | Where | Tooltip |
 |---|---|---|---|
 | Session name | The session has a name | Icon only, after the title, before the pin button | "Click to copy session name" |
-| Session UUID | Every source but Codex | **Details**, after "Session ID:" | "Click to copy UUID" |
+| Session UUID | Every source but Codex and Antigravity | **Details**, after "Session ID:" | "Click to copy UUID" |
 | Thread ID | Codex sessions (the session UUID; `codex resume <id>` takes it) | **Details**, after "Thread ID:" | "Click to copy thread ID" |
 | Codex name | Codex sessions that Codex named; else the text "none" and no button | **Details**, after "Codex name:" | "Click to copy Codex name" |
 | Codex home | Codex sessions | **Details**, after "Codex home:" | "Click to copy Codex home" |
+| Conversation ID | Antigravity conversations (the Antigravity id; `agy --conversation <id>` takes it) | **Details**, after "Conversation ID:" | "Click to copy conversation ID" |
+| Antigravity home | Antigravity conversations | **Details**, after "Antigravity home:" | "Click to copy Antigravity home" |
+| Interface | Antigravity conversations with a `source_interface` ("CLI" or "desktop", the home it came from, plan A5) | **Details**, after "Interface:" | "Click to copy interface" |
 | File path | The API gives one | **Details**, after "File:" | "Click to copy file path" |
 | Project path | Claude Code sessions | **Details**, after the folder icon and "Project:" | "Click to copy project path" |
 | Git branch | Claude Code sessions with a branch | **Details**, after the branch icon and "Branch:" | "Click to copy git branch" |
@@ -732,7 +735,8 @@ Rules:
   removed. A path that the header truncates is still copied in full; a
   Windows path is copied as the API returns it.
 - The Codex home shows as `~/...`, but its button copies the absolute
-  path (plan D14).
+  path (plan D14). The Antigravity home works the same way (#170).
+- An Antigravity conversation has no "Show in Activity" link yet.
 - An unnamed session MUST NOT get a title copy button. Its title shows
   "Untitled", which is not its name.
 - The title copy button shows only the icon, and its accessible name is
@@ -766,6 +770,13 @@ order of the API. A Codex session can have notices such as
 "incomplete: <reason>" or "Imported from Claude Code": they tell you that
 the viewer may not show the whole history. A session with no notices
 shows nothing.
+
+**Antigravity system messages and checkpoints (#170).** Antigravity
+writes `SYSTEM_MESSAGE` and `CHECKPOINT` steps into a conversation. Each
+shows at its place among the messages as a muted, folded row, like the
+rows that Claude Code wrote (§17), labelled "System message" or
+"Checkpoint". Click the label to open its text. The exports and MCP use
+the same labels.
 
 **History links (issue #46).** A fork or a continuation goes on from
 another conversation. To follow the work, the **Details** link the two
@@ -835,15 +846,15 @@ Code wrote itself, and which model wrote each reply (issue #52).
 
 **The model of each reply.**
 - A reply is labelled with the source's assistant name and the model
-  name, for example "Claude Opus 5.5", "Claude Fable 5.1", or
-  "Codex gpt-5.6-codex".
+  name, for example "Claude Opus 5.5", "Claude Fable 5.1",
+  "Codex gpt-5.6-codex", or "Antigravity gemini-4-hydrogen-low".
 - A model id that is not a Claude id shows as it is.
 - A row that Claude Code made itself (model `<synthetic>`, for example an
   API error) is labelled "Claude Code".
 - A reply with no model shows the assistant name alone.
-- Claude Code and Cowork record the model of each reply. When a session
-  switches models with `/model`, the replies before the switch name the
-  old model, and the replies after it name the new one.
+- Claude Code, Cowork, and Antigravity record the model of each reply.
+  When a session switches models with `/model`, the replies before the
+  switch name the old model, and the replies after it name the new one.
 - Claude Desktop and Codex record one model for the conversation. Their
   replies use it, and the label's tooltip says "From the conversation's
   model setting. Claude Desktop does not record the model of each reply."
@@ -1993,6 +2004,23 @@ allows it (plan D13).
   copy).
 - **To revoke:** delete the key. The data that is already there stays.
 
+### Source badge and source filter
+
+You read and filter sessions of several agents in one list, so each row
+says which agent wrote it.
+
+- **The badge:** the Conversation Pane header shows the source's short
+  label from the registry (`sources.generated.json`), for example "Code",
+  "Codex", or "Antigravity". A list row shows the source icon, and its
+  tooltip is the source's label.
+- **Antigravity (#170):** the badge and the row tooltip add the
+  interface from `source_interface`: "Antigravity CLI" or
+  "Antigravity desktop". With no value, they say "Antigravity".
+- **The source filter** lists "All Agents", then every source of the
+  registry, in registry order, each with its icon: "Claude Desktop",
+  "Claude Code", "Claude Cowork", "Codex", and "Antigravity". No
+  component keeps its own list of sources.
+
 ### Which sessions the list shows
 
 The user may want to see and search any session that had an effect on
@@ -2054,8 +2082,8 @@ In addition to the scope-pin dim (Section 5), the list dims rows for:
 - **Phantom sessions** (empty Claude Code sessions): hidden by default,
   toggled by the "Empty" checkbox in the sidebar header.
 - **Group-by-project** mode: only available when the source filter is
-  "All Agents", "Claude Code", or "Codex". See "Conversation List
-  filters".
+  "All Agents", "Claude Code", "Codex", or "Antigravity". See
+  "Conversation List filters".
 
 ### Conversation List filters
 
@@ -2153,8 +2181,8 @@ last 1 day."). It gives a button for each filter that it can clear:
 **Group sessions by project** (the folder-tree checkbox):
 
 - The list groups only when the checkbox is shown and checked. It is
-  shown for the sources "All Agents", "Claude Code", and "Codex"
-  (each source whose registry flag `has_projects` is true).
+  shown for the sources "All Agents", "Claude Code", "Codex", and
+  "Antigravity" (each source whose registry flag `has_projects` is true).
 - Folders hold only the filtered rows. A folder with no visible row is
   not shown, and its count is its number of visible rows.
 - In path mode, each folder is one path: its header shows the picker's

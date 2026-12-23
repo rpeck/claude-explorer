@@ -51,8 +51,8 @@ GENERATED_JSON = REPO / "frontend" / "src" / "lib" / "sources.generated.json"
 GENERATOR = REPO / "scripts" / "generate_sources_json.py"
 #: The three sources that N1 ported; the parametrized tests pin their behavior.
 SOURCE_IDS = ("CLAUDE_AI", "CLAUDE_CODE", "CLAUDE_COWORK")
-#: Every built-in source, in registry order (N8 adds Codex).
-REGISTRY_IDS = (*SOURCE_IDS, "CODEX")
+#: Every built-in source, in registry order (N8 adds Codex, issue #170 Antigravity).
+REGISTRY_IDS = (*SOURCE_IDS, "CODEX", "ANTIGRAVITY")
 
 #: The N0 corpus (backend/tests/goldens/corpus.py): source -> its uuids.
 CORPUS_UUIDS = {

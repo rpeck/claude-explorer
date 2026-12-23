@@ -7,7 +7,8 @@
  * cover the existing surfaces:
  *
  *   - `header`: full <Badge> with icon + label text ("Code" / "Cowork" /
- *     "Desktop"). Used at ConversationPage.tsx:1125-1140.
+ *     "Desktop"; "Antigravity CLI" with `sourceInterface`). Used at
+ *     ConversationPage.tsx:1125-1140.
  *   - `row`:    bare <span title="..."><Icon /></span>. Used at
  *     ConversationList.tsx:813-820. The sidebar filter dropdown
  *     (Sidebar.tsx) uses a parallel <SelectItem> with a different a11y
@@ -20,9 +21,9 @@
  * Extracted 2026-05-30 per PLANS/2026.05.30-STRICT-CODE-QUALITY-REVIEW.md
  * P1.2 (rubric F — canonical layer & reuse).
  */
-import { Terminal, Sparkles, MessageSquare, CodeXml, type LucideIcon } from 'lucide-react'
+import { Terminal, Sparkles, MessageSquare, CodeXml, Orbit, type LucideIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
-import type { ConversationSource } from '@/lib/types'
+import type { ConversationSource, SourceInterface } from '@/lib/types'
 import { sourceDescriptor } from '@/lib/sources'
 
 interface SourcePreset {
@@ -85,6 +86,15 @@ export const SOURCE_PRESETS: Record<ConversationSource, SourcePreset> = {
     rowIconClass: 'text-orange-500',
     groupBadge: false,
   },
+  ANTIGRAVITY: {
+    Icon: Orbit,
+    label: 'Antigravity',
+    title: 'Antigravity',
+    headerClasses:
+      'bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300',
+    rowIconClass: 'text-teal-500',
+    groupBadge: false,
+  },
   CLAUDE_AI: DESKTOP_PRESET,
 }
 /* eslint-enable react-refresh/only-export-components */
@@ -92,6 +102,8 @@ export const SOURCE_PRESETS: Record<ConversationSource, SourcePreset> = {
 interface SourceBadgeProps {
   source: ConversationSource
   variant: 'header' | 'row'
+  /** #170: Antigravity's interface ("CLI" or "desktop") follows the label. */
+  sourceInterface?: SourceInterface | null
 }
 
 function presetOf(source: ConversationSource): SourcePreset {
@@ -104,10 +116,11 @@ export function SourceIcon({ source }: { source: ConversationSource }) {
   return <Icon className={`h-3 w-3 ${rowIconClass}`} />
 }
 
-export function SourceBadge({ source, variant }: SourceBadgeProps) {
+export function SourceBadge({ source, variant, sourceInterface }: SourceBadgeProps) {
   const preset = presetOf(source)
   const descriptor = sourceDescriptor(source)
   const { Icon } = preset
+  const suffix = sourceInterface ? ` ${sourceInterface}` : ''
 
   if (variant === 'header') {
     return (
@@ -116,14 +129,14 @@ export function SourceBadge({ source, variant }: SourceBadgeProps) {
         className={`flex items-center gap-1 ${preset.headerClasses}`}
       >
         <Icon className="h-3 w-3" />
-        {descriptor?.short_label ?? preset.label}
+        {(descriptor?.short_label ?? preset.label) + suffix}
       </Badge>
     )
   }
 
   // row variant
   return (
-    <span title={descriptor?.label ?? preset.title}>
+    <span title={(descriptor?.label ?? preset.title) + suffix}>
       <SourceIcon source={source} />
     </span>
   )

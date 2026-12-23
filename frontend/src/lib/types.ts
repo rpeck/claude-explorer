@@ -3,7 +3,7 @@
 import generatedSources from './sources.generated.json'
 
 // Keep in step with `sources.generated.json` (the backend `SourceId`).
-export type ConversationSource = 'CLAUDE_AI' | 'CLAUDE_CODE' | 'CLAUDE_COWORK' | 'CODEX'
+export type ConversationSource = 'CLAUDE_AI' | 'CLAUDE_CODE' | 'CLAUDE_COWORK' | 'CODEX' | 'ANTIGRAVITY'
 
 /** Deprecated (#46): the backend still sends `subagents`; no UI reads it. */
 export interface SubagentSummary {
@@ -62,6 +62,8 @@ export interface ConversationListItem {
   // when present and true, the sidebar can render an "Archived"
   // badge under the "Show archived" toggle.
   is_archived?: boolean
+  // #170: see ConversationSummary.
+  source_interface?: SourceInterface | null
   // Issue #92: see ConversationSummary.
   machine_id?: string | null
   machine_label?: string | null
@@ -72,6 +74,9 @@ export interface ConversationListItem {
   subagent_count?: number
   internal_run_count?: number
 }
+
+/** #170: the Antigravity interface of a row's home (plan A5). */
+export type SourceInterface = 'CLI' | 'desktop'
 
 /** Issue #91 (backend/session_state.py). */
 export type SessionState = 'running' | 'open' | 'ended' | 'ended_no_exit'
@@ -176,6 +181,8 @@ export interface ConversationSummary {
   // The Codex home as ~/... (shown), and its absolute path (copied).
   source_home?: string | null
   source_home_abs?: string | null
+  // #170 (Antigravity): the interface of the home the row came from.
+  source_interface?: SourceInterface | null
   // Warnings to show above the messages, for example "incomplete: <reason>".
   notices?: string[]
   // The parent thread of a subagent or fork.
@@ -464,7 +471,14 @@ export interface PeerSession {
   link_state: PeerLinkState
 }
 
-export type NoticeKind = 'task-notification' | 'bash-notification' | 'scheduled-task' | 'system-reminder'
+export type NoticeKind =
+  | 'task-notification'
+  | 'bash-notification'
+  | 'scheduled-task'
+  | 'system-reminder'
+  // Antigravity SYSTEM_MESSAGE and CHECKPOINT steps (#170).
+  | 'system-message'
+  | 'checkpoint'
 
 export interface CompactMarker {
   message_uuid: string

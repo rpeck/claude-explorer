@@ -1,6 +1,19 @@
-import { test, expect, makeSummary, makeMessage, makeDetail, searchEnvelopeJson, withNetRetry } from './fixtures'
-import type { Route } from './fixtures'
+import { test, expect, makeSummary, makeMessage, makeDetail, searchEnvelopeJson, waitForKeyboardShortcuts, withNetRetry } from './fixtures'
+import type { Page, Route } from './fixtures'
 import type { SearchResult } from '../src/lib/types'
+
+/**
+ * Open the Search panel with Cmd+K, once the shortcut listener is on.
+ *
+ * A press right after `page.goto` can come before the listener and do
+ * nothing; "Cmd+K toggles open and closed" was flaky that way (2026-12-22).
+ * `waitForKeyboardShortcuts` waits for the listener's own signal. The app
+ * starts in Emacs mode.
+ */
+async function openSearchPanel(page: Page): Promise<void> {
+  await waitForKeyboardShortcuts(page, 'emacs')
+  await page.keyboard.press('Meta+k')
+}
 
 const TLS_TITLE = 'Phase 5 fixture: TLS handshakes (long)';
 const TLS_UUID = '0f415a45-9c62-8671-d4ad-53b84acb7e1a';
@@ -38,7 +51,7 @@ test.describe('Command Palette Full-Text Search', () => {
     await withNetRetry(page, () => page.goto('/'));
 
     // Press Cmd+K (or Ctrl+K on Windows/Linux)
-    await page.keyboard.press('Meta+k');
+    await openSearchPanel(page);
 
     // Should show the command palette
     await expect(page.getByPlaceholder('Search messages...')).toBeVisible();
@@ -49,7 +62,7 @@ test.describe('Command Palette Full-Text Search', () => {
     await withNetRetry(page, () => page.goto('/'));
 
     // Open command palette
-    await page.keyboard.press('Meta+k');
+    await openSearchPanel(page);
     await expect(page.getByPlaceholder('Search messages...')).toBeVisible();
 
     // Type a single character
@@ -77,7 +90,7 @@ test.describe('Command Palette Full-Text Search', () => {
     await withNetRetry(page, () => page.goto('/'));
 
     // Open command palette
-    await page.keyboard.press('Meta+k');
+    await openSearchPanel(page);
     await expect(page.getByPlaceholder('Search messages...')).toBeVisible();
 
     // Search for something likely to be in messages
@@ -143,7 +156,7 @@ test.describe('Command Palette Full-Text Search', () => {
       timeout: 10000,
     });
 
-    await page.keyboard.press('Meta+k');
+    await openSearchPanel(page);
     await expect(page.getByPlaceholder('Search messages...')).toBeVisible();
     await page.getByPlaceholder('Search messages...').fill('NEEDLE_HANDSHAKE');
 
@@ -160,7 +173,7 @@ test.describe('Command Palette Full-Text Search', () => {
     await withNetRetry(page, () => page.goto('/'));
 
     // Open command palette.
-    await page.keyboard.press('Meta+k');
+    await openSearchPanel(page);
     const searchAside = page.locator('aside[aria-label="Search panel"]');
     await expect(searchAside).toHaveAttribute('aria-hidden', 'false');
 
@@ -175,7 +188,7 @@ test.describe('Command Palette Full-Text Search', () => {
     await withNetRetry(page, () => page.goto('/'));
 
     const searchAside = page.locator('aside[aria-label="Search panel"]');
-    await page.keyboard.press('Meta+k');
+    await openSearchPanel(page);
     await expect(searchAside).toHaveAttribute('aria-hidden', 'false');
     await page.keyboard.press('Meta+k');
     await expect(searchAside).toHaveAttribute('aria-hidden', 'true');

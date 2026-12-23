@@ -1232,7 +1232,8 @@ class SearchIndex:
     def _mark_stale_projections(cur: sqlite3.Connection) -> None:
         """Mark a source's files stale when its projection version changed.
 
-        The sources: Codex (``CODEX_PROJECTION_VERSION``) and Claude Code
+        The sources: Codex (``CODEX_PROJECTION_VERSION``), Antigravity
+        (``ANTIGRAVITY_PROJECTION_VERSION``, issue #170), and Claude Code
         (``backend.cc_peer_messages.CC_PEER_PROJECTION_VERSION``, issue #91).
 
         An mtime of -1 never equals a file's mtime, so the next drift pass
@@ -1240,10 +1241,13 @@ class SearchIndex:
         keeps the old rows until then.
         """
         from . import cc_peer_messages, tickets
-        from .sources import codex  # the module attribute: a test patches it
+
+        # The module attributes: a test patches them.
+        from .sources import antigravity, codex
 
         for source, version in (
             (codex.DESCRIPTOR.id, codex.CODEX_PROJECTION_VERSION),
+            (antigravity.DESCRIPTOR.id, antigravity.ANTIGRAVITY_PROJECTION_VERSION),
             ("CLAUDE_CODE", cc_peer_messages.CC_PEER_PROJECTION_VERSION),
         ):
             SearchIndex._mark_stale_source(cur, source, version)
@@ -3241,11 +3245,20 @@ def _cowork_sidecar_mtime(path: Path, source: str) -> float | None:
 
     ``None`` also for the other sources, and for a missing sidecar. The
     sidecar path matches ``cowork_reader.read_cowork_conversation``.
+    Antigravity (issue #170): the conversation file is the summary snapshot
+    ``conversations/<id>.json``, and its step log ``transcripts/<id>.jsonl``
+    grows without a change of the snapshot, so the step log is its sidecar.
     """
-    if source != "CLAUDE_COWORK":
+    if source == "ANTIGRAVITY":
+        from .sources.antigravity import transcript_of
+
+        sidecar = transcript_of(path)
+    elif source == "CLAUDE_COWORK":
+        sidecar = path.parent.with_suffix(".json")
+    else:
         return None
     try:
-        return fs_path(path.parent.with_suffix(".json")).stat().st_mtime
+        return fs_path(sidecar).stat().st_mtime
     except OSError:
         return None
 

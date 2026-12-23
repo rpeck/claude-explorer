@@ -85,7 +85,7 @@ from .tickets import (
 logger = logging.getLogger(__name__)
 
 # The sources whose rows name a machine (#92); Desktop conversations do not.
-_MACHINE_SOURCES = frozenset({"CLAUDE_CODE", "CLAUDE_COWORK", "CODEX"})
+_MACHINE_SOURCES = frozenset({"CLAUDE_CODE", "CLAUDE_COWORK", "CODEX", "ANTIGRAVITY"})
 
 
 # W3+W4 (2026-05-23 council decision): module-level cache of the
@@ -826,6 +826,7 @@ class ConversationStore:
             source_name=data.get("source_name"),
             source_home=data.get("source_home"),
             source_home_abs=data.get("source_home_abs"),
+            source_interface=data.get("source_interface"),
             notices=data.get("notices") or [],
             parent_uuid=data.get("parent_uuid"),
             # By age only; Claude Code rows get theirs in _set_states (registry, transcript).
@@ -1570,6 +1571,7 @@ class ConversationStore:
             source_name=data.get("source_name"),
             source_home=data.get("source_home"),
             source_home_abs=data.get("source_home_abs"),
+            source_interface=data.get("source_interface"),
             notices=data.get("notices") or [],
             parent_uuid=data.get("parent_uuid"),
             child_uuids=data.get("child_uuids") or [],

@@ -32,6 +32,8 @@ KNOWN_TOOLS = frozenset({
 _TURN_SOURCES = {"USER_EXPLICIT", "MODEL"}
 # The folded notice kind that the viewer, the exports, and MCP already know.
 NOTICE_KIND = "system-reminder"
+# SYSTEM_MESSAGE and CHECKPOINT steps get their own kinds (#170 G4b).
+STEP_NOTICE_KINDS = {"SYSTEM_MESSAGE": "system-message", "CHECKPOINT": "checkpoint"}
 NO_RESULT = "No result recorded"
 CANCELED_TEXT = "The reply was canceled."
 
@@ -157,7 +159,7 @@ def project_conversation(conversation_id: str, read: StepsRead, *, truncated_sou
                 messages.append(_message(message_uuid(cid, index), "assistant", [result_block], at, ""))
         elif kind in ("SYSTEM_MESSAGE", "CHECKPOINT"):
             text = _str(step.get("content")) or ("Checkpoint" if kind == "CHECKPOINT" else "System message")
-            messages.append(_notice(message_uuid(cid, index), text, at))
+            messages.append(_notice(message_uuid(cid, index), text, at, STEP_NOTICE_KINDS[kind]))
         else:
             label = kind if isinstance(kind, str) and _NAME_RE.fullmatch(kind) else "unknown"
             warnings.append(f"unsupported Antigravity step: {label}")
@@ -276,9 +278,9 @@ def _child_conversation_id(text: str) -> str | None:
         return None
 
 
-def _notice(msg_uuid: str, text: str, at: str) -> dict[str, Any]:
+def _notice(msg_uuid: str, text: str, at: str, kind: str = NOTICE_KIND) -> dict[str, Any]:
     msg = _message(msg_uuid, "assistant", [_text(text)], at, "")
-    msg["notice_kind"] = NOTICE_KIND
+    msg["notice_kind"] = kind
     return msg
 
 

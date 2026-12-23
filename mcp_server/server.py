@@ -67,7 +67,7 @@ log = logging.getLogger(__name__)
 mcp = FastMCP(
     "Claude Session Explorer",
     instructions=(
-        "These tools query saved conversation history (Claude and Codex). "
+        "These tools query saved conversation history (Claude, Codex, and Antigravity). "
         "ONLY use them when the user EXPLICITLY asks to search, browse, "
         "analyze, or export past conversation sessions. "
         "Never call these tools proactively or speculatively."
@@ -270,7 +270,8 @@ def _known_ticket_prefix(prefix: str) -> bool:
 
 
 def _source_fields(conv: ConversationSummary) -> dict[str, Any]:
-    """The Codex name and home (``~/...``), and the notices when not empty.
+    """The Codex or Antigravity name and home (``~/...``), the Antigravity
+    interface, and the notices when not empty.
 
     Never the absolute home (D14): the user name must not reach a model.
     """
@@ -278,6 +279,8 @@ def _source_fields(conv: ConversationSummary) -> dict[str, Any]:
     if conv.source_home is not None:
         out["source_name"] = conv.source_name
         out["source_home"] = conv.source_home
+    if conv.source_interface is not None:
+        out["source_interface"] = conv.source_interface
     if conv.notices:
         out["notices"] = list(conv.notices)
     return out
@@ -744,7 +747,7 @@ def list_sessions(
         query: Full-text search across session names and message content.
                Omit to list all sessions.
         source: Filter by source: "CLAUDE_AI", "CLAUDE_CODE", "CLAUDE_COWORK",
-                or "CODEX", in any case. "all" or no value means every
+                "CODEX", or "ANTIGRAVITY", in any case. "all" or no value means every
                 source. Any other value is an error that lists the
                 valid values.
         project: Filter by project name (substring match, case-insensitive).
@@ -909,7 +912,7 @@ def list_projects(
 
     Args:
         source: Filter by source: "CLAUDE_AI", "CLAUDE_CODE", "CLAUDE_COWORK",
-                or "CODEX", in any case. "all" or no value means every
+                "CODEX", or "ANTIGRAVITY", in any case. "all" or no value means every
                 source. Any other value is an error that lists the
                 valid values.
     """

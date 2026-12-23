@@ -21,7 +21,7 @@ the drag-drop Claude Desktop extension that wraps `mcp_server.server`'s
 
    A new import inside a function needs an entry there.
    `mcp_server/tests/test_subagent_compat.py` fails when one is missing.
-   The Codex source needs none: the registry imports it eagerly.
+   The Codex and Antigravity sources need none: the registry imports them eagerly.
 3. Writes a stripped `pyproject.toml` with ONLY the deps the MCP
    path uses: the 5 that the analyzer finds (`fastmcp`, `pydantic`,
    `orjson`, `platformdirs`, `portalocker`; the last one is the archive

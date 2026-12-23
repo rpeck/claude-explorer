@@ -19,8 +19,10 @@
  *         their "Project:" and "Branch:" labels
  *       * Claude Cowork: sandbox_path copy button, after its
  *         "Sandbox path:" label
- *       * UUID copy button, after "Session ID:" (every source but Codex)
+ *       * UUID copy button, after "Session ID:" (every source but Codex
+ *         and Antigravity)
  *       * Codex: "Thread ID", "Codex name" (or "none"), and "Codex home"
+ *       * Antigravity: "Conversation ID", "Antigravity home", "Interface"
  *       * Any source: "Forked from", "Forks", "Continued from", and
  *         "Continued in" (ConversationLinkRows, issue #46)
  *       * file_path copy button, after "File:" (when present)
@@ -125,7 +127,7 @@ export function ConversationHeader({ conversation, onOpenTree }: ConversationHea
             a first-class source. The three-way source→icon+color map
             lives in SourceBadge so a future source rename / recolor
             / addition is a single-file change. */}
-        <SourceBadge source={conversation.source} variant="header" />
+        <SourceBadge source={conversation.source} variant="header" sourceInterface={conversation.source_interface} />
         <SessionStateChip state={conversation.state} />
         <EntrypointChip entrypoint={conversation.entrypoint} />
         <MachineChip
@@ -202,6 +204,8 @@ export function ConversationHeader({ conversation, onOpenTree }: ConversationHea
           )}
           {conversation.source === 'CODEX' ? (
             <CodexDetails conversation={conversation} />
+          ) : conversation.source === 'ANTIGRAVITY' ? (
+            <AntigravityDetails conversation={conversation} />
           ) : (
             <div className={DETAIL_ROW}>
               <span className="text-zinc-500">Session ID:</span>
@@ -285,6 +289,38 @@ function CodexDetails({ conversation }: { conversation: ConversationDetail }) {
           {/* D14: show ~/..., copy the absolute path. */}
           <CopyValueButton value={conversation.source_home_abs || home} label="Codex home">
             <span>{home}</span>
+          </CopyValueButton>
+        </div>
+      )}
+    </>
+  )
+}
+
+/** #170 (plan A4, A5): the conversation ID is what `agy --conversation <id>` takes. No Activity link until G5. */
+function AntigravityDetails({ conversation }: { conversation: ConversationDetail }) {
+  const home = conversation.source_home
+  return (
+    <>
+      <div className={DETAIL_ROW}>
+        <span className="text-zinc-500">Conversation ID:</span>
+        <CopyValueButton value={conversation.uuid} label="conversation ID">
+          <span>{conversation.uuid}</span>
+        </CopyValueButton>
+      </div>
+      {home && (
+        <div className={DETAIL_ROW}>
+          <span className="text-zinc-500">Antigravity home:</span>
+          {/* As Codex D14: show ~/..., copy the absolute path. */}
+          <CopyValueButton value={conversation.source_home_abs || home} label="Antigravity home">
+            <span>{home}</span>
+          </CopyValueButton>
+        </div>
+      )}
+      {conversation.source_interface && (
+        <div className={DETAIL_ROW}>
+          <span className="text-zinc-500">Interface:</span>
+          <CopyValueButton value={conversation.source_interface} label="interface">
+            <span data-testid="antigravity-interface">{conversation.source_interface}</span>
           </CopyValueButton>
         </div>
       )}

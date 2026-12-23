@@ -90,10 +90,14 @@ def use_subagent_files(sandbox: Path) -> None:
         CLAUDE_DIR=str(sandbox / "claude"),
         CLAUDE_DESKTOP_APP_DIR=str(sandbox / "desktop-app"),
         CODEX_HOME=str(sandbox / "codex"),
+        # An empty Antigravity home: the copy runs and finds nothing, and it never
+        # reads the developer's real ~/.gemini (#170).
+        CLAUDE_EXPLORER_ANTIGRAVITY_HOMES=str(sandbox / "antigravity"),
         # No "install the watcher" banner, so the page looks the same on every machine.
         CLAUDE_EXPLORER_WATCHER_INSTALLED="1",
     )
     (sandbox / "data" / "conversations").mkdir(parents=True)
+    (sandbox / "antigravity" / "brain").mkdir(parents=True)  # a home exists, with no conversation
     # The app reads Codex threads from its archive, so copy them there, as a fetch does.
     from backend.deps import get_store
     from backend.write_gate import run_archive_syncs

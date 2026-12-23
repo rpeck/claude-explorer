@@ -46,5 +46,17 @@
     "refetchable": false,
     "messages_change_in_place": true,
     "assistant_label": "Codex"
+  },
+  {
+    "id": "ANTIGRAVITY",
+    "label": "Antigravity",
+    "short_label": "Antigravity",
+    "chronological": true,
+    "has_projects": true,
+    "has_archive_state": false,
+    "has_organizations": false,
+    "refetchable": false,
+    "messages_change_in_place": true,
+    "assistant_label": "Antigravity"
   }
 ]
