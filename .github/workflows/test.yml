@@ -3,8 +3,9 @@ name: Tests
 on:
   push:
     branches: [main]
+  # Every PR, also one stacked on another PR's branch, so a stacked PR is
+  # checked while it waits for its base to merge.
   pull_request:
-    branches: [main]
   workflow_dispatch:
     inputs:
       playwright:
