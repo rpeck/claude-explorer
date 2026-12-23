@@ -13,6 +13,8 @@ never writes there (A1). It uses the generic copy code of
     subagents/<id>/<child>.json     .system_generated/subagents/*.json
     messages/<id>/<msg>.json        .system_generated/messages/*.json (and read.json)
     artifacts/<id>/<name>           brain/<id>/*.md and *.md.metadata.json
+    raw/<id>.pb                     conversations/<id>.pb of a conversation with no step log
+                                    (older IDE versions, maybe encrypted; never parsed, plan 3.4)
 
 Nothing in the archive is ever deleted, also when the source is gone.
 """
@@ -39,6 +41,8 @@ CONVERSATIONS_DIR = "conversations"
 SUBAGENTS_DIR = "subagents"
 MESSAGES_DIR = "messages"
 ARTIFACTS_DIR = "artifacts"
+RAW_DIR = "raw"
+RAW_SUFFIX = ".pb"
 
 SNAPSHOT_VERSION = 1
 FULL_TRANSCRIPT = "transcript_full.jsonl"
@@ -135,6 +139,23 @@ def sync_home(home: Path, archive_dir: Path, report: SyncReport) -> None:
             _count(report, "skipped_ids")
     in_brain = set(ids)
 
+    # An older IDE keeps a conversation only as conversations/<id>.pb (plan 3.4).
+    raw_ids: set[str] = set()
+    try:
+        raw_entries = _children(home / "conversations")
+    except OSError as exc:
+        _count(report, "errors")
+        report.warn(f"Antigravity: cannot list the conversation files of {home.name}: {error_text(exc)}")
+        raw_entries = []
+    for entry in raw_entries:
+        if not entry.name.endswith(RAW_SUFFIX):
+            continue
+        if ID_RE.fullmatch(entry.name.removesuffix(RAW_SUFFIX)):
+            raw_ids.add(entry.name.removesuffix(RAW_SUFFIX))
+        else:
+            _count(report, "skipped_ids")
+    ids |= raw_ids
+
     summaries = read_summaries(home)
     report.warnings.extend(summaries.warnings)
     rows = summaries.rows
@@ -148,6 +169,8 @@ def sync_home(home: Path, archive_dir: Path, report: SyncReport) -> None:
     for conv in sorted(ids):
         try:
             source_file = _sync_brain(home, archive_dir, conv, report) if conv in in_brain else None
+            if conv in raw_ids:
+                _sync_raw(home, archive_dir, conv, report)
             if _write_snapshot(home, archive_dir, conv, source_file, rows, now):
                 report.wrote_any = True
         except Exception as exc:  # noqa: BLE001 - one bad conversation must not stop the others
@@ -214,6 +237,31 @@ def _sync_brain(home: Path, archive: Path, conv: str, report: SyncReport) -> str
     return name
 
 
+def _sync_raw(home: Path, archive: Path, conv: str, report: SyncReport) -> None:
+    """Copy ``conversations/<id>.pb`` to ``raw/<id>.pb`` when the archive has no step log of ``conv``.
+
+    The copy gets the source's modification time: the reader shows it as the
+    conversation's time when no summary row gives one.
+    """
+    try:
+        os.stat(fs_path(archive / TRANSCRIPTS_DIR / f"{conv}.jsonl"))
+        return  # the step log is the conversation; the .pb adds nothing Explorer can read
+    except OSError:
+        pass
+    source = home / "conversations" / f"{conv}{RAW_SUFFIX}"
+    if not is_inside(home, source):
+        _count(report, "skipped_links")
+        return
+    dest = archive / RAW_DIR / f"{conv}{RAW_SUFFIX}"
+    sync_small_file(report, source_path=source, dest_path=dest)
+    try:
+        src, copy = os.stat(fs_path(source)), os.stat(fs_path(dest))
+        if copy.st_mtime_ns != src.st_mtime_ns and copy.st_size == src.st_size:
+            os.utime(fs_path(dest), ns=(copy.st_atime_ns, src.st_mtime_ns))
+    except OSError:
+        pass  # no copy, or the source went away: the copy (if any) stays
+
+
 def _write_snapshot(
     home: Path,
     archive: Path,
@@ -242,11 +290,20 @@ def _write_snapshot(
         summary, seen = row, now
     if source_file is None:
         source_file = prev.get("source_file")
-    return _write_if_changed(path, {
+    data = {
         "version": SNAPSHOT_VERSION,
         "conversation_id": conv,
         "home_name": home.name,
         "source_file": source_file,
         "summary": summary,
         "summary_seen_at": seen,
-    })
+    }
+    # Only when there is one, so the snapshots of other conversations stay as they are;
+    # the snapshot changes when the raw copy appears, and the readers see it.
+    raw = f"{conv}{RAW_SUFFIX}"
+    try:
+        os.stat(fs_path(archive / RAW_DIR / raw))
+        data["raw_file"] = raw
+    except OSError:
+        pass
+    return _write_if_changed(path, data)
