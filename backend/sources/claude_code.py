@@ -20,6 +20,7 @@ DESCRIPTOR = SourceDescriptor(
     has_organizations=False,
     refetchable=False,
     messages_change_in_place=False,
+    machine_folder="claude-code",
 )
 
 

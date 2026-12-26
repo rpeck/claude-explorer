@@ -22,6 +22,8 @@ export interface SourceDescriptor {
   /** The sender name of an assistant message, for example "Codex".
    *  Readers fall back to "Claude" for a source with no descriptor. */
   assistant_label: string
+  /** The source's name in the export rules (Machines); null: it never leaves the machine. */
+  machine_folder?: string | null
 }
 
 export type SourceFlag = {

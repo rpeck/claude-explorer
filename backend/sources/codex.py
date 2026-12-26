@@ -73,6 +73,7 @@ DESCRIPTOR = SourceDescriptor(
     # A later snapshot of an item replaces the earlier one (§4.4).
     messages_change_in_place=True,
     assistant_label="Codex",
+    machine_folder="codex",
 )
 
 #: The search index reindexes the Codex rows when this changes (§4.4).

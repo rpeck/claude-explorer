@@ -47,6 +47,9 @@ class SourceDescriptor:
     messages_change_in_place: bool
     #: The sender label of an assistant message in the exports.
     assistant_label: str = "Claude"
+    #: The source's folder in ``machines/<id>/`` and its name in the export
+    #: rules (``backend.machines.PARTS``); None: it never leaves the machine.
+    machine_folder: str | None = None
 
 
 @dataclass(frozen=True)

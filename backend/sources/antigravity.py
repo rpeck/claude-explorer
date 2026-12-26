@@ -69,6 +69,7 @@ DESCRIPTOR = SourceDescriptor(
     # A RUNNING step becomes DONE in place (plan A8).
     messages_change_in_place=True,
     assistant_label="Antigravity",
+    machine_folder="antigravity",
 )
 
 #: The search index reindexes the Antigravity rows when this changes (A13).

@@ -21,7 +21,7 @@ import {
 import { api } from '@/lib/api'
 import { ApiError, type ExportMode, type ExportRules, type MachineInfo } from '@/lib/types'
 import { machinesKeys, useMachines } from '@/components/settings/machinesQuery'
-import { MODES, formatAllow, formatBytes, parseAllow, shortPath } from '@/components/settings/machinesFormat'
+import { MODES, SOURCES, formatAllow, formatBytes, parseAllow, shortPath } from '@/components/settings/machinesFormat'
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError) {
@@ -260,7 +260,7 @@ function RulesForm({ rules, onSaved }: { rules: ExportRules; onSaved: () => void
       <label className="block text-sm">
         <span className="font-medium">Allow</span>
         <span className="block text-xs text-zinc-500">
-          One rule per line: a source (claude-code, cowork, codex, or *) and a project glob, for example
+          One rule per line: a source ({SOURCES.join(', ')}, or *) and a project glob, for example
           "claude-code ~/Source/personal/**".
         </span>
         <textarea

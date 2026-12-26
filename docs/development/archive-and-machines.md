@@ -35,7 +35,20 @@ practice:
     its own folder in the shared folder, which never holds the search
     index and needs its own D13 consent (`allow_writes_in_shared_archive`).
   - Another machine's Codex goes to `machines/<id>/codex/<home_key>/`;
-    this machine's stays in `codex/<home_key>/`.
+    this machine's stays in `codex/<home_key>/`. Antigravity follows the
+    same rule: `machines/<id>/antigravity/<home_key>/` and
+    `antigravity/<home_key>/` (issue #170). Antigravity also carries
+    `transcripts/<id>.rev-<n>.jsonl` (written once, `_write_once`: the
+    stem has a dot), so the receiving archive keeps its own copy state and
+    revisions in `<home_key>/.sync/` (`_side_dir`).
+  - No copy state (the `<stem>.meta.json` that `sync_stream` writes; a
+    Claude Code `agent-*.meta.json` is session data) leaves a machine: it holds
+    the absolute `source_path`, a home path with the user name.
+    `valid_relpath` refuses it in a bundle and in the shared folder.
+  - The export rules name a source by its descriptor's `machine_folder`
+    (`claude-code`, `cowork`, `codex`, `antigravity`), which is also its
+    folder in `machines/<id>/`. `machines.PARTS` lists the same names, and
+    a test checks that they agree.
   - **Signed data (D2, `backend/machine_keys.py`):** each machine signs
     its bundles (`signature.json`) and its shared folder
     (one `signed-manifest.json`, which holds the list and its signature),

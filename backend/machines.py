@@ -116,8 +116,9 @@ _KDF_R = range(1, 9)
 _KDF_P = range(1, 17)
 BUNDLE_SUFFIX = ".cebundle"
 MAX_LABEL = 64
-#: The folders of a machine that a bundle or the shared folder carries.
-PARTS = ("claude-code", "cowork", "codex")
+#: The folders of a machine that a bundle or the shared folder carries: the
+#: ``machine_folder`` of each source descriptor, in registry order (a test checks it).
+PARTS = ("claude-code", "cowork", "codex", "antigravity")
 #: Under this machine's folder: the copy metadata of the push to the shared folder.
 PUSH_STATE_DIR = "shared-push"
 #: In PUSH_STATE_DIR: (size, mtime_ns, sha256) of each pushed file, and the last signed list.
@@ -125,7 +126,7 @@ PUSH_HASHES_FILE = "signed-hashes.json"
 #: In ~/.claude-explorer: one file per other machine, the hashes that a pull checked.
 PULL_STATE_DIR = "shared-pull"
 
-Source = Literal["claude-code", "cowork", "codex"]
+Source = Literal["claude-code", "cowork", "codex", "antigravity"]
 BundleReason = Literal[
     "export_off", "not_a_bundle", "bad_hash", "passphrase_required",
     "bad_passphrase", "own_machine", "missing_base", "not_encrypted", "too_large", "bad_kdf",
@@ -511,6 +512,59 @@ def _codex_sessions(data_dir: Path) -> list[_Session]:
     return out
 
 
+def _antigravity_sessions(data_dir: Path) -> list[_Session]:
+    """This machine's Antigravity copies (``antigravity/<home_key>/``), one session per conversation.
+
+    A conversation is its snapshot, its step log with its revisions, and its
+    subagent and message sidecars. The copy state (``<id>.meta.json``, with
+    this machine's absolute ``source_path``) and the artifacts stay here
+    (UX.md "Machines"). The project is the
+    first workspace, and the deny rules check every workspace (fail closed).
+    """
+    from backend.antigravity.copier import (
+        CONVERSATIONS_DIR,
+        MESSAGES_DIR,
+        SUBAGENTS_DIR,
+        TRANSCRIPTS_DIR,
+    )
+    from backend.sources.antigravity import ARCHIVE_DIR
+
+    root = data_dir / ARCHIVE_DIR
+    try:
+        homes = sorted(p for p in long_paths.iterdir(root) if _HOME_DIR_RE.fullmatch(p.name) and fs_path(p).is_dir())
+    except OSError:
+        return []
+    out = []
+    for home in homes:
+        pre = f"{ARCHIVE_DIR}/{home.name}"
+        try:
+            snapshots = sorted(long_paths.glob(home / CONVERSATIONS_DIR, "*.json"))
+        except OSError:
+            continue
+        for snap in snapshots:
+            conv = snap.name[:-5]
+            bpath = f"{pre}/{CONVERSATIONS_DIR}/{snap.name}"
+            data = _read_meta(snap) if valid_relpath(bpath) else None
+            if data is None:
+                continue
+            files = [(bpath, snap)]
+            for folder, pattern in ((TRANSCRIPTS_DIR, f"{conv}.*"), (f"{SUBAGENTS_DIR}/{conv}", "*.json"),
+                                    (f"{MESSAGES_DIR}/{conv}", "*.json")):
+                try:
+                    found = sorted(long_paths.glob(home / folder, pattern))
+                except OSError:
+                    continue
+                # Only names that the other machine accepts: one bad name refuses a whole bundle.
+                files += [(p, f) for f in found if valid_relpath(p := f"{pre}/{folder}/{f.name}")]
+            summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
+            spaces = summary.get("workspaces")
+            workspaces = [w for w in spaces if isinstance(w, str) and w] if isinstance(spaces, list) else []
+            # shortcut: "since" reads the summary time; a conversation with no summary row stays when "since" is set.
+            last = _parse_time(summary.get("last_modified_time"))
+            out.append(_Session("antigravity", workspaces[0] if workspaces else None, last, files, workspaces or None))
+    return out
+
+
 def _sessions() -> list[_Session]:
     from backend.store import ConversationStore
 
@@ -520,6 +574,7 @@ def _sessions() -> list[_Session]:
         *_cc_sessions(store.claude_dir, own),
         *_cowork_sessions(store.cowork_root, own),
         *_codex_sessions(store.data_dir),
+        *_antigravity_sessions(store.data_dir),
     ]
 
 
@@ -911,6 +966,8 @@ def valid_relpath(rel: str) -> bool:
     parts = rel.split("/")
     if any(p in ("", ".", "..") or p.startswith(".") for p in parts) or parts[0] not in PARTS:
         return False
+    if parts[0] == "antigravity":  # it carries transcript revisions (#170 G6)
+        return _valid_antigravity(parts)
     name = parts[-1]
     if not name.endswith((".jsonl", ".json")) or ".rev-" in name:
         return False
@@ -933,12 +990,45 @@ def valid_relpath(rel: str) -> bool:
     )
 
 
+_AG_TRANSCRIPT_EXT = re.compile(r"jsonl|rev-[1-9][0-9]{0,8}\.jsonl")
+
+
+def _valid_antigravity(parts: list[str]) -> bool:
+    """The copier's layout (``backend.antigravity.copier``), with its id rule (A15)::
+
+        antigravity/<home>/transcripts/<id>.jsonl, <id>.rev-<n>.jsonl
+        antigravity/<home>/conversations/<id>.json
+        antigravity/<home>/subagents/<id>/<child>.json
+        antigravity/<home>/messages/<id>/<msg or read>.json
+
+    The copy state (``<id>.meta.json``: it holds the absolute ``source_path``,
+    a home path with the user name) and the artifacts stay on this machine
+    (UX.md "Machines").
+    """
+    from backend.antigravity.copier import ID_RE, READ_MARKER
+
+    if len(parts) < 4 or not _HOME_DIR_RE.fullmatch(parts[1]):
+        return False
+    stem, _, ext = parts[-1].partition(".")
+    if len(parts) == 4:
+        if parts[2] == "transcripts":
+            return bool(ID_RE.fullmatch(stem)) and bool(_AG_TRANSCRIPT_EXT.fullmatch(ext))
+        return parts[2] == "conversations" and ext == "json" and bool(ID_RE.fullmatch(stem))
+    return (len(parts) == 5 and parts[2] in ("subagents", "messages") and ext == "json"
+            and bool(ID_RE.fullmatch(parts[3]))
+            and (bool(ID_RE.fullmatch(stem)) or (parts[2] == "messages" and stem == READ_MARKER)))
+
+
 def _side_dir(machine: Path, rel: PurePosixPath) -> Path:
     """Where the copy metadata and revisions of ``rel`` go (outside the mirrors)."""
     if rel.parts[0] == "claude-code":
         return machine.joinpath("claude-code", "sync", *rel.parts[2:-1])
     if rel.parts[0] == "cowork":
         return machine.joinpath("cowork", "sync", *rel.parts[1:-1])
+    if rel.parts[0] == "antigravity":
+        # The sender's <id>.meta.json and <id>.rev-<n>.jsonl travel to the mirror, so this
+        # archive's own copy state and revisions must not share their names (no reader looks in ".sync").
+        return machine.joinpath(*rel.parts[:2], ".sync", *rel.parts[2:-1])
     return machine.joinpath(*rel.parts[:-1])
 
 
@@ -1171,6 +1261,10 @@ def _apply(zf: zipfile.ZipFile, bundle: Path, data_dir: Path, mid: str,
                 # S5: the old copy stays, as a revision.
                 kept = _replace_json(dest, _side_dir(machine, rel), data, old)
                 counts["revisions" if kept else "copied"] += 1
+            elif e["offset"] == 0 and _is_revision(rel):
+                before = report.counts.get("copied", 0)
+                _write_once(report, dest, _member_chunks(zf, name, _jsonl_cap(), "MAX_DECODED_BYTES"))
+                counts["copied" if report.counts.get("copied", 0) > before else "unchanged"] += 1
             elif e["offset"] == 0:
                 before = dict(report.counts)
                 sync_stream(report, dest_dir=dest.parent, stem=rel.name[:-6], source_path=bundle,
@@ -1536,9 +1630,45 @@ def _deadline(reason: SyncReason) -> float | None:
     return time.monotonic() + budget if budget is not None else None
 
 
+def _is_revision(rel: PurePosixPath) -> bool:
+    """An Antigravity ``transcripts/<id>.rev-<n>.jsonl`` (valid_relpath checked its form)."""
+    return rel.parts[0] == "antigravity" and ".rev-" in rel.name
+
+
+def _write_once(report: SyncReport, dest: Path, chunks: Iterator[bytes], *, same_size: int | None = None) -> None:
+    """Copy a file that never changes (a revision): ``sync_stream`` refuses a stem with a dot.
+
+    An existing copy stays; with ``same_size``, only when it has that size
+    (the push rewrites its own damaged copy). The bytes go to a temp file
+    first, so a failed copy leaves no partial file.
+    """
+    try:
+        if fs_path(dest).exists() and (same_size is None or fs_path(dest).stat().st_size == same_size):
+            return
+        fs_path(dest.parent).mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(f".{dest.name}.tmp")
+        try:
+            with open(fs_path(tmp), "wb") as out:
+                out.writelines(chunks)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(fs_path(tmp), fs_path(dest))
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(fs_path(tmp))
+    except (OSError, ValueError) as exc:
+        report.warn(f"cannot write the archive copy of {dest.name}: {error_text(exc)}")
+        return
+    report.wrote_any = True
+    report.counts["copied"] = report.counts.get("copied", 0) + 1
+
+
 def _copy_file(report: SyncReport, machine: Path, rel: PurePosixPath, src: Path, side: Path) -> None:
     dest = machine.joinpath(*rel.parts)
-    if rel.suffix == ".jsonl":
+    if _is_revision(rel):
+        with contextlib.suppress(OSError):
+            _write_once(report, dest, _plain(src), same_size=os.stat(fs_path(src)).st_size)
+    elif rel.suffix == ".jsonl":
         try:
             sync_stream(report, dest_dir=dest.parent, stem=rel.name[:-6], source_path=src,
                         decode=_plain, side_dir=side)
@@ -2142,6 +2272,9 @@ def _copy_verified(report: SyncReport, machine: Path, rel: PurePosixPath, src: P
                    older: bool = False) -> None:
     """:func:`_copy_file` for a pull: only the bytes that equal the signed entry go in."""
     dest = machine.joinpath(*rel.parts)
+    if _is_revision(rel):
+        _write_once(report, dest, _verified_chunks(src, entry))
+        return
     if rel.suffix == ".jsonl":
         try:
             sync_stream(report, dest_dir=dest.parent, stem=rel.name[:-6], source_path=src,
