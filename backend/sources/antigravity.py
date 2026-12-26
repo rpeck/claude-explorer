@@ -6,6 +6,7 @@ Antigravity home; it never writes there. Every reader reads the archive copy:
 
     <data_dir>/antigravity/<home_key>/conversations/<id>.json   the summary snapshot (the conversation file)
     <data_dir>/antigravity/<home_key>/transcripts/<id>.jsonl    the step log (+ .rev-<n>.jsonl)
+    <data_dir>/antigravity/<home_key>/raw/<id>.pb               a file Explorer cannot read (plan 3.4)
 
 and the same folders of other machines under ``machines/<id>/antigravity/``.
 """
@@ -17,7 +18,7 @@ import logging
 import os
 import re
 import threading
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +28,8 @@ from backend import long_paths
 from backend.antigravity.copier import (
     CONVERSATIONS_DIR,
     ID_RE,
+    RAW_DIR,
+    RAW_SUFFIX,
     SHORT_TRANSCRIPT,
     SNAPSHOT_VERSION,
     TRANSCRIPTS_DIR,
@@ -69,13 +72,14 @@ DESCRIPTOR = SourceDescriptor(
 )
 
 #: The search index reindexes the Antigravity rows when this changes (A13).
-ANTIGRAVITY_PROJECTION_VERSION = 1
+ANTIGRAVITY_PROJECTION_VERSION = 2
 
 ARCHIVE_DIR = "antigravity"
-WATCH_PATTERNS = ("transcript_full.jsonl", "transcript.jsonl", "*.json", "*.md", "conversation_summaries.db*")
+WATCH_PATTERNS = ("transcript_full.jsonl", "transcript.jsonl", "*.json", "*.md", "*.pb", "conversation_summaries.db*")
 #: The interface of a home, by its folder name (A5). Another name has none.
 INTERFACES = {"antigravity-cli": "CLI", "antigravity": "desktop", "antigravity-ide": "desktop"}
 NO_STEP_LOG = "The step log of this conversation is not on disk."
+UNREADABLE = "Explorer cannot read this conversation's format. Its file is kept in the archive."
 
 _HOME_DIR_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _REV_RE = re.compile(r"\.rev-([0-9]+)\.jsonl")
@@ -174,6 +178,11 @@ def transcript_of(snapshot_path: Path) -> Path:
     return snapshot_path.parent.parent / TRANSCRIPTS_DIR / f"{snapshot_path.stem}.jsonl"
 
 
+def raw_of(snapshot_path: Path) -> Path:
+    """The archived ``.pb`` file of a conversation with no step log (it may not exist)."""
+    return snapshot_path.parent.parent / RAW_DIR / f"{snapshot_path.stem}{RAW_SUFFIX}"
+
+
 def _revisions(snapshot_path: Path) -> list[Path]:
     """The older copies of a transcript, oldest first."""
     stem = snapshot_path.stem
@@ -223,12 +232,14 @@ class AntigravityAdapter:
         """One locked pass per home; one report for all of them.
 
         A missing home is skipped, and so is a home with nothing to copy yet
-        (no ``brain/`` and no summary database): it would warn on every pass.
+        (no ``brain/``, no summary database, and no ``conversations/*.pb`` of an
+        older IDE): it would warn on every pass.
         """
         out = SyncReport()
         ran = False
         for home in map(Path, ctx.settings.antigravity_homes):
-            if not any(_stat_key(home / name) for name in ("brain", SUMMARY_DB)):
+            if not (any(_stat_key(home / name) for name in ("brain", SUMMARY_DB))
+                    or long_paths.glob(home / "conversations", f"*{RAW_SUFFIX}")):
                 continue
             archive = self._root / home_key(home)
             report = run_locked_pass(
@@ -329,9 +340,14 @@ class AntigravityAdapter:
         )
         summary = _summary(snapshot)
         has_log = _stat_key(transcript) is not None or bool(revisions)
+        raw = None if has_log else _stat_key(raw_of(path))  # only a raw file: nothing to read
         if conv["has_turn"]:
             notices = _notices(conv)
             name = _text(summary.get("title")) or _first_user_text(conv)
+        elif raw is not None:
+            # Shown, never hidden (A6): the file is kept, but its format is not one Explorer reads.
+            notices = [UNREADABLE]
+            name = _text(summary.get("title")) or _text(summary.get("preview"))
         elif not has_log and isinstance(summary.get("step_count"), int) and summary["step_count"] > 0:
             notices = [NO_STEP_LOG]
             name = _text(summary.get("title")) or _text(summary.get("preview"))
@@ -344,6 +360,9 @@ class AntigravityAdapter:
             mention = _MENTION_RE.search(next((m["text"] for m in conv["chat_messages"] if m.get("sender") == "human"), ""))
             project = mention.group(1) if mention else None
         modified = _iso(summary.get("last_modified_time"))
+        if modified is None and raw is not None:
+            # The copier gave the raw copy the source's modification time.
+            modified = datetime.fromtimestamp(raw[0] / 1e9, UTC).isoformat()
         home_dir = path.parent.parent
         home_name = snapshot.get("home_name") if isinstance(snapshot.get("home_name"), str) else ""
         home_abs = _configured_home(home_dir.name) if self._is_mine(home_dir) else None

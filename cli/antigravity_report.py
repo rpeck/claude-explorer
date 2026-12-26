@@ -3,7 +3,8 @@
 It reads the Antigravity homes and writes nothing. It reads
 ``conversation_summaries.db`` only through the checked private copy of
 ``backend.antigravity.summaries`` (version 2): SQLite never gets a path in a
-home.
+home. Version 3 (G8b) counts the raw-only conversations: a
+``conversations/<id>.pb`` of an older IDE with no step log (plan 3.4).
 The output holds no message text, no path, no title, and no id, so a tester
 can paste it into a public issue. Every key is a fixed name; a value from a
 file becomes a key only when it is one of the known values, else "other".
@@ -20,7 +21,7 @@ import orjson
 from backend.antigravity.summaries import is_own_row, read_summaries
 from backend.long_paths import fs_path, glob, iterdir, open_file
 
-REPORT_VERSION = 2
+REPORT_VERSION = 3
 
 KNOWN_TYPES = ("USER_INPUT", "PLANNER_RESPONSE", "SYSTEM_MESSAGE", "GENERIC", "CHECKPOINT")
 KNOWN_SOURCES = ("USER_EXPLICIT", "MODEL", "SYSTEM")
@@ -51,6 +52,7 @@ def _empty_home(index: int, found: bool) -> dict[str, Any]:
         "state": "found" if found else "missing",
         "brain_folders": 0,
         "conversation_dbs": 0,
+        "raw_only_conversations": 0,
         "summary_db": {"exists": False, "size_mib": 0.0},
         "unreadable_folders": 0,
         "transcripts": {name: _file_stats() for name in TRANSCRIPTS},
@@ -132,11 +134,25 @@ def _count_summaries(counts: dict[str, Any], root: Path, brain_names: set[str]) 
     counts["with_parent"] = sum(1 for row in own.values() if row["parent_conversation_id"])
 
 
+def _count_raw_only(root: Path) -> int:
+    """``conversations/*.pb`` files whose conversation has no transcript in ``brain/``."""
+    try:
+        pbs = [p for p in glob(root / "conversations", "*.pb") if fs_path(p).is_file()]
+    except OSError:
+        return 0
+    logs = root / "brain"
+    return sum(
+        1 for p in pbs
+        if not any(fs_path(logs / p.stem / ".system_generated" / "logs" / name).is_file() for name in TRANSCRIPTS)
+    )
+
+
 def _report_home(index: int, root: Path) -> dict[str, Any]:
     home = _empty_home(index, fs_path(root).is_dir())
     if home["state"] == "missing":
         return home
     home["conversation_dbs"] = _count_glob(root / "conversations", "*.db")
+    home["raw_only_conversations"] = _count_raw_only(root)
     try:
         size = fs_path(root / SUMMARY_DB).stat().st_size
         home["summary_db"] = {"exists": True, "size_mib": round(size / 2**20, 1)}
@@ -207,6 +223,7 @@ def format_report(report: dict[str, Any]) -> str:
         lines += [
             f"  brain folders: {home['brain_folders']} ({home['unreadable_folders']} unreadable)",
             f"  conversation databases: {home['conversation_dbs']}",
+            f"  raw-only conversations (.pb, no step log): {home['raw_only_conversations']}",
             f"  summary database: {'yes' if db['exists'] else 'no'}"
             + (f" ({db['size_mib']} MiB)" if db["exists"] else ""),
         ]

@@ -778,6 +778,19 @@ rows that Claude Code wrote (§17), labelled "System message" or
 "Checkpoint". Click the label to open its text. The exports and MCP use
 the same labels.
 
+**Antigravity conversations that Explorer cannot read (#170).** Older
+versions of the Antigravity IDE keep a conversation only as a
+`conversations/<id>.pb` file, sometimes encrypted, with no step log.
+Explorer keeps a copy of that file in the archive (`raw/<id>.pb`) and
+never deletes it.
+
+- The list shows the conversation as a row. Its title is the summary's
+  title, else the summary's preview, else "Antigravity conversation <first
+  8 characters of the id>".
+- Its viewer shows only the notice "Explorer cannot read this
+  conversation's format. Its file is kept in the archive."
+- Search has no text of it to find.
+
 **History links (issue #46).** A fork or a continuation goes on from
 another conversation. To follow the work, the **Details** link the two
 both ways, for Claude Code and Codex (`ConversationLinkRows` in

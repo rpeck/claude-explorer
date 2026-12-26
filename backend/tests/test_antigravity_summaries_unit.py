@@ -196,7 +196,7 @@ def test_the_report_counts_a_fallback(tmp_path: Path, system_tmp: Path) -> None:
     home.mkdir()
     (home / summaries.SUMMARY_DB).write_bytes(b"\0" * 1024)
     report = build_report([home])
-    assert report["report_version"] == 2
+    assert report["report_version"] == 3
     assert report["homes"][0]["summary_rows"] == {
         "own_home": 0, "other_homes": 0, "without_brain": 0,
         "brain_without_row": 0, "with_parent": 0, "fell_back": True,
@@ -216,7 +216,7 @@ def test_the_report_counts_the_summary_rows_of_the_fake_homes(gemini: Path, tmp_
     empty.mkdir()
     homes = [gemini / "antigravity-cli", gemini / "antigravity", gemini / "antigravity-ide", empty]
     report = build_report(homes)
-    assert report["report_version"] == 2
+    assert report["report_version"] == 3
     assert [h["summary_rows"] for h in report["homes"]] == [
         # CLI: CLEANED has no row, SUMMARY_ONLY has no brain/ folder, CHILD has a parent.
         _counts(10, 0, 1, 1, 1),
