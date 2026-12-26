@@ -59,8 +59,10 @@ from backend.archive_sync import (
     SyncReason,
     SyncReport,
     _read_meta,
+    add_revision,
     own_machine_id,
     read_identity,
+    replace_whole,
     sync_small_file,
     sync_stream,
     write_machine_marker,
@@ -1305,14 +1307,14 @@ def _apply(zf: zipfile.ZipFile, bundle: Path, data_dir: Path, mid: str,
                     continue
                 if old is not None and older:
                     # The archive keeps its newer copy; the older bytes go to a revision.
-                    if _add_revision(dest, _side_dir(machine, rel), data):
+                    if add_revision(dest, _side_dir(machine, rel), data):
                         counts["revisions"] += 1
                         older_revisions += 1
                     else:
                         counts["unchanged"] += 1
                     continue
                 # S5: the old copy stays, as a revision.
-                kept = _replace_whole(dest, _side_dir(machine, rel), data, old)
+                kept = replace_whole(dest, _side_dir(machine, rel), data, old)
                 _set_mtime(dest, e.get("mtime_ns"))
                 counts["revisions" if kept else "copied"] += 1
             elif e["offset"] == 0 and _is_revision(rel):
@@ -1342,40 +1344,6 @@ def _apply(zf: zipfile.ZipFile, bundle: Path, data_dir: Path, mid: str,
     warnings.extend(report.warnings)
     return ImportResult(machine_id=mid, label=manifest.get("label"), counts=counts, warnings=warnings,
                         fingerprint=fingerprint, older_revisions=older_revisions)
-
-
-def _add_revision(dest: Path, side: Path, data: bytes) -> bool:
-    """Write ``data`` as the next ``<stem>.rev-<n><suffix>`` in ``side`` (a ``.json`` or a ``.pb``);
-    False when a revision holds it already."""
-    stem, suffix = dest.name[:-len(dest.suffix)], dest.suffix
-    fs_path(side).mkdir(parents=True, exist_ok=True)
-    taken = []
-    for n in os.listdir(fs_path(side)):
-        m = re.fullmatch(rf"\.rev-([0-9]+){re.escape(suffix)}", n[len(stem):]) if n.startswith(stem) else None
-        if m is None:
-            continue
-        taken.append(int(m.group(1)))
-        with contextlib.suppress(OSError):
-            if fs_path(side / n).read_bytes() == data:
-                return False
-    atomic_write_bytes(fs_path(side / f"{stem}.rev-{max(taken, default=0) + 1}{suffix}"), data)
-    return True
-
-
-def _replace_whole(dest: Path, side: Path, data: bytes, old: bytes | None) -> bool:
-    """Write ``data`` to ``dest``; the old bytes first go to a revision (S5, B4). True when one was kept.
-
-    The one helper of the bundle import and the pull: a whole-file copy (a
-    ``.json``, or an Antigravity ``.pb``) is never replaced without its old
-    bytes in ``<side>/<stem>.rev-<n><suffix>``.
-    """
-    kept = False
-    if old is not None:
-        _add_revision(dest, side, old)
-        kept = True
-    fs_path(dest.parent).mkdir(parents=True, exist_ok=True)
-    atomic_write_bytes(fs_path(dest), data)
-    return kept
 
 
 def _set_mtime(dest: Path, mtime_ns: object) -> None:
@@ -2368,10 +2336,10 @@ def _copy_verified(report: SyncReport, machine: Path, rel: PurePosixPath, src: P
     try:
         if older and old is not None:
             # Older data never replaces the archive's copy; its bytes go to a revision.
-            if _add_revision(dest, _side_dir(machine, rel), data):
+            if add_revision(dest, _side_dir(machine, rel), data):
                 report.wrote_any = True
             return
-        _replace_whole(dest, _side_dir(machine, rel), data, old)  # B4: the old bytes go to a revision
+        replace_whole(dest, _side_dir(machine, rel), data, old)  # B4: the old bytes go to a revision
         _set_mtime(dest, entry.get("mtime_ns"))
     except OSError as exc:
         report.warn(f"cannot write the archive copy of {src.name}: {error_text(exc)}")
