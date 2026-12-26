@@ -984,7 +984,8 @@ export interface MachinesResponse {
 }
 
 export type ExportMode = 'off' | 'export' | 'receive-only'
-export type MachineSource = 'claude-code' | 'cowork' | 'codex'
+// Keep in step with the `machine_folder` values of `sources.generated.json`.
+export type MachineSource = 'claude-code' | 'cowork' | 'codex' | 'antigravity'
 
 export interface AllowRule {
   source?: MachineSource | null

@@ -270,6 +270,7 @@ def test_the_generated_sources_json_has_the_codex_entry_before_antigravity() -> 
         "refetchable": False,
         "messages_change_in_place": True,
         "assistant_label": "Codex",
+        "machine_folder": "codex",
     }
 
 

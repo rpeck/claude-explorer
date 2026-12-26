@@ -1,9 +1,13 @@
 /**
  * Issue #92: the text forms of the Machines settings (UX.md → "Machines").
  */
+import { SOURCES as REGISTRY } from '@/lib/sources'
 import type { AllowRule, ExportMode, MachineSource } from '@/lib/types'
 
-export const SOURCES: MachineSource[] = ['claude-code', 'cowork', 'codex']
+/** The export-rule source names: each registry source with a machine folder, in registry order. */
+export const SOURCES: MachineSource[] = REGISTRY.flatMap((s) =>
+  s.machine_folder ? [s.machine_folder as MachineSource] : [],
+)
 
 export const MODES: { value: ExportMode; label: string }[] = [
   { value: 'off', label: 'Off (nothing leaves this machine)' },

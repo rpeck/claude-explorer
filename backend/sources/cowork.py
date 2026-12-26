@@ -21,6 +21,7 @@ DESCRIPTOR = SourceDescriptor(
     has_organizations=True,
     refetchable=False,
     messages_change_in_place=False,
+    machine_folder="cowork",
 )
 
 

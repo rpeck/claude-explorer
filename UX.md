@@ -1203,8 +1203,11 @@ leaves each machine. Nothing leaves a machine by default.
   - Mode: "Off (nothing leaves this machine)" (the default), "Export", or
     "Receive only". Receive only imports and pulls, and never sends.
   - Allow: one rule per line, a source (`claude-code`, `cowork`, `codex`,
-    or `*`) and a project glob. `~` expands; `*` stays inside one folder;
-    `**` crosses folders.
+    `antigravity`, or `*`) and a project glob. `~` expands; `*` stays inside
+    one folder; `**` crosses folders.
+    - The dialog's source names come from the source registry: each source
+      with a machine folder (`machine_folder` in `sources.generated.json`)
+      gives one name, in registry order. Desktop conversations have none.
   - Deny: one project glob per line. A deny always wins, and it fails closed:
     - A glob with no wildcard covers the folder and everything in it. A
       trailing `/` changes nothing.
@@ -1214,10 +1217,41 @@ leaves each machine. Nothing leaves a machine by default.
     - For a Cowork session, the deny rules check the folders that you picked
       for it (not its sandbox folder). With any deny rule, a Cowork session
       with no such folder stays on this machine.
+    - For an Antigravity conversation, the project is its first workspace
+      folder, and the deny rules check every workspace folder. With any deny
+      rule, a conversation with no workspace folder stays on this machine.
   - Since: only sessions whose last record is on or after this day.
   - A whole session goes: its main file, its agent files, and their
     descriptions; for Cowork, the audit file and the sidecar. Desktop
     conversations and remote Cowork tasks never go.
+  - A whole Antigravity conversation goes: its conversation file
+    (`conversations/<id>.json`), its step log (`transcripts/<id>.jsonl`)
+    with its older copies (`<id>.rev-<n>.jsonl`), and its subagent and
+    message files (`subagents/<id>/`, `messages/<id>/`, `read.json` too).
+    So the other machine shows the steps that only an older copy holds.
+  - A conversation that Explorer cannot read also goes: its kept file
+    (`raw/<id>.pb`) and its conversation file. The other machine shows it as
+    a row with the machine chip and the same notice. With no summary time,
+    the row shows the time of the sending machine's file.
+    - With no workspace folder, any deny rule keeps it on this machine.
+      With no summary time, "Since" checks the time of its `.pb` file.
+    - A changed `.pb` goes again whole. The other machine keeps the old
+      bytes as `.sync/raw/<id>.rev-<n>.pb`, and an older bundle never
+      replaces a newer copy.
+    - A `.pb` over 128 MiB (`MAX_RAW_BYTES`) stays, with a warning; the
+      rest of the bundle still imports.
+  - These stay on this machine:
+    - the copy state (`<id>.meta.json`): it holds the absolute path of the
+      Antigravity home, with your user name;
+    - the brain artifacts (`artifacts/<id>/`): no view shows them yet.
+  - No file that goes holds the path of the Antigravity home, except what
+    Antigravity itself wrote into a conversation's steps (for example the
+    log path in a subagent's start message), as in a Claude Code or Codex
+    session. The workspace folders go, so the other machine can group by
+    project.
+  - The other machine keeps its own copy state and older copies of these
+    files apart, in `machines/<id>/antigravity/<home_key>/.sync/`, so they
+    never mix with the files that came from the sending machine.
 - **Preview:** the list of files and the total ("N files, M") that the next
   export carries. It equals what the export writes.
 - **Bundles:**
@@ -1376,6 +1410,14 @@ leaves each machine. Nothing leaves a machine by default.
 - **Codex:** this machine's Codex copy stays in `codex/<home_key>/`. Another
   machine's Codex goes to `machines/<id>/codex/<home_key>/`, so two machines
   with the same Codex home path never share a folder.
+- **Antigravity:** the same rule. This machine's copy stays in
+  `antigravity/<home_key>/`; another machine's goes to
+  `machines/<id>/antigravity/<home_key>/`.
+  - Only this machine's own copy leaves it, never a copy that it got from
+    another machine.
+  - On the other machine, the conversations show in the list, the viewer,
+    and search, with the machine chip. When both machines hold one
+    conversation, this machine's copy shows.
 - **Search** finds words in imported and pulled sessions.
 - **MCP:** `list_sessions(machine=...)` matches the machine id or the shown
   label (exact, case-insensitive). Each session gives `machine_id` and

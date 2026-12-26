@@ -321,6 +321,7 @@ def test_the_generated_sources_json_has_the_antigravity_entry_last() -> None:
         "refetchable": False,
         "messages_change_in_place": True,
         "assistant_label": "Antigravity",
+        "machine_folder": "antigravity",
     }
 
 

@@ -98,6 +98,7 @@ DESCRIPTOR_FIELDS = {
     "refetchable",
     "messages_change_in_place",
     "assistant_label",
+    "machine_folder",  # issue #170 G6: the export-rule name and the folder in machines/<id>/
 }
 
 EXPECTED_DESCRIPTORS = {
@@ -112,6 +113,7 @@ EXPECTED_DESCRIPTORS = {
         "refetchable": True,
         "messages_change_in_place": False,
         "assistant_label": "Claude",
+        "machine_folder": None,
     },
     "CLAUDE_CODE": {
         "id": "CLAUDE_CODE",
@@ -124,6 +126,7 @@ EXPECTED_DESCRIPTORS = {
         "refetchable": False,
         "messages_change_in_place": False,
         "assistant_label": "Claude",
+        "machine_folder": "claude-code",
     },
     "CLAUDE_COWORK": {
         "id": "CLAUDE_COWORK",
@@ -136,6 +139,7 @@ EXPECTED_DESCRIPTORS = {
         "refetchable": False,
         "messages_change_in_place": False,
         "assistant_label": "Claude",
+        "machine_folder": "cowork",
     },
 }
 
