@@ -382,6 +382,8 @@ def _codex_steps(messages: Iterable[dict[str, Any]], session_uuid: str) -> list[
             receivers = inp.get("receiver_thread_ids") if isinstance(inp, dict) else None
             target = receivers[0] if b.get("name") == "spawn_agent" and isinstance(receivers, list) \
                 and len(receivers) == 1 and isinstance(receivers[0], str) else None
+            if b.get("name") == "invoke_subagent" and isinstance(b.get("child_conversation_id"), str):
+                target = b["child_conversation_id"]  # Antigravity (#170 G5)
             result, ended = results.get(tid, (None, None))
             started = _when(m.get("created_at"))
             done = b.get("type") == "code_run" and (inp or {}).get("status") not in (None, "unknown", "running")

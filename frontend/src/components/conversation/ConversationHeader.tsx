@@ -79,8 +79,8 @@ export function ConversationHeader({ conversation, onOpenTree }: ConversationHea
   const agentId = conversation.agent_id ?? null
   const internal = conversation.is_internal && conversation.internal_kind ? INTERNAL_WORDS[conversation.internal_kind] : null
   const title = internal ?? (conversation.name || 'Untitled')
-  // A Codex thread with a parent is a node of its root's graph (models.md §4.11).
-  const codexChild = conversation.source === 'CODEX' && !!conversation.parent_uuid
+  // A Codex thread or an Antigravity conversation with a parent is a node of its root's graph (models.md §4.11).
+  const codexChild = (conversation.source === 'CODEX' || conversation.source === 'ANTIGRAVITY') && !!conversation.parent_uuid
   return (
     <div className="min-w-0">
       {agentId ? (
@@ -296,7 +296,7 @@ function CodexDetails({ conversation }: { conversation: ConversationDetail }) {
   )
 }
 
-/** #170 (plan A4, A5): the conversation ID is what `agy --conversation <id>` takes. No Activity link until G5. */
+/** #170 (plan A4, A5): the conversation ID is what `agy --conversation <id>` takes. G5: Activity as for Codex. */
 function AntigravityDetails({ conversation }: { conversation: ConversationDetail }) {
   const home = conversation.source_home
   return (
@@ -306,6 +306,7 @@ function AntigravityDetails({ conversation }: { conversation: ConversationDetail
         <CopyValueButton value={conversation.uuid} label="conversation ID">
           <span>{conversation.uuid}</span>
         </CopyValueButton>
+        <ShowInActivity center={conversation.uuid} focus={conversation.parent_uuid ? conversation.uuid : null} />
       </div>
       {home && (
         <div className={DETAIL_ROW}>

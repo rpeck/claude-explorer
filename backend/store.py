@@ -1709,7 +1709,7 @@ class ConversationStore:
 
         source, uuid, agent_id = detail.get("source"), detail.get("uuid"), detail.get("agent_id")
         file_path = detail.get("file_path")
-        if not file_path or source not in ("CLAUDE_CODE", "CODEX", "CLAUDE_COWORK"):
+        if not file_path or source not in ("CLAUDE_CODE", "CODEX", "CLAUDE_COWORK", "ANTIGRAVITY"):
             return detail
         path = Path(file_path)
         try:
@@ -1730,6 +1730,16 @@ class ConversationStore:
                 revision = adapter.cache_token(path)
                 def build() -> dict[str, Any]:
                     return enrich.graph_facts(build_codex_graph(adapter, uuid), codex=True)
+            elif source == "ANTIGRAVITY":
+                from .antigravity.subagents import build_antigravity_graph
+
+                adapter = get_adapter_or_none("ANTIGRAVITY", self)
+                if adapter is None:
+                    return detail
+                revision = adapter.cache_token(path)
+                def build() -> dict[str, Any]:
+                    # Call ids ("step-<n>-<k>") repeat across conversations: only this one's calls.
+                    return enrich.graph_facts(build_antigravity_graph(adapter, uuid), codex=True, caller=uuid)
             else:
                 from .cowork_subagents import graph_of_session_dir
 
@@ -1847,6 +1857,15 @@ class ConversationStore:
                                   lambda: build_codex_graph(codex, uuid))  # type: ignore[arg-type]
             if graph is not None:
                 return graph
+        antigravity = get_adapter_or_none("ANTIGRAVITY", self)
+        if antigravity is not None:
+            from .antigravity.subagents import build_antigravity_graph
+
+            # Any row of any conversation can move a node: the token covers them all.
+            graph = _cached_graph((uuid, "ANTIGRAVITY"), antigravity.tree_token(),  # type: ignore[attr-defined]
+                                  lambda: build_antigravity_graph(antigravity, uuid))  # type: ignore[arg-type]
+            if graph is not None:
+                return graph
         cowork = get_adapter_or_none("CLAUDE_COWORK", self)
         if cowork is None:
             return None
@@ -1893,10 +1912,12 @@ class ConversationStore:
                 if page is not None:
                     return page
             return None
-        codex = get_adapter_or_none("CODEX", self)
-        hit = codex.find(uuid) if codex is not None else None
-        if hit is not None:
-            return cc_steps.codex_steps(hit[0], **kw) if agent_id is None else None  # type: ignore[arg-type]
+        # Codex and Antigravity: a subagent is a conversation, with no agent_id; the projection holds the calls.
+        for source in ("CODEX", "ANTIGRAVITY"):
+            adapter = get_adapter_or_none(source, self)
+            hit = adapter.find(uuid) if adapter is not None else None
+            if hit is not None:
+                return cc_steps.codex_steps(hit[0], **kw) if agent_id is None else None  # type: ignore[arg-type]
         cowork = get_adapter_or_none("CLAUDE_COWORK", self)
         hit = cowork.find(uuid) if cowork is not None else None
         if hit is not None:
@@ -2045,7 +2066,7 @@ class ConversationStore:
         """Issue #91: the links between sessions, from the search index; outside the
         dict cache, because they change when the other session changes. None: the
         index cannot answer (no index, the cloud-sync gate is closed, a read error)."""
-        if source not in ("CLAUDE_CODE", "CODEX"):
+        if source not in ("CLAUDE_CODE", "CODEX", "ANTIGRAVITY"):
             return {}
         from .search_index import get_search_index, index_key
 
@@ -2288,7 +2309,9 @@ class ConversationStore:
             }
             for e in group:
                 inp = inputs.get(e["from_block"]) or {}
-                body = inp.get("message") if isinstance(inp.get("message"), str) else inp.get("content")
+                # SendMessage "message"; Antigravity send_message "Message" and invoke_subagent "Prompt".
+                body = next((inp[k] for k in ("message", "Message", "Prompt") if isinstance(inp.get(k), str)),
+                            inp.get("content"))
                 e["text"] = body.strip() or None if isinstance(body, str) else None
 
     def _codex_roots(self):

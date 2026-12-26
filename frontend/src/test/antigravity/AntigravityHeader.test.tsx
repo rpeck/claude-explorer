@@ -7,7 +7,7 @@
  *   - The Details: "Conversation ID:" with a copy button (a user pastes the
  *     id into `agy --conversation <id>`), the home (`source_home` shown, the
  *     copy button copies `source_home_abs`, as for Codex), and the interface.
- *   - No "Show in Activity" link yet (G5 adds it).
+ *   - "Show in Activity" came with G5: `AntigravityG5.test.tsx` tests it.
  *
  * The queries use the shown text, not the copy buttons' labels, which the
  * brief does not name. Each `it.fails` (comment "170 G4b coder") fails today
@@ -137,14 +137,6 @@ describe('Antigravity Details rows', () => {
     expect(within(block).queryByText(/Session ID:/)).toBeNull()
     expect(within(block).queryByText(/Thread ID|Codex name|Codex home/)).toBeNull()
     expect(within(block).getByText('Conversation ID:')).toBeInTheDocument()
-  })
-
-  // 170 G4b coder: today the default row adds "Show in Activity" for every source but Desktop.
-  it('no "Show in Activity" link (G5 adds it)', async () => {
-    const { container } = await renderHeader(antigravityDetail())
-    expect(within(details(container)).getByText('Conversation ID:')).toBeInTheDocument()
-    expect(screen.queryByTestId('details-show-in-activity')).toBeNull()
-    expect(screen.queryByText('Show in Activity')).toBeNull()
   })
 
   // 170 G4b coder: today no row shows source_home for an Antigravity conversation.

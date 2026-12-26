@@ -15,6 +15,7 @@ This file says where the data is, and which changes break something. The always-
 | Cowork | Inline | Rows of `audit.jsonl` whose `parent_tool_use_id` is the id of an `Agent` or `Task` call |
 | Cowork | Inner | The Claude Code layouts, under `<session>/.claude/projects/` |
 | Codex | Thread | The agent's own rollout. Its `session_meta` names the parent |
+| Antigravity | Conversation | The child's own archived transcript. The parent's `invoke_subagent` result, `subagents/<parent>/<child>.json`, or the child's summary row names the parent |
 
 - `agent-<id>.meta.json` beside a transcript holds the description, the type,
   and the ids that link it to its call. Legacy files have none.
@@ -29,7 +30,7 @@ This file says where the data is, and which changes break something. The always-
 
 | Route | Answer |
 |---|---|
-| `GET /api/conversations/{uuid}/subagents` | The graph of the session. Any Codex thread gives the graph of its root |
+| `GET /api/conversations/{uuid}/subagents` | The graph of the session. Any Codex thread or Antigravity conversation gives the graph of its root |
 | `GET /api/conversations/{uuid}/subagents?resolve=<id>` | The same graph, with more links: it also reads that agent and its callers |
 | `GET /api/conversations/{uuid}/subagents/{agent_id}` | The agent page. An internal run opens too. A ghost gives 200 with `transcript_state: "missing"` |
 | `GET /api/conversations/{uuid}/steps?agent_id=` | One page of tool calls, of an agent or of the session itself |
@@ -50,6 +51,13 @@ title, or name. With no evidence, the node goes to "Unlinked".
   nested agent before its call is known.
 - **Evidence in Codex** (`backend/codex/subagents.py`):
   `receiver_thread_ids` of the caller's `spawn_agent` call.
+- **Evidence in Antigravity** (`backend/antigravity/subagents.py`): the
+  `conversationId` in the caller's `invoke_subagent` result (an exact link
+  with the call), else the caller's archived `subagents/<child>.json`, else
+  the child's `parent_conversation_id` (no call). The first that names a
+  parent decides; two parents, a self-link, or a cycle give no link. Call
+  ids (`step-<n>-<k>`) repeat across conversations, so a detail takes only
+  the refs of its own calls (`graph_facts(..., caller=)`).
 - **The plain graph** reads the session's own transcript, the metas, and the
   journals. For the prompt rule it reads an agent up to its first user row.
 - **`?resolve=` adds facts and never moves a node.** `_keep_places` (backend)

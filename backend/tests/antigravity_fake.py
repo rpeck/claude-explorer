@@ -1035,3 +1035,78 @@ def write_raw_cases(home: Path) -> tuple[Path, Path]:
     else:
         write_summaries_db(home, [row])
     return write_raw_conversation(home, RAW_WITH_ROW), write_raw_conversation(home, RAW_ONLY)
+
+
+# ---------------------------------------------------------------------------
+# A nested case (G5): a child of a child, nesting_depth 2
+# ---------------------------------------------------------------------------
+
+#: Starts ``NEST_CHILD``.
+NEST_ROOT = _cid(0x501)
+#: A subagent of ``NEST_ROOT`` that starts ``NEST_GRANDCHILD``.
+NEST_CHILD = _cid(0x502)
+#: A subagent of ``NEST_CHILD`` (``nesting_depth`` 2); it reports to ``NEST_CHILD``.
+NEST_GRANDCHILD = _cid(0x503)
+MSG_TO_NEST_CHILD = _cid(0x511)
+MSG_TO_NEST_GRANDCHILD = _cid(0x512)
+MSG_TO_NEST_CHILD_REPORT = _cid(0x513)
+
+
+def write_nested_case(home: Path) -> tuple[str, str, str]:
+    """Add ``NEST_ROOT`` > ``NEST_CHILD`` > ``NEST_GRANDCHILD`` to a CLI home built by
+    ``build_antigravity_home`` (transcripts, the subagent and message files, and the
+    summary rows). Returns the three ids, root first."""
+    w = CLI_WORK
+    t = _t("2026-12-17", "10:00:00")
+    task = "Ask a helper to count the beds, and report the count to me."
+    sub_task = "Count the beds in the garden folder and report the number to me."
+    report = "Beds: 3."
+    cases: dict[str, dict[str, Any]] = {
+        NEST_ROOT: {"lines": [
+            user_input(0, t, "Start a subagent that gets the bed count from a helper.", settings_change=True),
+            planner(1, t, tool_calls=[tool_call("invoke_subagent", Prompt=task, Role="Bed Lead", TypeName="self")]),
+            result(2, _s(t, 5), subagent_created(home, NEST_CHILD, w)),
+            planner(3, _s(t, 5), content="Started a subagent. Waiting for its result."),
+        ]},
+        NEST_CHILD: {"lines": [
+            system_message(0, _s(t, 5), NEST_ROOT, task),
+            planner(1, _s(t, 5), tool_calls=[
+                tool_call("invoke_subagent", Prompt=sub_task, Role="Bed Counter", TypeName="self")]),
+            result(2, _s(t, 9), subagent_created(home, NEST_GRANDCHILD, w)),
+            system_message(3, _s(t, 20), NEST_GRANDCHILD, report),
+            planner(4, _s(t, 20), content="The helper counted 3 beds."),
+        ], "parent": NEST_ROOT, "depth": 1},
+        NEST_GRANDCHILD: {"lines": [
+            system_message(0, _s(t, 9), NEST_CHILD, sub_task),
+            planner(1, _s(t, 9), tool_calls=[tool_call("send_message", Message=report, Recipient=NEST_CHILD)]),
+            result(2, _s(t, 20), f'Message sent to "{NEST_CHILD}".'),
+            planner(3, _s(t, 20), content="Sent the count."),
+        ], "parent": NEST_CHILD, "depth": 2},
+    }
+    for conv, case in cases.items():
+        write_conversation(home, conv, case["lines"])
+    write_subagent(home, NEST_ROOT, NEST_CHILD, "Bed Lead", 2, w)
+    write_subagent(home, NEST_CHILD, NEST_GRANDCHILD, "Bed Counter", 2, w)
+    write_messages(home, NEST_CHILD, [
+        agent_message(MSG_TO_NEST_CHILD, sender=NEST_ROOT, recipient=NEST_CHILD, at=_s(t, 5),
+                      title="Message from Parent Agent", content=task, tool="invoke_subagent",
+                      args={"Prompt": task, "Role": "Bed Lead", "TypeName": "self"}, step_index=2, root=NEST_ROOT),
+        agent_message(MSG_TO_NEST_CHILD_REPORT, sender=NEST_GRANDCHILD, recipient=NEST_CHILD, at=_s(t, 20),
+                      title="Message from Bed Counter (self)", content=report, tool="send_message",
+                      args={"Message": report, "Recipient": NEST_CHILD}, step_index=2, root=NEST_ROOT),
+    ])
+    write_messages(home, NEST_GRANDCHILD, [
+        agent_message(MSG_TO_NEST_GRANDCHILD, sender=NEST_CHILD, recipient=NEST_GRANDCHILD, at=_s(t, 9),
+                      title="Message from Parent Agent", content=sub_task, tool="invoke_subagent",
+                      args={"Prompt": sub_task, "Role": "Bed Counter", "TypeName": "self"}, step_index=2,
+                      root=NEST_ROOT),
+    ])
+    rows = []
+    for conv, case in cases.items():
+        parent = case.get("parent", "")
+        row = summary_row(conv, case["lines"], app_data_dir=HOME_NAMES["cli"], workspace=w, project_id=CLI_PROJECT,
+                          preview="" if parent else None, parent=parent)
+        row["nesting_depth"] = case.get("depth", 0)
+        rows.append(row)
+    add_summary_rows(home, rows)
+    return NEST_ROOT, NEST_CHILD, NEST_GRANDCHILD

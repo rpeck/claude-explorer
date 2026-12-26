@@ -736,7 +736,9 @@ Rules:
   Windows path is copied as the API returns it.
 - The Codex home shows as `~/...`, but its button copies the absolute
   path (plan D14). The Antigravity home works the same way (#170).
-- An Antigravity conversation has no "Show in Activity" link yet.
+- The "Conversation ID:" row of an Antigravity conversation has "Show in
+  Activity", like the "Thread ID:" row of a Codex thread (§19, "The agent
+  page").
 - An unnamed session MUST NOT get a title copy button. Its title shows
   "Untitled", which is not its name.
 - The title copy button shows only the icon, and its accessible name is
@@ -808,8 +810,9 @@ both ways, for Claude Code and Codex (`ConversationLinkRows` in
   point when the backend knows it.
 - The backend fills both ends of each link (`fork_of`, `forks`,
   `continued_from`, `continued_in`), so the header makes no other call.
-- A Codex subagent thread links to its parent through the breadcrumb
-  above its title (§19), not through these rows.
+- A Codex subagent thread and an Antigravity subagent conversation link
+  to their parent through the breadcrumb above the title (§19), not
+  through these rows.
 
 When Explorer can rebuild the history of a compaction, a rollback, or a
 history base, the session shows no "incomplete:" notice for it. A
@@ -991,7 +994,7 @@ as a tree or a graph.
 
 | Kind | What it is |
 |---|---|
-| Agent | A run that an `Agent` or `Task` call started, or a Codex subagent thread. |
+| Agent | A run that an `Agent` or `Task` call started, a Codex subagent thread, or an Antigravity subagent conversation. |
 | Workflow agent | An agent of a Claude Code workflow run. |
 | Internal run | A run that the agent started by itself: a compaction (`acompact-*`), a side question (`aside_question-*`), or a Codex compact thread. |
 | Ghost | An agent that a call result names, but whose transcript is not on disk. |
@@ -1005,6 +1008,20 @@ as a tree or a graph.
 - **Codex:** a subagent is a thread of its own, so it is also a row of the
   Conversation List. A review, guardian-review, or memory-consolidation
   thread that names its parent is such a row too.
+- **Antigravity (#170):** an `invoke_subagent` call starts a conversation of
+  its own, so a subagent is also a row of the Conversation List. Its parent
+  comes from, in this order: the call's result (the child's
+  `conversationId`), the parent's archived `subagents/<child>.json`, or the
+  child's summary row (`parent_conversation_id`).
+  - The first of these that names a parent decides. When it names two
+    different parents, or the link is the conversation itself or closes a
+    cycle, there is no link, and the conversation is a root of its own.
+  - A child of a child sits under its caller (the nesting depth can be above
+    1).
+  - A linked child with no title and no user text is named by its role (the
+    call's `Role`, else the sidecar's role), for example "Seed Counter";
+    any other conversation without them keeps "Antigravity conversation
+    <first 8 of the id>".
 - **Left out:** a file whose real path is outside the session's project
   folder (a symlink that points elsewhere).
 - **Kept after Claude Code deletes it:** Explorer reads the live files and
@@ -1017,7 +1034,11 @@ any tool call. These calls have one:
 
 - every `Agent`, `Task`, and `Workflow` call;
 - a `SendMessage` call to an agent of this session;
-- a Codex `spawn_agent` call whose thread Explorer found.
+- a Codex `spawn_agent` call whose thread Explorer found;
+- an Antigravity `invoke_subagent` call whose conversation Explorer found.
+  Its type is the call's `TypeName`, its description the call's `Role`, and
+  its outcome "launched; completion not observed": the files do not say
+  when the child ends.
 
 The block:
 
@@ -1031,7 +1052,8 @@ The block:
   unfolds the JSON. "Result" unfolds the agent's final report, when the files
   hold it.
 - **Actions:**
-  - "Open agent" opens the agent's page. A Codex agent opens its thread.
+  - "Open agent" opens the agent's page. A Codex agent opens its thread, and
+    an Antigravity agent its conversation.
   - "Show steps" loads one page of the agent's calls. It sends no request
     before the click.
   - On a `Workflow` call, "Show in Activity" opens the Subagents tab with the
@@ -1059,7 +1081,8 @@ Conversation Pane.
   - A level opens its transcript at the call of the level below. A workflow
     level ("Workflow: <name>") opens the Subagents tab with the run in focus.
   - Until the graph answers, it reads "Session › <description or id>".
-  - A Codex subagent thread has the same breadcrumb, on its own page.
+  - A Codex subagent thread and an Antigravity subagent conversation have
+    the same breadcrumb, on their own page.
 - **A link to a call** has `?tool=<toolUseId>`. The call shows expanded,
   highlighted, and scrolled into view. It shows also with Show Tools off, as
   long as the URL names it.
@@ -1069,9 +1092,10 @@ Conversation Pane.
   invocations report usage". An agent that was called more than once has one
   line per call, which opens the call. A ghost says "Transcript not on disk".
 - **Details:** an "Agent ID:" row. "Show in Activity" in that row opens the
-  Subagents tab with the agent in focus. The "Session ID:" row of a session
-  and the "Thread ID:" row of a Codex thread have the same link. A Claude
-  Desktop conversation has none.
+  Subagents tab with the agent in focus. The "Session ID:" row of a session,
+  the "Thread ID:" row of a Codex thread, and the "Conversation ID:" row of
+  an Antigravity conversation have the same link; on a Codex or Antigravity
+  child it focuses the child. A Claude Desktop conversation has none.
 - **As for a session:** Show Tools, Show Code Mode, Show Compactions, Copy as
   Markdown, and the Markdown, bundle, and PDF exports. The export's file name
   holds the agent id.
@@ -1086,7 +1110,8 @@ Conversation Pane.
   count, with the tooltip "Show <N> subagents in Activity". It is at the right
   end of the row's id line, so the chips never push it out of the sidebar.
 - The count includes workflow agents, and no internal runs or ghosts. A Codex
-  row counts all the threads under it.
+  row counts all the threads under it, and an Antigravity row all the
+  conversations under it, at every depth.
 - A count of 0 or an unknown count has no badge. The count of a Cowork
   session is unknown.
 - The badge is a link to `/activity?tab=subagents&center=<uuid>` with the list
@@ -1098,7 +1123,7 @@ Conversation Pane.
 - **Search:** each agent transcript is its own result, under its session's
   name, with the agent's description (or id) on the card. A click or Cmd+G
   opens the agent's page at the message. A Codex agent is a result like any
-  thread.
+  thread, and an Antigravity agent like any conversation.
   - The scope pin, the bookmarks scope, the active filter, the project, and
     the source apply to an agent through its session.
   - Show Tools, Show Code Mode, and Show Compactions apply as for a session.
@@ -1114,7 +1139,8 @@ Conversation Pane.
 - Backend: `backend/cc_subagents.py` (which files belong to a session),
   `backend/cc_subagent_graph.py` (the links), `backend/cc_subagent_enrich.py`
   (the blocks and the cards), `backend/cowork_subagents.py`,
-  `backend/codex/subagents.py`, and the routes in
+  `backend/codex/subagents.py`, `backend/antigravity/subagents.py`, and the
+  routes in
   `backend/routers/conversations.py`.
   [docs/development/subagents.md](./docs/development/subagents.md) has the
   file layouts and the rules.
@@ -1161,6 +1187,21 @@ where it arrived.
   - Else a link to the sender's thread only (for example a worker's final
     answer to the root).
   - A worker's copy of its parent's turns is never a link target.
+- **Antigravity messages (#170):** a `send_message` call, and the task of an
+  `invoke_subagent` call, are messages to another conversation. The receiver
+  gets each one as a `SYSTEM_MESSAGE` step, and Antigravity also keeps it in
+  the receiver's `messages/<id>.json` (the archive copies both).
+  - A received message shows as a received row: "Message from @<name>" and
+    the body, without the system-message wrapper. The name is the sender's
+    title from the message file ("Seed Counter (self)"), else the sender's
+    conversation id.
+  - Exact link: the same sender, receiver, and text. The send block says
+    "Sent to <title> →". The `invoke_subagent` call stays an agent block
+    (§19), and its task still links to the child's received row.
+  - A message that only the message files hold shows at its time. The same
+    message in a step and in a file shows once.
+  - A message with `hideFromUser` (a notice from the system) stays a folded
+    "System message" row, with no link.
 - **Details: "Messages with:"** lists the other sessions, in the order of the
   first message. A session in the archive is a link; another shows its name.
 - **MCP:** `get_messages` gives `peer_ref` on each such message (and on the
@@ -1619,7 +1660,9 @@ state chip and the Activity page answer that without opening each session.
 | Open | No end record after the last turn, and the last activity is less than 7 days old. |
 | Ended (no exit record) | No end record, and 7 days old or more (a crash, or a version before the end record). |
 
-- Codex and Cowork have no exit record: Open or Ended (no exit record) by age.
+- Codex, Cowork, and Antigravity have no exit record: Open or Ended (no exit
+  record) by age. An Antigravity conversation is Open while its last
+  activity is less than 7 days old (#170).
 - Desktop conversations have no state and no chip.
 - A registry file counts when it starts with one complete JSON object; the
   bytes after the object are ignored (Claude Code can leave the tail of an
@@ -1731,7 +1774,8 @@ session to see its Code Mode runs."
 ### Subagents tab
 
 The subagents of one session, or of the sessions in the Conversation List, as
-a **Tree** or a **Graph**. It shows Claude Code, Codex, and Cowork sessions.
+a **Tree** or a **Graph**. It shows Claude Code, Codex, Cowork, and Antigravity
+sessions.
 
 #### Scope: one session or the list
 
@@ -1753,6 +1797,7 @@ a **Tree** or a **Graph**. It shows Claude Code, Codex, and Cowork sessions.
 | Workflow agent | Under "Workflow: <name>", which is under its caller |
 | Fork, Continued | Under the conversation it came from. Each has its own icon |
 | Codex review, guardian-review, or memory-consolidation thread | Under its parent thread |
+| Antigravity subagent conversation | Under the conversation that started it |
 | Compaction, Side question | In the group "Internal runs (N)" |
 
 - **A row** shows the kind, the type, and the description or title. An
@@ -1775,8 +1820,8 @@ a **Tree** or a **Graph**. It shows Claude Code, Codex, and Cowork sessions.
   opened before. Its outcome and usage show after Explorer read the caller's
   transcript: when you open the agent's page or focus it. This adds facts, and
   moves no row.
-- **A Codex child thread** as the center shows the tree of its root thread,
-  with the child in focus. When you leave the focus, the root becomes the
+- **A Codex child thread** (or an Antigravity child conversation) as the
+  center shows the tree of its root, with the child in focus. When you leave the focus, the root becomes the
   center in the URL. Back returns to the child.
 
 #### Views and switches

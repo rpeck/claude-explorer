@@ -90,8 +90,11 @@ def cc_facts(session_file: Path, agent_id: str | None = None, copies: Sequence[P
     return {"refs": refs, "notes": {u: n.model_dump(mode="json") for u, n in notes.items()}}
 
 
-def graph_facts(graph: SubagentGraph | None, *, codex: bool = False) -> Facts:
-    """The refs of a Codex or Cowork graph: each linked node's call gets its target.
+def graph_facts(graph: SubagentGraph | None, *, codex: bool = False, caller: str | None = None) -> Facts:
+    """The refs of a Codex, Antigravity, or Cowork graph: each linked node's call gets its target.
+
+    ``codex``: a node is a conversation (Codex, Antigravity). ``caller``: only
+    the calls of that conversation (Antigravity call ids repeat across them).
 
     shortcut: a Codex ``spawn_agent`` call whose child thread is not found gets no
     ref (Cowork has a node for every call); add one if such calls matter.
@@ -99,6 +102,8 @@ def graph_facts(graph: SubagentGraph | None, *, codex: bool = False) -> Facts:
     refs: dict[str, dict[str, Any]] = {}
     for n in graph.agents if graph is not None else ():
         if not n.tool_use_id or n.link_quality not in _VERIFIED or n.tool_use_id in refs:
+            continue
+        if caller is not None and n.caller_id != caller:
             continue
         refs[n.tool_use_id] = _dump(SubagentRef(
             agent_type=n.agent_type, description=n.description,
@@ -152,12 +157,14 @@ def apply(detail: dict[str, Any], facts: Facts) -> dict[str, Any]:
     return {**detail, "messages": out} if changed else detail
 
 
-_REF_TOOLS = frozenset({*AGENT_TOOLS, "Workflow", "SendMessage", "spawn_agent"})
+_REF_TOOLS = frozenset({*AGENT_TOOLS, "Workflow", "SendMessage", "spawn_agent", "invoke_subagent"})
+#: An Antigravity spawn is also a message to the child (#170 G5): it keeps both refs.
+_BOTH_REFS = frozenset({"invoke_subagent"})
 
 
 def _wants_ref(block: dict[str, Any], refs: dict[str, Any]) -> bool:
-    return (block.get("type") == "tool_use" and block.get("name") in _REF_TOOLS
-            and block.get("id") in refs and not block.get("peer_ref"))
+    return (block.get("type") == "tool_use" and block.get("name") in _REF_TOOLS and block.get("id") in refs
+            and (not block.get("peer_ref") or block.get("name") in _BOTH_REFS))
 
 
 def _with_result(ref: dict[str, Any], content: Any) -> dict[str, Any]:
