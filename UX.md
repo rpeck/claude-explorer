@@ -1229,6 +1229,17 @@ leaves each machine. Nothing leaves a machine by default.
     with its older copies (`<id>.rev-<n>.jsonl`), and its subagent and
     message files (`subagents/<id>/`, `messages/<id>/`, `read.json` too).
     So the other machine shows the steps that only an older copy holds.
+  - A conversation that Explorer cannot read also goes: its kept file
+    (`raw/<id>.pb`) and its conversation file. The other machine shows it as
+    a row with the machine chip and the same notice. With no summary time,
+    the row shows the time of the sending machine's file.
+    - With no workspace folder, any deny rule keeps it on this machine.
+      With no summary time, "Since" checks the time of its `.pb` file.
+    - A changed `.pb` goes again whole. The other machine keeps the old
+      bytes as `.sync/raw/<id>.rev-<n>.pb`, and an older bundle never
+      replaces a newer copy.
+    - A `.pb` over 128 MiB (`MAX_RAW_BYTES`) stays, with a warning; the
+      rest of the bundle still imports.
   - These stay on this machine:
     - the copy state (`<id>.meta.json`): it holds the absolute path of the
       Antigravity home, with your user name;

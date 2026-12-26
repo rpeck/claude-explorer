@@ -86,6 +86,11 @@ FREE_SPACE_MARGIN_BYTES = 1 << 30
 #: A .jsonl member or file. The cap is the lower of this and the
 #: backend.archive_sync global, both read at call time.
 MAX_DECODED_BYTES = 1 << 30
+#: An Antigravity ``raw/<id>.pb`` (#170 G6b). Each copy step reads the whole file into
+#: memory (the copier, the export, the import's compare with the old copy), so 128 MiB
+#: keeps one import under a few hundred MB; one IDE conversation is far smaller. A file
+#: over it is skipped with a warning and never refuses the rest of a bundle.
+MAX_RAW_BYTES = 128 << 20
 
 
 def _jsonl_cap() -> int:
@@ -515,8 +520,11 @@ def _codex_sessions(data_dir: Path) -> list[_Session]:
 def _antigravity_sessions(data_dir: Path) -> list[_Session]:
     """This machine's Antigravity copies (``antigravity/<home_key>/``), one session per conversation.
 
-    A conversation is its snapshot, its step log with its revisions, and its
-    subagent and message sidecars. The copy state (``<id>.meta.json``, with
+    A conversation is its snapshot, its step log with its revisions, its
+    subagent and message sidecars, and its ``raw/<id>.pb`` (an older IDE's
+    file, #170 G6b). A ``.pb`` with no snapshot goes as its own session, with
+    no project. With no summary time, the ``.pb`` file's modification time
+    counts for "since". The copy state (``<id>.meta.json``, with
     this machine's absolute ``source_path``) and the artifacts stay here
     (UX.md "Machines"). The project is the
     first workspace, and the deny rules check every workspace (fail closed).
@@ -524,6 +532,8 @@ def _antigravity_sessions(data_dir: Path) -> list[_Session]:
     from backend.antigravity.copier import (
         CONVERSATIONS_DIR,
         MESSAGES_DIR,
+        RAW_DIR,
+        RAW_SUFFIX,
         SUBAGENTS_DIR,
         TRANSCRIPTS_DIR,
     )
@@ -541,6 +551,11 @@ def _antigravity_sessions(data_dir: Path) -> list[_Session]:
             snapshots = sorted(long_paths.glob(home / CONVERSATIONS_DIR, "*.json"))
         except OSError:
             continue
+        raws = {}
+        with contextlib.suppress(OSError):
+            for f in long_paths.glob(home / RAW_DIR, f"*{RAW_SUFFIX}"):
+                if valid_relpath(p := f"{pre}/{RAW_DIR}/{f.name}"):
+                    raws[f.name[:-len(RAW_SUFFIX)]] = (p, f)
         for snap in snapshots:
             conv = snap.name[:-5]
             bpath = f"{pre}/{CONVERSATIONS_DIR}/{snap.name}"
@@ -548,6 +563,7 @@ def _antigravity_sessions(data_dir: Path) -> list[_Session]:
             if data is None:
                 continue
             files = [(bpath, snap)]
+            raw = raws.pop(conv, None)
             for folder, pattern in ((TRANSCRIPTS_DIR, f"{conv}.*"), (f"{SUBAGENTS_DIR}/{conv}", "*.json"),
                                     (f"{MESSAGES_DIR}/{conv}", "*.json")):
                 try:
@@ -561,8 +577,26 @@ def _antigravity_sessions(data_dir: Path) -> list[_Session]:
             workspaces = [w for w in spaces if isinstance(w, str) and w] if isinstance(spaces, list) else []
             # shortcut: "since" reads the summary time; a conversation with no summary row stays when "since" is set.
             last = _parse_time(summary.get("last_modified_time"))
+            if raw is not None and (raw_time := _raw_time(*raw)) is not None:
+                files.append(raw)
+                last = last or raw_time
             out.append(_Session("antigravity", workspaces[0] if workspaces else None, last, files, workspaces or None))
+        for raw in raws.values():  # no snapshot: no workspace, so any deny rule keeps it here (fail closed)
+            if (raw_time := _raw_time(*raw)) is not None:
+                out.append(_Session("antigravity", None, raw_time, [raw], None))
     return out
+
+
+def _raw_time(bpath: str, path: Path) -> datetime | None:
+    """The modification time of a ``.pb`` that may leave; None when it cannot (gone, or over MAX_RAW_BYTES)."""
+    try:
+        st = fs_path(path).stat()
+    except OSError:
+        return None
+    if st.st_size > MAX_RAW_BYTES:
+        log.warning("export: skipped %s: over MAX_RAW_BYTES (%d bytes)", bpath, MAX_RAW_BYTES)
+        return None
+    return datetime.fromtimestamp(st.st_mtime_ns / 1e9, UTC)
 
 
 def _sessions() -> list[_Session]:
@@ -789,7 +823,8 @@ def export_bundle(dest: Path, *, passphrase: str | None = None, full: bool = Fal
             zf.writestr(f"{base}/{MACHINE_FILE}", machine_bytes)
             for part in parts:
                 sha = _write_part(zf, f"{base}/{part.path}", part)
-                entries.append({"path": part.path, "sha256": sha, "bytes": part.length, "offset": part.offset})
+                entries.append({"path": part.path, "sha256": sha, "bytes": part.length, "offset": part.offset,
+                                **({"mtime_ns": part.mtime_ns} if part.path.endswith(".pb") else {})})
             manifest = {
                 "version": 1, "machine_id": mid, "label": label,
                 "exported_at": created, "created": created,
@@ -1000,12 +1035,13 @@ def _valid_antigravity(parts: list[str]) -> bool:
         antigravity/<home>/conversations/<id>.json
         antigravity/<home>/subagents/<id>/<child>.json
         antigravity/<home>/messages/<id>/<msg or read>.json
+        antigravity/<home>/raw/<id>.pb
 
     The copy state (``<id>.meta.json``: it holds the absolute ``source_path``,
     a home path with the user name) and the artifacts stay on this machine
     (UX.md "Machines").
     """
-    from backend.antigravity.copier import ID_RE, READ_MARKER
+    from backend.antigravity.copier import ID_RE, RAW_DIR, READ_MARKER
 
     if len(parts) < 4 or not _HOME_DIR_RE.fullmatch(parts[1]):
         return False
@@ -1013,7 +1049,7 @@ def _valid_antigravity(parts: list[str]) -> bool:
     if len(parts) == 4:
         if parts[2] == "transcripts":
             return bool(ID_RE.fullmatch(stem)) and bool(_AG_TRANSCRIPT_EXT.fullmatch(ext))
-        return parts[2] == "conversations" and ext == "json" and bool(ID_RE.fullmatch(stem))
+        return (parts[2], ext) in (("conversations", "json"), (RAW_DIR, "pb")) and bool(ID_RE.fullmatch(stem))
     return (len(parts) == 5 and parts[2] in ("subagents", "messages") and ext == "json"
             and bool(ID_RE.fullmatch(parts[3]))
             and (bool(ID_RE.fullmatch(stem)) or (parts[2] == "messages" and stem == READ_MARKER)))
@@ -1138,7 +1174,11 @@ def _read_member(zf: zipfile.ZipFile, name: str, cap: int, limit: str) -> bytes:
 
 
 def _member_cap(path: str) -> tuple[int, str]:
-    return (MAX_JSON_BYTES, "MAX_JSON_BYTES") if path.endswith(".json") else (_jsonl_cap(), "MAX_DECODED_BYTES")
+    if path.endswith(".json"):
+        return MAX_JSON_BYTES, "MAX_JSON_BYTES"
+    if path.endswith(".pb"):
+        return MAX_RAW_BYTES, "MAX_RAW_BYTES"
+    return _jsonl_cap(), "MAX_DECODED_BYTES"
 
 
 def _existing(folder: Path) -> Path:
@@ -1185,6 +1225,19 @@ def _check_sizes(zf: zipfile.ZipFile, mid: str, entries: list[dict[str, Any]], d
         raise BundleError("too_large", f"The bundle holds {total} bytes, over MAX_BUNDLE_BYTES "
                                        f"({MAX_BUNDLE_BYTES} bytes).")
     _check_free(total + temp_bytes, data_dir, free=data_free)
+
+
+def _drop_big_raw(zf: zipfile.ZipFile, mid: str,
+                  entries: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+    """The entries without each ``.pb`` over MAX_RAW_BYTES, and the paths of those (skipped, not refused)."""
+    keep, big = [], []
+    for e in entries:
+        try:
+            size = zf.getinfo(f"{MACHINES_DIR}/{mid}/{e['path']}").file_size
+        except KeyError:
+            size = 0  # _check_sizes refuses the missing member
+        (big if e["path"].endswith(".pb") and max(size, e["bytes"]) > MAX_RAW_BYTES else keep).append(e)
+    return keep, big
 
 
 def _check_free(size: int, folder: Path, what: str = "the data folder", free: int | None = None) -> None:
@@ -1241,8 +1294,8 @@ def _apply(zf: zipfile.ZipFile, bundle: Path, data_dir: Path, mid: str,
                 counts["skipped"] += 1
                 warnings.append(f"skipped {e['path']}: it leaves the machine folder")
                 continue
-            if rel.suffix == ".json":
-                data = _read_member(zf, name, MAX_JSON_BYTES, "MAX_JSON_BYTES")
+            if rel.suffix in (".json", ".pb"):  # whole files: the newest bytes replace the copy
+                data = _read_member(zf, name, *_member_cap(e["path"]))
                 try:
                     old = fs_path(dest).read_bytes()
                 except OSError:
@@ -1252,14 +1305,15 @@ def _apply(zf: zipfile.ZipFile, bundle: Path, data_dir: Path, mid: str,
                     continue
                 if old is not None and older:
                     # The archive keeps its newer copy; the older bytes go to a revision.
-                    if _add_json_revision(dest, _side_dir(machine, rel), data):
+                    if _add_revision(dest, _side_dir(machine, rel), data):
                         counts["revisions"] += 1
                         older_revisions += 1
                     else:
                         counts["unchanged"] += 1
                     continue
                 # S5: the old copy stays, as a revision.
-                kept = _replace_json(dest, _side_dir(machine, rel), data, old)
+                kept = _replace_whole(dest, _side_dir(machine, rel), data, old)
+                _set_mtime(dest, e.get("mtime_ns"))
                 counts["revisions" if kept else "copied"] += 1
             elif e["offset"] == 0 and _is_revision(rel):
                 before = report.counts.get("copied", 0)
@@ -1284,42 +1338,52 @@ def _apply(zf: zipfile.ZipFile, bundle: Path, data_dir: Path, mid: str,
         lock.release()
     if older_revisions:
         warnings.append(f"This bundle is older than one already imported from this machine: "
-                        f"{older_revisions} .json file(s) went to a revision, and the archive kept its newer copy.")
+                        f"{older_revisions} .json or .pb file(s) went to a revision, and the archive kept its newer copy.")
     warnings.extend(report.warnings)
     return ImportResult(machine_id=mid, label=manifest.get("label"), counts=counts, warnings=warnings,
                         fingerprint=fingerprint, older_revisions=older_revisions)
 
 
-def _add_json_revision(dest: Path, side: Path, data: bytes) -> bool:
-    """Write ``data`` as the next ``<stem>.rev-<n>.json`` in ``side``; False when a revision holds it already."""
-    stem = dest.name[:-5]
+def _add_revision(dest: Path, side: Path, data: bytes) -> bool:
+    """Write ``data`` as the next ``<stem>.rev-<n><suffix>`` in ``side`` (a ``.json`` or a ``.pb``);
+    False when a revision holds it already."""
+    stem, suffix = dest.name[:-len(dest.suffix)], dest.suffix
     fs_path(side).mkdir(parents=True, exist_ok=True)
     taken = []
     for n in os.listdir(fs_path(side)):
-        m = re.fullmatch(r"\.rev-([0-9]+)\.json", n[len(stem):]) if n.startswith(stem) else None
+        m = re.fullmatch(rf"\.rev-([0-9]+){re.escape(suffix)}", n[len(stem):]) if n.startswith(stem) else None
         if m is None:
             continue
         taken.append(int(m.group(1)))
         with contextlib.suppress(OSError):
             if fs_path(side / n).read_bytes() == data:
                 return False
-    atomic_write_bytes(fs_path(side / f"{stem}.rev-{max(taken, default=0) + 1}.json"), data)
+    atomic_write_bytes(fs_path(side / f"{stem}.rev-{max(taken, default=0) + 1}{suffix}"), data)
     return True
 
 
-def _replace_json(dest: Path, side: Path, data: bytes, old: bytes | None) -> bool:
+def _replace_whole(dest: Path, side: Path, data: bytes, old: bytes | None) -> bool:
     """Write ``data`` to ``dest``; the old bytes first go to a revision (S5, B4). True when one was kept.
 
-    The one helper of the bundle import and the pull: a ``.json`` copy is
-    never replaced without its old bytes in ``<side>/<stem>.rev-<n>.json``.
+    The one helper of the bundle import and the pull: a whole-file copy (a
+    ``.json``, or an Antigravity ``.pb``) is never replaced without its old
+    bytes in ``<side>/<stem>.rev-<n><suffix>``.
     """
     kept = False
     if old is not None:
-        _add_json_revision(dest, side, old)
+        _add_revision(dest, side, old)
         kept = True
     fs_path(dest.parent).mkdir(parents=True, exist_ok=True)
     atomic_write_bytes(fs_path(dest), data)
     return kept
+
+
+def _set_mtime(dest: Path, mtime_ns: object) -> None:
+    """Give a received ``.pb`` the sender's modification time (signed in its entry): the reader
+    shows it as the conversation's time when no summary gives one."""
+    if isinstance(mtime_ns, int) and not isinstance(mtime_ns, bool) and mtime_ns > 0:
+        with contextlib.suppress(OSError, OverflowError, ValueError):
+            os.utime(fs_path(dest), ns=(time.time_ns(), mtime_ns))
 
 
 def _apply_part(zf: zipfile.ZipFile, name: str, dest: Path, e: dict[str, Any],
@@ -1418,6 +1482,7 @@ def import_bundle(src: Path, *, passphrase: str | None = None) -> ImportResult:
             mid, manifest, entries, message = _read_bundle(zf)
             if mid == own_machine_id():
                 raise BundleError("own_machine")
+            entries, big_raw = _drop_big_raw(zf, mid, entries)
             _check_sizes(zf, mid, entries, data_dir, temp_bytes, data_free)
             _verify(zf, mid, entries)
             public = _check_signature(zf, mid, message)
@@ -1434,6 +1499,8 @@ def import_bundle(src: Path, *, passphrase: str | None = None) -> ImportResult:
             if not check.accepted:
                 raise BundleError("key_refused", check.refusal)
             result = _apply(zf, src, data_dir, mid, manifest, entries, check.fingerprint, older)
+            result.counts["skipped"] += len(big_raw)
+            result.warnings[:0] = [f"skipped {path}: over MAX_RAW_BYTES ({MAX_RAW_BYTES} bytes)" for path in big_raw]
             if when != "older":  # a rollback records nothing; older data of another key advances that key
                 machine_keys.record_time(mid, "bundle", public, created)
             result.key_warning = check.warning
@@ -1938,7 +2005,9 @@ def _write_signed_manifest(own: str, label: str | None, shared: Path, target: Pa
     cache = _read_state(cache_path)
     old_files = cache.get("files") if isinstance(cache.get("files"), dict) else {}
     files = _signed_files(target, real_target, state, handled, old_files, report)
-    listed = [{"path": rel, "bytes": e["length"], "sha256": e["sha256"]} for rel, e in sorted(files.items())]
+    listed = [{"path": rel, "bytes": e["length"], "sha256": e["sha256"],
+               **({"mtime_ns": e["src"][1]} if rel.endswith(".pb") and isinstance(e.get("src"), list) else {})}
+              for rel, e in sorted(files.items())]
     try:
         public = machine_keys.signing_key(create=True)[1]  # type: ignore[index]
     except OSError as exc:
@@ -1987,9 +2056,8 @@ def _over_limit(path: Path, rel: str) -> str | None:
         size = fs_path(path).stat().st_size
     except OSError:
         return None
-    if rel.endswith(".json"):
-        return "MAX_JSON_BYTES" if size > MAX_JSON_BYTES else None
-    return "MAX_DECODED_BYTES" if size > _jsonl_cap() else None
+    cap, name = _member_cap(rel)
+    return name if size > cap else None
 
 
 def _shared_files(folder: Path, real_shared: str, report: SyncReport) -> Iterator[tuple[PurePosixPath, Path]]:
@@ -2282,9 +2350,9 @@ def _copy_verified(report: SyncReport, machine: Path, rel: PurePosixPath, src: P
         except ValueError as exc:
             report.warn(f"shared folder: skipped {rel}: {error_text(exc)}")
         return
-    # A small JSON file: the newest bytes replace the copy (as sync_small_file).
+    # A small JSON file or a .pb: the newest bytes replace the copy (as sync_small_file).
     try:
-        data = _read_capped(src, MAX_JSON_BYTES)
+        data = _read_capped(src, _member_cap(rel.name)[0])
     except OSError:
         return
     if not data:
@@ -2300,10 +2368,11 @@ def _copy_verified(report: SyncReport, machine: Path, rel: PurePosixPath, src: P
     try:
         if older and old is not None:
             # Older data never replaces the archive's copy; its bytes go to a revision.
-            if _add_json_revision(dest, _side_dir(machine, rel), data):
+            if _add_revision(dest, _side_dir(machine, rel), data):
                 report.wrote_any = True
             return
-        _replace_json(dest, _side_dir(machine, rel), data, old)  # B4: the old bytes go to a revision
+        _replace_whole(dest, _side_dir(machine, rel), data, old)  # B4: the old bytes go to a revision
+        _set_mtime(dest, entry.get("mtime_ns"))
     except OSError as exc:
         report.warn(f"cannot write the archive copy of {src.name}: {error_text(exc)}")
         return

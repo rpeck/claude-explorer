@@ -41,6 +41,14 @@ practice:
     `transcripts/<id>.rev-<n>.jsonl` (written once, `_write_once`: the
     stem has a dot), so the receiving archive keeps its own copy state and
     revisions in `<home_key>/.sync/` (`_side_dir`).
+  - Antigravity's `raw/<id>.pb` (an older IDE's conversation, G6b) is a
+    whole binary file, like a `.json`: the newest bytes replace the
+    receiving copy, and the old bytes first go to
+    `.sync/raw/<id>.rev-<n>.pb` (`_replace_whole` and `_add_revision`,
+    by suffix). Its signed entry carries `mtime_ns`, so the receiver shows
+    the sender's time. `MAX_RAW_BYTES` (128 MiB) caps it. A bigger one is
+    skipped with a warning at the export, the import (`_drop_big_raw`),
+    and the pull, and never refuses a bundle.
   - No copy state (the `<stem>.meta.json` that `sync_stream` writes; a
     Claude Code `agent-*.meta.json` is session data) leaves a machine: it holds
     the absolute `source_path`, a home path with the user name.
