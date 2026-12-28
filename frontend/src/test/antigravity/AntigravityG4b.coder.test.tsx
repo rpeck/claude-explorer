@@ -116,12 +116,12 @@ async function copied(title: string): Promise<string> {
 }
 
 describe('Antigravity Details rows', () => {
-  it('"Conversation ID:" copies the id; no "Session ID:" and no Activity link', async () => {
+  it('"Conversation ID:" copies the id; no "Session ID:"; the Activity link (G5)', async () => {
     renderHeader(antigravity())
     expect(screen.getByText('Conversation ID:')).toBeInTheDocument()
     expect(screen.queryByText('Session ID:')).toBeNull()
     expect(screen.queryByText('Thread ID:')).toBeNull()
-    expect(screen.queryByTestId('details-show-in-activity')).toBeNull()
+    expect(screen.getByTestId('details-show-in-activity')).toBeInTheDocument()
     expect(await copied('Click to copy conversation ID')).toBe(ID)
   })
 

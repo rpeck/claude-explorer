@@ -224,8 +224,8 @@ def test_the_name_is_the_title_then_the_first_user_text_then_a_fallback(ag: Env)
     assert first_user.source_name is None  # the fake's titles are empty, as the CLI writes them
     assert first_user.name and not first_user.name.startswith("Antigravity conversation")
     assert "<USER_REQUEST>" not in first_user.name
-    # The subagent has no user input and an empty title.
-    assert rows[af.CHILD].name == f"Antigravity conversation {af.CHILD[:8]}"
+    # The subagent has no user input and an empty title: G5 names it by its role.
+    assert rows[af.CHILD].name == "Seed Counter"
 
 
 def test_a_summary_title_names_the_row(ag: Env) -> None:

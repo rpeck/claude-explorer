@@ -14,6 +14,7 @@ and the same folders of other machines under ``machines/<id>/antigravity/``.
 from __future__ import annotations
 
 import functools
+import hashlib
 import logging
 import os
 import re
@@ -34,6 +35,12 @@ from backend.antigravity.copier import (
     SNAPSHOT_VERSION,
     TRANSCRIPTS_DIR,
     sync_home,
+)
+from backend.antigravity.subagents import (
+    conversation_links,
+    link_rows,
+    sidecar_dirs,
+    sidecar_role,
 )
 from backend.antigravity.summaries import SUMMARY_DB
 from backend.antigravity.transcript import project_conversation, read_steps
@@ -73,7 +80,9 @@ DESCRIPTOR = SourceDescriptor(
 )
 
 #: The search index reindexes the Antigravity rows when this changes (A13).
-ANTIGRAVITY_PROJECTION_VERSION = 2
+#: 2 (G8b): the rows of conversations that Explorer cannot read (``raw/<id>.pb``).
+#: 3 (G5): received messages, the ``peer_ref`` of send blocks (#91), and the sidecar messages.
+ANTIGRAVITY_PROJECTION_VERSION = 3
 
 ARCHIVE_DIR = "antigravity"
 WATCH_PATTERNS = ("transcript_full.jsonl", "transcript.jsonl", "*.json", "*.md", "*.pb", "conversation_summaries.db*")
@@ -182,6 +191,13 @@ def transcript_of(snapshot_path: Path) -> Path:
 def raw_of(snapshot_path: Path) -> Path:
     """The archived ``.pb`` file of a conversation with no step log (it may not exist)."""
     return snapshot_path.parent.parent / RAW_DIR / f"{snapshot_path.stem}{RAW_SUFFIX}"
+
+
+def _row_key(snapshot_path: Path) -> tuple[Any, ...]:
+    """The stamps that a row reads: the snapshot, the transcript copy, and the sidecar folders
+    (the copier replaces a sidecar with a rename, so its folder's stamp changes)."""
+    folders = sidecar_dirs(snapshot_path.parent.parent, snapshot_path.stem)
+    return (_stat_key(snapshot_path), _stat_key(transcript_of(snapshot_path)), *map(_stat_key, folders))
 
 
 def _revisions(snapshot_path: Path) -> list[Path]:
@@ -325,8 +341,14 @@ class AntigravityAdapter:
         return out
 
     def cache_token(self, path: Path) -> str:
-        """Changes when the snapshot, the transcript copy, or a revision changes. Raises ``OSError`` like ``stat``."""
-        return f"{fs_path(path).stat().st_mtime_ns};{_stat_key(transcript_of(path))};{[p.name for p in _revisions(path)]}"
+        """Changes when the snapshot, the transcript copy, a revision, or a sidecar folder of this
+        conversation changes, or any conversation of the tree (its ``parent_uuid`` and
+        ``child_uuids``, G5). Raises ``OSError`` like ``stat``."""
+        return f"{fs_path(path).stat().st_mtime_ns};{_row_key(path)};{[p.name for p in _revisions(path)]};{self.tree_token()}"
+
+    def tree_token(self) -> str:
+        """Changes when the row of any conversation can change: the key of the subagent graph cache."""
+        return hashlib.sha256(repr([(str(p), _row_key(p)) for p in self._snapshot_files()]).encode()).hexdigest()
 
     def load(self, path: Path) -> dict[str, Any] | None:
         """The conversation dict of one snapshot; ``None`` when it has nothing to show (A6)."""
@@ -365,11 +387,16 @@ class AntigravityAdapter:
             # The copier gave the raw copy the source's modification time.
             modified = datetime.fromtimestamp(raw[0] / 1e9, UTC).isoformat()
         home_dir = path.parent.parent
+        conversation_links(conv, conv_id, home_dir, summary)  # G5: subagents and messages
         home_name = snapshot.get("home_name") if isinstance(snapshot.get("home_name"), str) else ""
         home_abs = _configured_home(home_dir.name) if self._is_mine(home_dir) else None
         conv.update(
             uuid=conv_id,
-            name=name or f"Antigravity conversation {conv_id[:8]}",
+            # G5: a child with no title and no user text is named by its role from the parent's
+            # sidecar, here, so the search index gets the name too. link_rows then applies the
+            # parent call's Role, which wins in the rare case that the call and the sidecar differ.
+            name=name or sidecar_role(home_dir, conv_id, summary) or f"Antigravity conversation {conv_id[:8]}",
+            ag_name_fallback=not name,
             summary="",
             source=DESCRIPTOR.id,
             project_path=project,
@@ -385,9 +412,9 @@ class AntigravityAdapter:
         return conv
 
     def _row(self, path: Path) -> dict[str, Any] | None:
-        """The cached list row: it changes when the snapshot or the transcript copy changes
-        (a new revision always rewrites the copy)."""
-        key = (_stat_key(path), _stat_key(transcript_of(path)))
+        """The cached list row: it changes when the snapshot, the transcript copy, or a sidecar
+        folder changes (a new revision always rewrites the copy)."""
+        key = _row_key(path)
         with _cache_lock:
             hit = _row_cache.get(path)
         if hit is not None and hit[0] == key:
@@ -412,6 +439,7 @@ class AntigravityAdapter:
                 row = dict(row) if row is not None else None  # callers must not change the cache
             if row is not None:
                 out.append(row)
+        link_rows(out)  # G5: the tree and the badge counts, from the rows only
         return out
 
     def find(self, uuid: str) -> tuple[dict[str, Any], Path] | None:
@@ -419,7 +447,16 @@ class AntigravityAdapter:
             return None
         best = self._newest([p for p in self._snapshot_files() if p.stem == uuid])
         data = self.load(best) if best is not None else None
-        return (data, best) if data is not None else None
+        if data is None:
+            return None
+        # Only here, not in load(): every list row would scan the list again (as Codex).
+        rows = self.list_rows(full_content=False, include_phantom=False)
+        own = next((r for r in rows if r["uuid"] == uuid), {})
+        data["parent_uuid"] = own.get("parent_uuid")
+        data["name"] = own.get("name") or data["name"]  # a child's role name (link_rows)
+        children = [r for r in rows if r.get("parent_uuid") == uuid]
+        data["child_uuids"] = [r["uuid"] for r in sorted(children, key=lambda r: (str(r.get("created_at") or ""), r["uuid"]))]
+        return data, best
 
     def load_for_index(self, path: Path) -> dict[str, Any] | None:
         return self.load(path)

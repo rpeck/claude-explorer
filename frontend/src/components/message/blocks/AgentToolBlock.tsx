@@ -1,5 +1,5 @@
 /**
- * The Agent, Task, Workflow, SendMessage, and Codex spawn_agent call block
+ * The Agent, Task, Workflow, SendMessage, Codex spawn_agent, and Antigravity invoke_subagent call block
  * (issue #46, UX.md §19). It renders only when the block has `subagent_ref`;
  * other tool calls keep `ToolUseBlock`. "Open agent" and "Show steps" need a
  * verified target in `subagent_ref`: a call without one shows its facts only.
@@ -53,7 +53,8 @@ function AgentToolBlockImpl({ block, sessionUuid, forceExpanded = false, searchQ
   const parts = [label, ref.agent_type, description].filter((p): p is string => !!p)
   // SendMessage and Workflow get a short header (old plan step 1.4).
   if (!isWorkflow && !isMessage) parts.push(...usageParts(ref.invocation?.usage))
-  const prompt = str(input, 'prompt') ?? str(input, 'message')
+  // Antigravity invoke_subagent names it `Prompt` (#170 G5).
+  const prompt = str(input, 'prompt') ?? str(input, 'message') ?? str(input, 'Prompt')
   const expanded = forceExpanded || isExpanded
 
   // Targets: only the verified ones that the backend set.

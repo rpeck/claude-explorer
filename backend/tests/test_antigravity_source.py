@@ -601,8 +601,9 @@ def test_the_name_is_the_title_else_the_first_user_text_else_the_fallback(ag: Ag
     assert rows[af.PLAIN].name == "Answer with one word: lantern"
     assert rows[af.CLEANED].name == "Run 'pwd' and tell me the folder."  # no summary row ever
     assert rows[af.TIMEOUT].name == "Write a long poem about every vegetable in the garden."
-    assert rows[af.CHILD].name == f"Antigravity conversation {af.CHILD[:8]}"  # no title, no user input
-    assert rows[af.DESKTOP_CHILD].name == f"Antigravity conversation {af.DESKTOP_CHILD[:8]}"
+    # A linked child with no title and no user input is named by its role (G5).
+    assert rows[af.CHILD].name == "Seed Counter"
+    assert rows[af.DESKTOP_CHILD].name == "Tree Counter"
 
 
 def test_source_name_is_the_summary_title_or_none(ag: AgEnv) -> None:
