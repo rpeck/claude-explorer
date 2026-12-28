@@ -15,6 +15,7 @@ never writes there (A1). It uses the generic copy code of
     artifacts/<id>/<name>           brain/<id>/*.md and *.md.metadata.json
     raw/<id>.pb                     conversations/<id>.pb of a conversation with no step log
                                     (older IDE versions, maybe encrypted; never parsed, plan 3.4)
+    .sync/raw/<id>.rev-<n>.pb       the old bytes of raw/<id>.pb, before a changed source replaced them
 
 Nothing in the archive is ever deleted, also when the source is gone.
 """
@@ -42,6 +43,7 @@ SUBAGENTS_DIR = "subagents"
 MESSAGES_DIR = "messages"
 ARTIFACTS_DIR = "artifacts"
 RAW_DIR = "raw"
+SIDE_DIR = ".sync"  # no reader lists it, and valid_relpath refuses it: it never leaves the machine
 RAW_SUFFIX = ".pb"
 
 SNAPSHOT_VERSION = 1
@@ -241,7 +243,9 @@ def _sync_raw(home: Path, archive: Path, conv: str, report: SyncReport) -> None:
     """Copy ``conversations/<id>.pb`` to ``raw/<id>.pb`` when the archive has no step log of ``conv``.
 
     The copy gets the source's modification time: the reader shows it as the
-    conversation's time when no summary row gives one.
+    conversation's time when no summary row gives one. A ``.pb`` holds the
+    whole conversation, so the old bytes go to ``.sync/raw/<id>.rev-<n>.pb``
+    before a changed source replaces them (principle 2).
     """
     try:
         os.stat(fs_path(archive / TRANSCRIPTS_DIR / f"{conv}.jsonl"))
@@ -253,7 +257,7 @@ def _sync_raw(home: Path, archive: Path, conv: str, report: SyncReport) -> None:
         _count(report, "skipped_links")
         return
     dest = archive / RAW_DIR / f"{conv}{RAW_SUFFIX}"
-    sync_small_file(report, source_path=source, dest_path=dest)
+    sync_small_file(report, source_path=source, dest_path=dest, side_dir=archive / SIDE_DIR / RAW_DIR)
     try:
         src, copy = os.stat(fs_path(source)), os.stat(fs_path(dest))
         if copy.st_mtime_ns != src.st_mtime_ns and copy.st_size == src.st_size:

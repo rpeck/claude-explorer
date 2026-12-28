@@ -428,11 +428,47 @@ def sync_stream(
             report.warn(f"cannot write the archive copy of {stem}: {error_text(exc)}")
 
 
-def sync_small_file(report: SyncReport, *, source_path: Path, dest_path: Path) -> None:
+def add_revision(dest: Path, side: Path, data: bytes) -> bool:
+    """Write ``data`` as the next ``<stem>.rev-<n><suffix>`` in ``side`` (a ``.json`` or a ``.pb``);
+    False when a revision holds it already."""
+    stem, suffix = dest.name[:-len(dest.suffix)], dest.suffix
+    fs_path(side).mkdir(parents=True, exist_ok=True)
+    taken = []
+    for n in os.listdir(fs_path(side)):
+        m = re.fullmatch(rf"\.rev-([0-9]+){re.escape(suffix)}", n[len(stem):]) if n.startswith(stem) else None
+        if m is None:
+            continue
+        taken.append(int(m.group(1)))
+        with contextlib.suppress(OSError):
+            if fs_path(side / n).read_bytes() == data:
+                return False
+    atomic_write_bytes(fs_path(side / f"{stem}.rev-{max(taken, default=0) + 1}{suffix}"), data)
+    return True
+
+
+def replace_whole(dest: Path, side: Path, data: bytes, old: bytes | None) -> bool:
+    """Write ``data`` to ``dest``; the old bytes first go to a revision (S5, B4). True when one was kept.
+
+    The one helper of the bundle import, the pull, and the Antigravity raw
+    copy: a whole-file copy (a ``.json``, or an Antigravity ``.pb``) is never
+    replaced without its old bytes in ``<side>/<stem>.rev-<n><suffix>``.
+    """
+    kept = False
+    if old is not None:
+        add_revision(dest, side, old)
+        kept = True
+    fs_path(dest.parent).mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(fs_path(dest), data)
+    return kept
+
+
+def sync_small_file(report: SyncReport, *, source_path: Path, dest_path: Path,
+                    side_dir: Path | None = None) -> None:
     """Copy a small JSON side file (a sidecar) when its bytes differ.
 
     Such a file changes in place (a new title), so the newest bytes replace
-    the copy. A source that is gone or empty leaves the copy as it is.
+    the copy. A source that is gone or empty leaves the copy as it is. With
+    ``side_dir``, the old bytes first go to a revision there (``add_revision``).
     """
     try:
         data = fs_path(source_path).read_bytes()
@@ -441,11 +477,14 @@ def sync_small_file(report: SyncReport, *, source_path: Path, dest_path: Path) -
     if not data:
         return
     try:
-        if fs_path(dest_path).read_bytes() == data:
-            return
+        old: bytes | None = fs_path(dest_path).read_bytes()
     except OSError:
-        pass
+        old = None
+    if old == data:
+        return
     try:
+        if side_dir is not None and old is not None:
+            add_revision(dest_path, side_dir, old)
         fs_path(dest_path.parent).mkdir(parents=True, exist_ok=True)
         atomic_write_bytes(fs_path(dest_path), data)
     except OSError as exc:
@@ -851,6 +890,8 @@ __all__ = [
     "live_first",
     "run_locked_pass",
     "sync_machine_tree",
+    "add_revision",
+    "replace_whole",
     "sync_small_file",
     "sync_stream",
     "sync_tree",

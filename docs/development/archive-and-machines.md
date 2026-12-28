@@ -44,8 +44,10 @@ practice:
   - Antigravity's `raw/<id>.pb` (an older IDE's conversation, G6b) is a
     whole binary file, like a `.json`: the newest bytes replace the
     receiving copy, and the old bytes first go to
-    `.sync/raw/<id>.rev-<n>.pb` (`_replace_whole` and `_add_revision`,
-    by suffix). Its signed entry carries `mtime_ns`, so the receiver shows
+    `.sync/raw/<id>.rev-<n>.pb` (`replace_whole` and `add_revision` in
+    `backend/archive_sync.py`, by suffix). This machine's own copier
+    (`_sync_raw`, G8c) keeps its old bytes the same way, through
+    `sync_small_file(side_dir=<home_key>/.sync/raw)`; `.sync/` never leaves. Its signed entry carries `mtime_ns`, so the receiver shows
     the sender's time. `MAX_RAW_BYTES` (128 MiB) caps it. A bigger one is
     skipped with a warning at the export, the import (`_drop_big_raw`),
     and the pull, and never refuses a bundle.

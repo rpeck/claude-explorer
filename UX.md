@@ -784,7 +784,8 @@ the same labels.
 versions of the Antigravity IDE keep a conversation only as a
 `conversations/<id>.pb` file, sometimes encrypted, with no step log.
 Explorer keeps a copy of that file in the archive (`raw/<id>.pb`) and
-never deletes it.
+never deletes it. When the file changes, the old copy stays as
+`.sync/raw/<id>.rev-<n>.pb`, which never leaves this machine.
 
 - The list shows the conversation as a row. Its title is the summary's
   title, else the summary's preview, else "Antigravity conversation <first
