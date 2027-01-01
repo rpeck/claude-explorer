@@ -8,7 +8,10 @@ evidence that :func:`conversation_links` reads at load time:
 * ``ag_spawned``: the children that this conversation's ``invoke_subagent``
   results name (``child_conversation_id``, set by the transcript reader);
 * ``ag_sidecar_children``: the archived ``subagents/<id>/<child>.json``;
-* ``ag_summary_parent``: the summary row's ``parent_conversation_id``.
+* ``ag_summary_parent``: the summary row's ``parent_conversation_id``;
+* ``ag_sent_to`` and ``ag_heard_from``: the conversations that this one sent a
+  ``send_message`` to, and the ones whose message it received. A child that
+  reported to its parent has the outcome "completed" (G7a).
 
 Messages (#91): a ``send_message`` call, and the task of an ``invoke_subagent``
 call, reach the receiver as a ``SYSTEM_MESSAGE`` step and as an archived
@@ -169,6 +172,8 @@ def _link_messages(conv: dict[str, Any], conv_id: str, sidecars: list[dict[str, 
         if sender and body and s.get("recipient") == conv_id:
             files.setdefault(peer_key(sender, conv_id, body), s)
     seen: set[str] = set()
+    sent: set[str] = set()
+    heard: set[str] = set()
     messages = conv["chat_messages"]
     for m in messages:
         match = _MESSAGE_RE.search(m.get("text") or "") if m.get("notice_kind") == SYSTEM_MESSAGE_KIND else None
@@ -180,6 +185,7 @@ def _link_messages(conv: dict[str, Any], conv_id: str, sidecars: list[dict[str, 
             # A notice from the system (sender "system", or hideFromUser) stays a folded row.
             if _id(sender) and sender != conv_id and not (side or {}).get("hideFromUser"):
                 _received(m, key, body, _sender_name(side, sender))
+                heard.add(sender)
         for b in m.get("content") or []:
             inp = b.get("input") if b.get("type") == "tool_use" and isinstance(b.get("input"), dict) else None
             if inp is None:
@@ -192,6 +198,8 @@ def _link_messages(conv: dict[str, Any], conv_id: str, sidecars: list[dict[str, 
                 continue
             if to and text and to != conv_id:
                 b["peer_ref"] = new_ref("sent", to, msg_id=peer_key(conv_id, to, text))
+                if b.get("name") == SEND_TOOL:
+                    sent.add(to)
 
     extra = []
     for key, s in files.items():
@@ -207,7 +215,9 @@ def _link_messages(conv: dict[str, Any], conv_id: str, sidecars: list[dict[str, 
             m["notice_kind"] = SYSTEM_MESSAGE_KIND
         else:
             _received(m, key, body, _sender_name(s, s["sender"]))
+            heard.add(s["sender"])
         extra.append(m)
+    conv["ag_sent_to"], conv["ag_heard_from"] = sorted(sent), sorted(heard)
     if not extra:
         return
     for m in sorted(extra, key=lambda x: x["created_at"]):
@@ -328,8 +338,10 @@ def build_antigravity_graph(adapter: AntigravityAdapter, uuid: str) -> SubagentG
         )
         if call:
             node.tool_use_id, node.link_quality = call["tool_use_id"], "exact"
-            # The result says only that the child started; no file says when it ends.
-            node.invocations = [Invocation(tool_use_id=call["tool_use_id"], kind="spawn", outcome="launched")]
+            # No file says when a child ends; a report to its parent shows that it did its task.
+            reported = caller in (row.get("ag_sent_to") or ()) or u in (rows[caller].get("ag_heard_from") or ())
+            node.invocations = [Invocation(tool_use_id=call["tool_use_id"], kind="spawn",
+                                           outcome="completed" if reported else "launched")]
         nodes.append(node)
         edges.append(SubagentEdge(kind="spawned", source=caller, target=u, tool_use_id=node.tool_use_id,
                                   message_uuid=call["message_uuid"] if call else None))

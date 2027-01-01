@@ -7,7 +7,7 @@ shared private-copy reader: ``sqlite3.connect`` never gets a path in a home.
 
 The layout (``build_report(homes)``), fixed by the orchestrator on 2026-12-18::
 
-    {"report_version": 3,
+    {"report_version": 4,
      "homes": [                                  # in the order of the homes given
        {"index": 0,                              # never the path
         "state": "found" | "missing",            # a path that is a file is missing
@@ -21,9 +21,11 @@ The layout (``build_report(homes)``), fixed by the orchestrator on 2026-12-18::
         "tools": {...},
         "subagent_files": int,                   # subagents/*.json
         "message_files": int,                    # messages/*.json, read.json too
-        "summary_rows": R}]}                     # version 2 (G2)
+        "summary_rows": R,                       # version 2 (G2)
+        "chunks": C}]}                           # version 4 (G7a)
 
     S = {"files", "unreadable", "lines", "damaged_lines", "no_final_newline", "truncated_lines"}
+    C = {"conversations", "more_than_one_chunk", "more_lines_than_whole_log", "no_whole_log"}  # logs/chunks/
     R = {"own_home": int,           # rows that read_summaries keeps (A5)
          "other_homes": int,        # rows with another home's app_data_dir
          "without_brain": int,      # own rows with no brain/<id>/ folder
@@ -98,6 +100,8 @@ COUNTERS = {
 V2_KEY = "summary_rows"
 #: Version 3 (G8b): conversations/*.pb files with no transcript in brain/.
 V3_KEY = "raw_only_conversations"
+#: Version 4 (G7a): the chunk copies of the step log (agy 1.6).
+V4_KEY = "chunks"
 R_KEYS = ("own_home", "other_homes", "without_brain", "brain_without_row", "with_parent", "fell_back")
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}")
 
@@ -131,7 +135,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 def v1(home: dict[str, Any]) -> dict[str, Any]:
     """The version-1 part of a home's report (G0's keys)."""
-    return {k: v for k, v in home.items() if k not in (V2_KEY, V3_KEY)}
+    return {k: v for k, v in home.items() if k not in (V2_KEY, V3_KEY, V4_KEY)}
 
 
 def r_counts(own: int, other: int, no_brain: int, brain_only: int, parents: int, fell_back: bool) -> dict[str, Any]:
@@ -266,13 +270,13 @@ def test_the_oracle_counts_the_cases_of_the_fake(env: SimpleNamespace) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_report_version_is_3_and_the_homes_keep_their_order(env: SimpleNamespace) -> None:
+def test_report_version_is_4_and_the_homes_keep_their_order(env: SimpleNamespace) -> None:
     from cli.antigravity_report import REPORT_VERSION
 
     report = build(env.homes)
     assert set(report) == {"report_version", "homes"}
-    assert REPORT_VERSION == 3
-    assert report["report_version"] == 3
+    assert REPORT_VERSION == 4
+    assert report["report_version"] == 4
     assert [(h["index"], h["state"]) for h in report["homes"]] == [(0, "found"), (1, "found"), (2, "missing")]
 
 
@@ -475,7 +479,7 @@ def test_the_report_gives_sqlite3_connect_no_path_in_a_home(env: SimpleNamespace
 def test_v2_counts_the_summary_rows_of_each_home(env: SimpleNamespace) -> None:
     homes = build(env.homes)["homes"]
     for home in homes:
-        assert set(home) == set(zero_home(0)) | {V2_KEY, V3_KEY}
+        assert set(home) == set(zero_home(0)) | {V2_KEY, V3_KEY, V4_KEY}
     # CLI: ten own rows; SUMMARY_ONLY has no brain/ folder, CLEANED has no row, CHILD has a parent.
     assert homes[0][V2_KEY] == r_counts(10, 0, 1, 1, 1, False)
     # Desktop: four own rows, and the CLI's ten rows that its database lists too.

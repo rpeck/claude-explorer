@@ -28,6 +28,7 @@ _NAMESPACE = uuid_mod.uuid5(uuid_mod.NAMESPACE_URL, "https://github.com/rpeck/cl
 KNOWN_STEP_TYPES = frozenset({"USER_INPUT", "PLANNER_RESPONSE", "SYSTEM_MESSAGE", "GENERIC", "CHECKPOINT"})
 KNOWN_TOOLS = frozenset({
     "run_command", "write_file", "read_file", "call_mcp_tool", "ask_question", "invoke_subagent", "send_message",
+    "manage_subagents",  # agy 1.6 (G9): a plain tool block; its arguments are not recorded
 })
 _TURN_SOURCES = {"USER_EXPLICIT", "MODEL"}
 # The folded notice kind that the viewer, the exports, and MCP already know.

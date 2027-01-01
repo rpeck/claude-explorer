@@ -3248,11 +3248,21 @@ def _cowork_sidecar_mtime(path: Path, source: str) -> float | None:
     Antigravity (issue #170): the conversation file is the summary snapshot
     ``conversations/<id>.json``, and its step log ``transcripts/<id>.jsonl``
     grows without a change of the snapshot, so the step log is its sidecar.
+    Its ``subagents/<id>`` and ``messages/<id>`` folders count too (G7a): a
+    message that only a sidecar holds changes no step log. The value is the
+    sum of their mtimes, so a change of any one of them changes it.
     """
     if source == "ANTIGRAVITY":
+        from .antigravity.subagents import sidecar_dirs
         from .sources.antigravity import transcript_of
 
-        sidecar = transcript_of(path)
+        stamps = []
+        for p in (transcript_of(path), *sidecar_dirs(path.parent.parent, path.stem)):
+            try:
+                stamps.append(fs_path(p).stat().st_mtime)
+            except OSError:
+                continue
+        return sum(stamps) if stamps else None
     elif source == "CLAUDE_COWORK":
         sidecar = path.parent.with_suffix(".json")
     else:

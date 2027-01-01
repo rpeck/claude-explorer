@@ -29,10 +29,12 @@ from backend import long_paths
 from backend.antigravity.copier import (
     CONVERSATIONS_DIR,
     ID_RE,
+    MESSAGES_DIR,
     RAW_DIR,
     RAW_SUFFIX,
     SHORT_TRANSCRIPT,
     SNAPSHOT_VERSION,
+    SUBAGENTS_DIR,
     TRANSCRIPTS_DIR,
     sync_home,
 )
@@ -94,6 +96,13 @@ UNREADABLE = "Explorer cannot read this conversation's format. Its file is kept 
 _HOME_DIR_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _REV_RE = re.compile(r"\.rev-([0-9]+)\.jsonl")
 _MENTION_RE = re.compile(r"@\[([^\]\n]+)\]")
+#: The archive folders that ``tree_token`` stamps, and the names in them that ``_row_key`` reads.
+_STAMPED = (
+    (CONVERSATIONS_DIR, re.compile(ID_RE.pattern + r"\.json")),
+    (TRANSCRIPTS_DIR, re.compile(ID_RE.pattern + r"\.jsonl")),
+    (SUBAGENTS_DIR, ID_RE),
+    (MESSAGES_DIR, ID_RE),
+)
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
@@ -198,6 +207,14 @@ def _row_key(snapshot_path: Path) -> tuple[Any, ...]:
     (the copier replaces a sidecar with a rename, so its folder's stamp changes)."""
     folders = sidecar_dirs(snapshot_path.parent.parent, snapshot_path.stem)
     return (_stat_key(snapshot_path), _stat_key(transcript_of(snapshot_path)), *map(_stat_key, folders))
+
+
+def _row_key_from(stamps: dict[tuple[str, str, str], tuple[int, int]], snapshot_path: Path) -> tuple[Any, ...]:
+    """``_row_key`` from the stamps of one directory scan (``AntigravityAdapter._stamps``)."""
+    home, conv = str(snapshot_path.parent.parent), snapshot_path.stem
+    return (stamps.get((home, CONVERSATIONS_DIR, snapshot_path.name)),
+            stamps.get((home, TRANSCRIPTS_DIR, f"{conv}.jsonl")),
+            stamps.get((home, SUBAGENTS_DIR, conv)), stamps.get((home, MESSAGES_DIR, conv)))
 
 
 def _revisions(snapshot_path: Path) -> list[Path]:
@@ -319,6 +336,8 @@ class AntigravityAdapter:
         summary time, then the longest step log; a tie goes to the first home.
         """
         copies = [p for p in paths if _snapshot(p) is not None]
+        if len(copies) == 1:
+            return copies[0]  # one copy: nothing to rank (G7a: it saves stats and path work per row)
         mine = [p for p in copies if self._is_mine(p.parent.parent)]
 
         def rank(p: Path) -> tuple[str, int]:
@@ -347,8 +366,31 @@ class AntigravityAdapter:
         return f"{fs_path(path).stat().st_mtime_ns};{_row_key(path)};{[p.name for p in _revisions(path)]};{self.tree_token()}"
 
     def tree_token(self) -> str:
-        """Changes when the row of any conversation can change: the key of the subagent graph cache."""
-        return hashlib.sha256(repr([(str(p), _row_key(p)) for p in self._snapshot_files()]).encode()).hexdigest()
+        """Changes when the row of any conversation can change: the key of the subagent graph cache.
+
+        It stamps what ``_row_key`` stamps for every conversation: the snapshots, the transcript
+        copies, and the sidecar folders. One ``scandir`` per archive folder stats only the entries
+        that exist (G7a: four ``Path`` stats per conversation took 62 ms for 2,000 conversations).
+        """
+        return hashlib.sha256(repr(sorted(self._stamps().items())).encode()).hexdigest()
+
+    def _stamps(self) -> dict[tuple[str, str, str], tuple[int, int]]:
+        """``(home_dir, folder, name) -> (mtime_ns, size)`` of every entry that ``_row_key`` reads."""
+        out: dict[tuple[str, str, str], tuple[int, int]] = {}
+        for home_dir in self._home_dirs():
+            for folder, name_re in _STAMPED:
+                try:
+                    with os.scandir(fs_path(home_dir / folder)) as it:
+                        entries = [e for e in it if name_re.fullmatch(e.name)]
+                except OSError:
+                    continue
+                for entry in entries:
+                    try:
+                        st = entry.stat()
+                    except OSError:
+                        continue
+                    out[(str(home_dir), folder, entry.name)] = (st.st_mtime_ns, st.st_size)
+        return out
 
     def load(self, path: Path) -> dict[str, Any] | None:
         """The conversation dict of one snapshot; ``None`` when it has nothing to show (A6)."""
@@ -411,10 +453,10 @@ class AntigravityAdapter:
         )
         return conv
 
-    def _row(self, path: Path) -> dict[str, Any] | None:
+    def _row(self, path: Path, key: tuple[Any, ...]) -> dict[str, Any] | None:
         """The cached list row: it changes when the snapshot, the transcript copy, or a sidecar
-        folder changes (a new revision always rewrites the copy)."""
-        key = _row_key(path)
+        folder changes (a new revision always rewrites the copy). ``key`` is ``_row_key(path)``,
+        from one directory scan (``_row_key_from``)."""
         with _cache_lock:
             hit = _row_cache.get(path)
         if hit is not None and hit[0] == key:
@@ -431,11 +473,12 @@ class AntigravityAdapter:
 
     def list_rows(self, *, full_content: bool, include_phantom: bool) -> list[dict[str, Any]]:
         out = []
+        stamps = None if full_content else self._stamps()
         for path in self.discover():
-            if full_content:
+            if stamps is None:
                 row = self.load(path)
             else:
-                row = self._row(path)
+                row = self._row(path, _row_key_from(stamps, path))
                 row = dict(row) if row is not None else None  # callers must not change the cache
             if row is not None:
                 out.append(row)
