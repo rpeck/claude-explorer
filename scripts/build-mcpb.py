@@ -270,8 +270,8 @@ def _write_manifest(bundle_root: pathlib.Path, version: str) -> None:
         "display_name": "Claude Explorer (Conversation Archive)",
         "version": version,
         "description": (
-            "Search and read your saved Claude Desktop, Claude Code, and "
-            "Codex conversations from inside Claude."
+            "Search and read your saved Claude Desktop, Claude Code, Codex, "
+            "and Antigravity conversations from inside Claude."
         ),
         "long_description": (
             "Exposes the local conversation archive at "
