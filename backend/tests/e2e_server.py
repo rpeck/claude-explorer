@@ -4,7 +4,8 @@
     uv run python -m backend.tests.e2e_server --port 17173 --subagents   # generated subagent sessions
 
 ``frontend/playwright.config.ts`` starts both. Two layers keep the run off
-``~/.claude``, ``~/.codex``, ``~/.claude-explorer``, and Claude Desktop's folder:
+``~/.claude``, ``~/.codex``, ``~/.gemini`` (Antigravity), ``~/.claude-explorer``, and
+Claude Desktop's folder:
 
 1. The home folder is an empty one under ``frontend/node_modules/.cache``, so no
    real ``config.json``, bookmarks, credentials, or machine list applies.
@@ -43,7 +44,7 @@ def _real_homes() -> list[str]:
 
 
 def _forbidden_roots() -> list[str]:
-    names = (".claude", ".claude.json", ".codex", ".claude-explorer", ".claude-exporter")
+    names = (".claude", ".claude.json", ".codex", ".gemini", ".claude-explorer", ".claude-exporter")
     roots = [os.path.join(h, n) for h in _real_homes() for n in names]
     roots.append(str(platformdirs.user_data_path("Claude")))
     roots += [os.path.realpath(r) for r in roots]

@@ -29,6 +29,13 @@ What it produces (idempotent — re-run anytime to refresh):
         the home folder to the fixed key ``fixture000000`` and replaces the
         temp paths and the sync times with fixed values.
 
+  backend/tests/fixtures/desktop/antigravity/fixture-ag-{cli,desktop}/
+      • The Antigravity archive (issue #170) of a CLI home and a desktop
+        home that ``backend/tests/antigravity_fake.py`` builds. The real
+        copier (``AntigravityAdapter.archive_sync``) writes it; the script
+        keeps four conversations, renames each home folder to a fixed key,
+        and replaces the temp paths and the sync times with fixed values.
+
   backend/tests/fixtures/README.md
       • Describes each fixture's intent + searchable tokens so future
         contributors don't have to reverse-engineer the fixtures.
@@ -61,6 +68,13 @@ CC_ROOT = FIXTURES_ROOT / "claude"
 CODEX_FIXTURE_KEY = "fixture000000"
 CODEX_FIXTURE_HOME = "/home/fixture/.codex"
 CODEX_ROOT = DESKTOP_ROOT / "codex" / CODEX_FIXTURE_KEY
+
+# The Antigravity archive (issue #170) under the Desktop data_dir: one fixed key per home.
+AG_ROOT = DESKTOP_ROOT / "antigravity"
+AG_FIXTURE_ROOT = "/home/fixture/.gemini"
+AG_FIXTURE_KEYS = {"cli": "fixture-ag-cli", "desktop": "fixture-ag-desktop"}
+# The fake's days, moved before the other fixtures (2026-04-01), so the rows sort last.
+AG_DAYS = {"2026-12-17": "2026-03-17", "2026-12-18": "2026-03-18", "2026-12-10": "2026-03-10"}
 
 # Fixed test org. The UUID is derived from a deterministic namespace so
 # the value is stable across re-runs and matches the by-org/<UUID>/ path.
@@ -498,6 +512,78 @@ def build_codex_archive() -> int:
     return len(threads)
 
 
+def build_antigravity_archive() -> int:
+    """Copy a CLI home and a desktop home of the Antigravity fake into ``AG_ROOT``
+    with the real copier (issue #170), and keep four conversations of them.
+
+    Returns the number of conversation snapshots.
+    """
+    sys.path.insert(0, str(REPO_ROOT))
+    from unittest import mock
+
+    import orjson
+
+    from backend.antigravity.copier import CONVERSATIONS_DIR, TRANSCRIPTS_DIR
+    from backend.archive_sync import LOCK_FILE_NAME, SyncContext, home_key
+    from backend.sources.registry import get_adapter
+    from backend.store import ConversationStore
+    from backend.tests import antigravity_fake as fake
+
+    # A parent with a subagent (and its report), a canceled last turn, and a raw .pb.
+    keep = {fake.PARENT, fake.CHILD, fake.CANCELED, fake.RAW_WITH_ROW}
+
+    def moved_day(day: str, hms: str) -> datetime:
+        return datetime.fromisoformat(f"{AG_DAYS[day]}T{hms}+00:00")
+
+    fixed_ms = int(BASE_TS.timestamp() * 1000)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / ".gemini"
+        with mock.patch.object(fake, "_t", moved_day):
+            homes = {kind: fake.build_antigravity_home(root, kind) for kind in ("cli", "desktop")}
+            desktop = homes["desktop"]
+            fake.add_summary_rows(desktop, [fake.raw_row(fake.RAW_WITH_ROW, app_data_dir=desktop.name,
+                                                         title=fake.RAW_TITLE)])
+            fake.write_raw_conversation(desktop, fake.RAW_WITH_ROW)
+        # The step logs name the home (an invoke_subagent result): give it the fixed path.
+        for path in root.rglob("*.jsonl"):
+            path.write_bytes(path.read_bytes().replace(root.as_posix().encode(), AG_FIXTURE_ROOT.encode()))
+
+        data_dir = Path(tmp) / "data"
+        settings = SimpleNamespace(antigravity_homes=[str(h) for h in homes.values()])
+        report = get_adapter("ANTIGRAVITY", ConversationStore(data_dir=data_dir)).archive_sync(
+            SyncContext(settings=settings, reason="cli", lock_timeout_s=5))
+        if report is None or report.skipped_reason or not report.wrote_any or report.counts.get("errors"):
+            raise SystemExit(f"the Antigravity copy failed: {report}")
+
+        if AG_ROOT.exists():
+            shutil.rmtree(AG_ROOT)
+        AG_ROOT.mkdir(parents=True)
+        snapshots = 0
+        for kind, home in homes.items():
+            archive = data_dir / "antigravity" / home_key(home)
+            (archive / LOCK_FILE_NAME).unlink(missing_ok=True)
+            for entry in [p for d in sorted(archive.iterdir()) if d.is_dir() for p in sorted(d.iterdir())]:
+                if entry.name[:36] not in keep:
+                    if entry.is_dir():
+                        shutil.rmtree(entry)
+                    else:
+                        entry.unlink()
+            # Fixed values for everything that names the temp home or the clock.
+            for snap_path in sorted((archive / CONVERSATIONS_DIR).glob("*.json")):
+                snap = orjson.loads(snap_path.read_bytes())
+                snap["summary_seen_at"] = BASE_TS.isoformat() if snap.get("summary_seen_at") else None
+                snap_path.write_bytes(orjson.dumps(snap, option=orjson.OPT_INDENT_2) + b"\n")
+                snapshots += 1
+            for meta_path in sorted((archive / TRANSCRIPTS_DIR).glob("*.meta.json")):
+                meta = json.loads(meta_path.read_bytes())
+                rel = Path(meta["source_path"]).relative_to(root).as_posix()
+                meta.update(source_path=f"{AG_FIXTURE_ROOT}/{rel}", source_size=meta["copied_bytes"],
+                            source_mtime_ns=fixed_ms * 1_000_000, last_sync_ms=fixed_ms)
+                meta_path.write_bytes(json.dumps(meta, indent=2, ensure_ascii=False).encode("utf-8"))
+            shutil.move(str(archive), AG_ROOT / AG_FIXTURE_KEYS[kind])
+    return snapshots
+
+
 def write_readme() -> None:
     readme_path = FIXTURES_ROOT / "README.md"
     body = """# E2E test fixtures
@@ -537,6 +623,24 @@ legacy agent `agent-5a1e9ac.jsonl` (no meta file). Each word is in one place:
 (agent Code Mode script), `zqagentcompact` (agent compaction summary),
 `zqlegacyagent` (legacy agent reply). Used by `subagent-transcripts.spec.ts`.
 
+Antigravity (issue #170): `desktop/antigravity/` comes from the real copier,
+run on a CLI home and a desktop home of `backend/tests/antigravity_fake.py`.
+The script moves the fake's days to March 2026, so these rows sort below the
+others. It keeps four conversations, names the home folders `fixture-ag-cli`
+and `fixture-ag-desktop`, writes the home as `/home/fixture/.gemini`, and
+replaces the sync times with fixed values. In e2e,
+`CLAUDE_EXPLORER_ANTIGRAVITY_HOMES` points to a missing folder, so the copy
+never writes into these fixtures. The goldens leave this folder out.
+
+| Conversation | Home | Kind |
+|---|---|---|
+| `a6000000-…0105` `Start a subagent that counts the files here. …` | CLI | parent; starts `…0106`, gets its report |
+| `a6000000-…0106` `Seed Counter` | CLI | subagent of `…0105`; sends the report (`send_message`) |
+| `a6000000-…0202` `Apple Grafting History` | desktop | the last reply is canceled |
+| `a6000000-…0401` `Prune the pear trees` | desktop | only a raw `.pb` file (`kohlrabiquill` is only in it); Explorer cannot read it |
+
+Used by `antigravity.spec.ts`.
+
 ## Layout
 
 ```
@@ -552,6 +656,12 @@ backend/tests/fixtures/
 │           ├── home.json                           # home_path /home/fixture/.codex
 │           ├── rollouts/<stem>.jsonl               # + <stem>.meta.json
 │           └── threads/<thread_id>.json
+│   └── antigravity/
+│       └── fixture-ag-cli/, fixture-ag-desktop/        # fixed home keys
+│           ├── conversations/<id>.json             # the summary snapshot
+│           ├── transcripts/<id>.jsonl              # + <id>.meta.json
+│           ├── subagents/, messages/               # the sidecars
+│           └── raw/<id>.pb                         # a file Explorer cannot read
 │   └── cowork-remote/<org>/remote_<id>/audit.jsonl # remote Cowork task (hand-written, not generated)
 ├── cowork/local-agent-mode-sessions/<dep>/<org>/local_<uuid>/audit.jsonl  # local Cowork (hand-written)
 └── claude/
@@ -622,6 +732,9 @@ def main() -> int:
     # Codex archive
     codex_threads = build_codex_archive()
 
+    # Antigravity archive (issue #170)
+    ag_conversations = build_antigravity_archive()
+
     # README
     write_readme()
 
@@ -630,6 +743,7 @@ def main() -> int:
     print(f"Copied {cm_sessions} CC Code Mode recordings under {CC_ROOT / 'projects' / CC_CODE_MODE_PROJECT}")
     print(f"Wrote {sa_files} subagent fixture files under {CC_ROOT / 'projects' / SA_PROJECT}")
     print(f"Wrote {codex_threads} Codex threads under {CODEX_ROOT}")
+    print(f"Wrote {ag_conversations} Antigravity conversations under {AG_ROOT}")
     print(f"Wrote {FIXTURES_ROOT / 'README.md'}")
     return 0
 

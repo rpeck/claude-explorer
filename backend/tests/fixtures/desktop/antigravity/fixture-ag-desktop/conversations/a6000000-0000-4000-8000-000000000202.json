@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "conversation_id": "a6000000-0000-4000-8000-000000000202",
+  "home_name": "antigravity",
+  "source_file": "transcript_full.jsonl",
+  "summary": {
+    "conversation_id": "a6000000-0000-4000-8000-000000000202",
+    "title": "Apple Grafting History",
+    "preview": "Apple Grafting History",
+    "step_count": 2,
+    "last_modified_time": "2026-03-18 10:10:03.512000+00:00",
+    "status": "CASCADE_RUN_STATUS_IDLE",
+    "source": "",
+    "project_id": "outside-of-project",
+    "agent_name": "",
+    "parent_conversation_id": "",
+    "nesting_depth": 0,
+    "battle_id": "",
+    "winning_conversation_id": "",
+    "app_data_dir": "antigravity",
+    "workspaces": []
+  },
+  "summary_seen_at": "2026-04-01T10:00:00+00:00"
+}

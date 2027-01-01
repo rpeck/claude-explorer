@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "conversation_id": "a6000000-0000-4000-8000-000000000106",
+  "home_name": "antigravity-cli",
+  "source_file": "transcript_full.jsonl",
+  "summary": {
+    "conversation_id": "a6000000-0000-4000-8000-000000000106",
+    "title": "",
+    "preview": "",
+    "step_count": 6,
+    "last_modified_time": "2026-03-17 09:20:26.512000+00:00",
+    "status": "CASCADE_RUN_STATUS_IDLE",
+    "source": "",
+    "project_id": "default-cli-project",
+    "agent_name": "self",
+    "parent_conversation_id": "a6000000-0000-4000-8000-000000000105",
+    "nesting_depth": 1,
+    "battle_id": "",
+    "winning_conversation_id": "",
+    "app_data_dir": "antigravity-cli",
+    "workspaces": [
+      "/home/fixture/garden"
+    ]
+  },
+  "summary_seen_at": "2026-04-01T10:00:00+00:00"
+}
