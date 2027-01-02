@@ -134,6 +134,13 @@ def _stat_key(path: Path) -> tuple[int, int] | None:
     return (st.st_mtime_ns, st.st_size)
 
 
+def _dir_key(path: Path) -> tuple[int, int] | None:
+    """A folder's stamp: its time only. Windows gives a folder size 4096 from ``os.stat``
+    and 0 from ``os.scandir``, so the size would make ``_stamps`` and ``_row_key`` differ."""
+    key = _stat_key(path)
+    return None if key is None else (key[0], 0)
+
+
 @functools.lru_cache(maxsize=8)
 def _homes_by_key(homes: tuple[str, ...]) -> dict[str, str]:
     return {home_key(Path(h)): os.path.abspath(h) for h in homes}
@@ -206,7 +213,7 @@ def _row_key(snapshot_path: Path) -> tuple[Any, ...]:
     """The stamps that a row reads: the snapshot, the transcript copy, and the sidecar folders
     (the copier replaces a sidecar with a rename, so its folder's stamp changes)."""
     folders = sidecar_dirs(snapshot_path.parent.parent, snapshot_path.stem)
-    return (_stat_key(snapshot_path), _stat_key(transcript_of(snapshot_path)), *map(_stat_key, folders))
+    return (_stat_key(snapshot_path), _stat_key(transcript_of(snapshot_path)), *map(_dir_key, folders))
 
 
 def _row_key_from(stamps: dict[tuple[str, str, str], tuple[int, int]], snapshot_path: Path) -> tuple[Any, ...]:
@@ -389,7 +396,8 @@ class AntigravityAdapter:
                         st = entry.stat()
                     except OSError:
                         continue
-                    out[(str(home_dir), folder, entry.name)] = (st.st_mtime_ns, st.st_size)
+                    size = 0 if entry.is_dir() else st.st_size  # as _dir_key: a folder's size differs by API on Windows
+                    out[(str(home_dir), folder, entry.name)] = (st.st_mtime_ns, size)
         return out
 
     def load(self, path: Path) -> dict[str, Any] | None:
