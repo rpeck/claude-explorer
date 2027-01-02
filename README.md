@@ -1,6 +1,6 @@
 # Claude Explorer
 
-A local tool to browse, full-text search, and export your entire Claude conversation history — Claude Desktop, Claude Code, and Claude Cowork, plus your OpenAI Codex sessions, in one unified, searchable place — and to query it programmatically from Claude itself via a built-in MCP server. It also rescues conversations from accounts whose login email you've lost access to.
+A local tool to browse, full-text search, and export your entire Claude conversation history in one unified, searchable place: Claude Desktop, Claude Code, and Claude Cowork, plus your OpenAI Codex sessions and Google Antigravity conversations. Claude itself can query it through a built-in MCP server. It also rescues conversations from accounts whose login email you've lost access to.
 
 > **Disclaimer**: This is an independent, community-built project. It is not affiliated with, endorsed by, sponsored by, or supported by Anthropic, PBC. "Claude" and "Claude Code" are trademarks of Anthropic, PBC. This project consumes Anthropic's products as a user would — via the same APIs and on-disk file formats the official clients use — but nothing here represents an Anthropic-sanctioned interface, and the formats this project depends on may change without notice.
 
@@ -20,7 +20,7 @@ The Medium series *Unlocking Your Claude History* explains why this project exis
 
 ## Features
 
-- **Browse conversations** from all four sources in one unified list: Claude Desktop (fetched), Claude Code (read live from local disk), Claude Cowork (local sessions read live from disk; tasks that ran in Anthropic's cloud are fetched), and OpenAI Codex (copied from `~/.codex` into the archive; see [Codex sessions](#codex-sessions))
+- **Browse conversations** from all five sources in one unified list: Claude Desktop (fetched), Claude Code (read live from local disk), Claude Cowork (local sessions read live from disk; tasks that ran in Anthropic's cloud are fetched), OpenAI Codex (copied from `~/.codex` into the archive; see [Codex sessions](#codex-sessions)), and Google Antigravity (copied from `~/.gemini` into the archive; see [Antigravity conversations](#antigravity-conversations))
 - **Full-text search** across all messages with instant results — multi-word queries AND tokens (all words must appear in the same message, any order); wrap in `"double quotes"` to require an exact phrase. Both the title-search and full-text-search honor the sidebar's active scope (source dropdown, workspace, and any active filter), so what you can't see in the sidebar can't appear in search results either.
 - **Export** to Markdown or PDF
 - **Dark mode** with automatic system preference detection
@@ -29,7 +29,7 @@ The Medium series *Unlocking Your Claude History* explains why this project exis
 - **Bookmarks** (per-message): hover any message and click the star to save it; the **Bookmarks** tab in the right pane lists every saved message, with editable notes and Markdown export
 - **Command palette** (Cmd+K) for quick navigation
 - **Claude Code integration** with project grouping
-- **Subagents** (Claude Code, Codex, and Cowork): see which agent started which, as a tree or a graph, and open and search each agent's transcript (see [Subagents](#subagents))
+- **Subagents** (Claude Code, Codex, Cowork, and Antigravity): see which agent started which, as a tree or a graph, and open and search each agent's transcript (see [Subagents](#subagents))
 - **Messages between sessions:** each message links to the session on the other side, and the Activity page shows them all
 - **Tickets:** one page per GitHub, Linear, or Jira ticket lists every session that worked on it
 - **Two or more machines:** see the sessions of all your computers in one archive (see [Two or more machines](#two-or-more-machines))
@@ -338,9 +338,9 @@ If you'd rather hack on the project than install it, see [From source (for contr
 
 ## Subagents
 
-Claude Code, Codex, and Claude Cowork can give parts of a job to other agents. Each of these subagents writes its own transcript, and the answer that you need is often in one of them. Claude Explorer shows which agent did what, and opens each transcript like a session.
+Claude Code, Codex, Claude Cowork, and Antigravity can give parts of a job to other agents. Each of these subagents writes its own transcript, and the answer that you need is often in one of them. Claude Explorer shows which agent did what, and opens each transcript like a session.
 
-- **Find the sessions that used subagents.** In the list, a Claude Code or Codex session shows a robot icon with the number of its subagents. Click it to see them.
+- **Find the sessions that used subagents.** In the list, a Claude Code, Codex, or Antigravity session shows a robot icon with the number of its subagents. Click it to see them.
 - **See all agents of a session.** The **Subagents** tab of the Activity page shows them as a **Tree** or a **Graph**: which agent started which, what each one had to do, how many tool calls, how much time, and how many tokens it used, and how it ended. Click an agent to read its transcript.
 - **Go from a call to its agent, and back.** In a conversation, turn on **Show Tools**. The call shows the prompt and the result, and **Open agent** opens the transcript. On the agent's page, the links above the title take you back to the call.
 - **Look at many sessions at once.** On the Subagents tab, **This list** shows the sessions that the sidebar shows, with the filters that you set there.
@@ -368,6 +368,25 @@ Explorer does not write into a folder that iCloud Drive, Dropbox, OneDrive, or G
 - **What you see:** a banner at the top of the app. It names the provider and opens a consent dialog.
 - **While you decide:** Explorer shows what is already on disk. It does not fetch, copy, or index. New Claude Code images wait in a local folder, and move into the archive after you allow the writes.
 - **The detection is best effort.** It knows the usual folders of each provider. If it cannot decide, it treats the folder as synced.
+
+## Antigravity conversations
+
+Claude Explorer shows your Google Antigravity conversations under the **Antigravity** source: the conversations of the Antigravity CLI (`agy`) and of the desktop apps (Antigravity and Antigravity IDE). You can search them, export them, and ask the MCP tools about them, as for the other sources.
+
+- **Where it reads:** three Antigravity homes, in this order:
+  - `~/.gemini/antigravity-cli`: the CLI;
+  - `~/.gemini/antigravity`: the desktop apps, on macOS and Linux;
+  - `~/.gemini/antigravity-ide`: older versions of Antigravity IDE.
+- **Other folders:** set `antigravity_homes` in `~/.claude-explorer/config.json` to a list of paths, or set `CLAUDE_EXPLORER_ANTIGRAVITY_HOMES` (paths separated by `:`, or by `;` on Windows). The variable wins over `config.json`. The watcher has no shell environment, so put custom homes in `config.json`. Keep the folder name of each home, for example `antigravity-cli`: Explorer uses it to find the conversations of that home in Antigravity's summary database. A missing home is not an error.
+- **It keeps a copy.** The watcher, **Refresh**, `claude-explorer fetch`, and each MCP tool call copy every conversation into `~/.claude-explorer/conversations/antigravity/`. If Antigravity deletes a conversation, for example with `agy conversations clean`, the conversation stays in Explorer.
+- **It never changes Antigravity files.** Explorer only reads the homes. It never creates a folder there, and it never starts Antigravity. It reads Antigravity's summary database from a private copy, so SQLite never opens a file in a home. If Antigravity is not installed, nothing happens.
+- **Each row names its interface.** The badge says "Antigravity CLI" for a conversation from the CLI home, and "Antigravity desktop" for a conversation from the desktop home. The files do not say which desktop app made a conversation. The header **Details** show the conversation ID, the Antigravity home, and the interface, each with a copy button.
+- **On Windows, every conversation says "Antigravity CLI".** There, the CLI and both desktop apps write into `%USERPROFILE%\.gemini\antigravity-cli`, and the files give no way to tell them apart.
+- **Subagents and messages.** An `invoke_subagent` call starts a conversation of its own. It shows under the conversation that started it, with the badge, the Subagents tab, and the links of [Subagents](#subagents). A message from one conversation to another links both ends.
+- **Conversations that Explorer cannot read.** Community reports say that older versions of Antigravity IDE keep a conversation only as a `.pb` file, in a format that Explorer does not read. Explorer shows the conversation as a row with a notice, and keeps a copy of the file.
+- **Check what Explorer sees:** `claude-explorer antigravity-report` prints counts for each home: the conversation folders and files, the lines of the step logs, the step types, the tool names, and the summary rows. It prints no message text, path, title, or id, so you can paste it into a public issue. Add `--json` for JSON.
+
+Details: [docs/development/antigravity.md](./docs/development/antigravity.md).
 
 ## Two or more machines
 
@@ -413,9 +432,11 @@ Two non-obvious things to know up front:
 
 - **The extension is read-only for your conversations.** It reads
   what's already in `~/.claude-explorer/conversations/`. It only adds
-  copies: new Codex sessions (see [Codex sessions](#codex-sessions)), and
-  the images of the Claude Code sessions that it reads. It never deletes
-  a conversation.
+  copies: new Codex sessions (see [Codex sessions](#codex-sessions)), new
+  Antigravity conversations (see
+  [Antigravity conversations](#antigravity-conversations)), and the
+  images of the Claude Code sessions that it reads. It never deletes a
+  conversation.
 - **The extension does not download your Claude Desktop conversations.**
   Install the app with the [Quick Start](#quick-start), start it, and
   click **Refresh** once. The extension then reads what the app

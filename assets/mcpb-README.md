@@ -1,8 +1,8 @@
 # Claude Explorer (Conversation Archive)
 
-Search and read your saved conversation history (Claude and Codex)
-from inside Claude: Claude Desktop, Claude Code, Cowork, and OpenAI Codex
-sessions.
+Search and read your saved conversation history (Claude, Codex, and
+Antigravity) from inside Claude: Claude Desktop, Claude Code, Cowork,
+OpenAI Codex, and Google Antigravity sessions.
 
 This extension exposes the local conversation archive at
 `~/.claude-explorer/conversations/` as 5 MCP tools that Claude can call
@@ -27,6 +27,12 @@ It only adds copies:
   Codex home (`CODEX_HOME`, else `~/.codex`) into
   `~/.claude-explorer/conversations/codex/`. It never writes into the Codex
   home.
+- **Antigravity conversations:** before a tool call, it copies new
+  conversations from the Antigravity homes (`~/.gemini/antigravity-cli`,
+  `~/.gemini/antigravity`, and `~/.gemini/antigravity-ide`, or
+  `antigravity_homes` in `~/.claude-explorer/config.json`) into
+  `~/.claude-explorer/conversations/antigravity/`. It never writes into an
+  Antigravity home.
 - **Images:** when it reads a Claude Code session, it copies the session's
   images into `~/.claude-explorer/cc-images/`, because Claude Code deletes
   them after some time.

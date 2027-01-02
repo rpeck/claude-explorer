@@ -780,9 +780,11 @@ rows that Claude Code wrote (§17), labelled "System message" or
 "Checkpoint". Click the label to open its text. The exports and MCP use
 the same labels.
 
-**Antigravity conversations that Explorer cannot read (#170).** Older
-versions of the Antigravity IDE keep a conversation only as a
-`conversations/<id>.pb` file, sometimes encrypted, with no step log.
+**Antigravity conversations that Explorer cannot read (#170).** Community
+reports say that older versions of the Antigravity IDE keep a conversation
+only as a `conversations/<id>.pb` file, sometimes encrypted, with no step
+log. No recording showed one. Explorer handles any `.pb` file in a home
+whose conversation has no step log this way.
 Explorer keeps a copy of that file in the archive (`raw/<id>.pb`) and
 never deletes it. When the file changes, the old copy stays as
 `.sync/raw/<id>.rev-<n>.pb`, which never leaves this machine.
@@ -2117,6 +2119,13 @@ says which agent wrote it.
 - **Antigravity (#170):** the badge and the row tooltip add the
   interface from `source_interface`: "Antigravity CLI" or
   "Antigravity desktop". With no value, they say "Antigravity".
+  - The interface comes from the home's folder name: `antigravity-cli`
+    gives "CLI"; `antigravity` and `antigravity-ide` give "desktop". A
+    custom home with another folder name gives no value.
+  - **On Windows, a desktop conversation says "Antigravity CLI".** There,
+    the CLI and both desktop apps (Antigravity and Antigravity IDE) write
+    into `%USERPROFILE%\.gemini\antigravity-cli`. The files give no way to
+    tell them apart, so Explorer does not guess (#170 G9).
 - **The source filter** lists "All Agents", then every source of the
   registry, in registry order, each with its icon: "Claude Desktop",
   "Claude Code", "Claude Cowork", "Codex", and "Antigravity". No

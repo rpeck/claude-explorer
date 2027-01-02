@@ -17,7 +17,7 @@ Two rules from the user (2026-11-14). They apply to every source (Desktop, Claud
 
 ## Required reading by task
 
-Read the matching reference before changing a subsystem, including when adding a new caller or route. These references preserve the implementation contracts and exceptions.
+Read the matching reference before changing a subsystem, also for a new caller or route.
 
 | Task | Required reference |
 |---|---|
@@ -30,6 +30,7 @@ Read the matching reference before changing a subsystem, including when adding a
 | Config loading, writer routes, host/Origin protection, CORS | [Configuration and request security](./docs/development/config-and-security.md) |
 | Archive copy, other machines, cloud-sync gate, Windows long paths | [Archive and machine contracts](./docs/development/archive-and-machines.md) |
 | Subagents (#46) | [Subagent contracts](./docs/development/subagents.md) |
+| Antigravity (#170) | [Antigravity contracts](./docs/development/antigravity.md) |
 | Static analysis, security hooks, public pushes | [Pre-push checks and tooling](./docs/development/pre-push.md), [SECURITY.md](./SECURITY.md) |
 | User-reported performance | The three rules below and [testing/backend-contracts.md](./testing/backend-contracts.md) §5.14 |
 
