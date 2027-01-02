@@ -349,7 +349,7 @@ Claude Code, Codex, Claude Cowork, and Antigravity can give parts of a job to ot
 - **Claude Code's own runs.** Claude Code compacts a long conversation in a run of its own. The Subagents tab shows these under **Internal runs**. Search and the MCP tools leave them out. To include them, open **Settings**, and turn on **Include internal runs in search and MCP**.
 - **Claude Explorer keeps them.** It copies the subagent transcripts into your archive too, so they stay when Claude Code deletes its files.
 
-Claude Explorer reads what is on disk. It does not watch an agent while it works. When the files do not say how an agent ended, it shows "launched; completion not observed". Claude Desktop chats have no subagents.
+Claude Explorer reads what is on disk. It does not watch an agent while it works. When the files do not say how an agent ended, it shows "launched; completion not observed". An Antigravity subagent that sent its report back to the conversation that started it shows "completed". Claude Desktop chats have no subagents.
 
 ## Codex sessions
 
@@ -384,7 +384,7 @@ Claude Explorer shows your Google Antigravity conversations under the **Antigrav
 - **On Windows, every conversation says "Antigravity CLI".** There, the CLI and both desktop apps write into `%USERPROFILE%\.gemini\antigravity-cli`, and the files give no way to tell them apart.
 - **Subagents and messages.** An `invoke_subagent` call starts a conversation of its own. It shows under the conversation that started it, with the badge, the Subagents tab, and the links of [Subagents](#subagents). A message from one conversation to another links both ends.
 - **Conversations that Explorer cannot read.** Community reports say that older versions of Antigravity IDE keep a conversation only as a `.pb` file, in a format that Explorer does not read. Explorer shows the conversation as a row with a notice, and keeps a copy of the file.
-- **Check what Explorer sees:** `claude-explorer antigravity-report` prints counts for each home: the conversation folders and files, the lines of the step logs, the step types, the tool names, and the summary rows. It prints no message text, path, title, or id, so you can paste it into a public issue. Add `--json` for JSON.
+- **Check what Explorer sees:** `claude-explorer antigravity-report` prints counts for each home: the conversation folders and files, the lines of the step logs and of their chunk copies, the step types, the tool names, and the summary rows. It prints no message text, path, title, or id, so you can paste it into a public issue. Add `--json` for JSON.
 
 Details: [docs/development/antigravity.md](./docs/development/antigravity.md).
 
