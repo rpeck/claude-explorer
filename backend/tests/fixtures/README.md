@@ -35,6 +35,24 @@ legacy agent `agent-5a1e9ac.jsonl` (no meta file). Each word is in one place:
 (agent Code Mode script), `zqagentcompact` (agent compaction summary),
 `zqlegacyagent` (legacy agent reply). Used by `subagent-transcripts.spec.ts`.
 
+Antigravity (issue #170): `desktop/antigravity/` comes from the real copier,
+run on a CLI home and a desktop home of `backend/tests/antigravity_fake.py`.
+The script moves the fake's days to March 2026, so these rows sort below the
+others. It keeps four conversations, names the home folders `fixture-ag-cli`
+and `fixture-ag-desktop`, writes the home as `/home/fixture/.gemini`, and
+replaces the sync times with fixed values. In e2e,
+`CLAUDE_EXPLORER_ANTIGRAVITY_HOMES` points to a missing folder, so the copy
+never writes into these fixtures. The goldens leave this folder out.
+
+| Conversation | Home | Kind |
+|---|---|---|
+| `a6000000-…0105` `Start a subagent that counts the files here. …` | CLI | parent; starts `…0106`, gets its report |
+| `a6000000-…0106` `Seed Counter` | CLI | subagent of `…0105`; sends the report (`send_message`) |
+| `a6000000-…0202` `Apple Grafting History` | desktop | the last reply is canceled |
+| `a6000000-…0401` `Prune the pear trees` | desktop | only a raw `.pb` file (`kohlrabiquill` is only in it); Explorer cannot read it |
+
+Used by `antigravity.spec.ts`.
+
 ## Layout
 
 ```
@@ -50,6 +68,12 @@ backend/tests/fixtures/
 │           ├── home.json                           # home_path /home/fixture/.codex
 │           ├── rollouts/<stem>.jsonl               # + <stem>.meta.json
 │           └── threads/<thread_id>.json
+│   └── antigravity/
+│       └── fixture-ag-cli/, fixture-ag-desktop/        # fixed home keys
+│           ├── conversations/<id>.json             # the summary snapshot
+│           ├── transcripts/<id>.jsonl              # + <id>.meta.json
+│           ├── subagents/, messages/               # the sidecars
+│           └── raw/<id>.pb                         # a file Explorer cannot read
 │   └── cowork-remote/<org>/remote_<id>/audit.jsonl # remote Cowork task (hand-written, not generated)
 ├── cowork/local-agent-mode-sessions/<dep>/<org>/local_<uuid>/audit.jsonl  # local Cowork (hand-written)
 └── claude/

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "conversation_id": "a6000000-0000-4000-8000-000000000401",
+  "home_name": "antigravity",
+  "source_file": null,
+  "summary": {
+    "conversation_id": "a6000000-0000-4000-8000-000000000401",
+    "title": "Prune the pear trees",
+    "preview": "",
+    "step_count": 2,
+    "last_modified_time": "2026-03-10 08:00:08.512000+00:00",
+    "status": "CASCADE_RUN_STATUS_IDLE",
+    "source": "",
+    "project_id": "outside-of-project",
+    "agent_name": "",
+    "parent_conversation_id": "",
+    "nesting_depth": 0,
+    "battle_id": "",
+    "winning_conversation_id": "",
+    "app_data_dir": "antigravity",
+    "workspaces": []
+  },
+  "summary_seen_at": "2026-04-01T10:00:00+00:00",
+  "raw_file": "a6000000-0000-4000-8000-000000000401.pb"
+}

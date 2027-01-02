@@ -1,0 +1,11 @@
+{
+  "conversation_id": "a6000000-0000-4000-8000-000000000202",
+  "source_file": "transcript_full.jsonl",
+  "version": 1,
+  "stem": "a6000000-0000-4000-8000-000000000202",
+  "copied_bytes": 867,
+  "source_path": "/home/fixture/.gemini/antigravity/brain/a6000000-0000-4000-8000-000000000202/.system_generated/logs/transcript_full.jsonl",
+  "source_size": 867,
+  "source_mtime_ns": 1775037600000000000,
+  "last_sync_ms": 1775037600000
+}
