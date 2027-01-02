@@ -238,7 +238,7 @@ def test_the_report_counts_the_raw_only_conversations_and_names_none(ide: Path, 
     cli = af.build_antigravity_home(tmp_path / "gemini", "cli")
     af.write_raw_conversation(cli, af.PLAIN)  # it has a step log: not raw-only
     report = build_report([ide, cli, tmp_path / "missing"])
-    assert REPORT_VERSION == report["report_version"] == 3
+    assert REPORT_VERSION == report["report_version"] >= 3
     assert [h["raw_only_conversations"] for h in report["homes"]] == [2, 0, 0]
     text = format_report(report)
     assert "raw-only conversations (.pb, no step log): 2" in text

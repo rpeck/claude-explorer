@@ -1039,9 +1039,11 @@ any tool call. These calls have one:
 - a `SendMessage` call to an agent of this session;
 - a Codex `spawn_agent` call whose thread Explorer found;
 - an Antigravity `invoke_subagent` call whose conversation Explorer found.
-  Its type is the call's `TypeName`, its description the call's `Role`, and
-  its outcome "launched; completion not observed": the files do not say
-  when the child ends.
+  Its type is the call's `TypeName`, and its description the call's `Role`.
+  Its outcome is "completed" when the child sent a report to its parent
+  (a `send_message` in the child's step log, or the report in the parent's
+  message files). Otherwise it is "launched; completion not observed": the
+  files do not say when the child ends.
 
 The block:
 

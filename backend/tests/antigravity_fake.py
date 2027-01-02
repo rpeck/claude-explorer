@@ -48,7 +48,7 @@ STEP_SOURCES = ("USER_EXPLICIT", "MODEL", "SYSTEM")
 STEP_STATUSES = ("DONE", "RUNNING", "CANCELED", "ERROR")
 KNOWN_TOOLS = (
     "run_command", "write_file", "read_file", "call_mcp_tool",
-    "ask_question", "invoke_subagent", "send_message",
+    "ask_question", "invoke_subagent", "send_message", "manage_subagents",
 )
 
 MODEL = "gemini-4-neon-high"

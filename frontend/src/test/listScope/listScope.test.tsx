@@ -17,7 +17,7 @@
  * ActivityControls has no scope switch (checked one by one).
  */
 import { beforeEach, describe, expect, it } from 'vitest'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { graphOf } from '../subagentsTab/harness'
 import {
@@ -183,7 +183,8 @@ describe('G13: totals and pages (46 P1-21)', { timeout: 60_000 }, () => {
       const page = listIds()
       expect(page.some((id) => seen.includes(id))).toBe(false)
       seen.push(...page)
-      if (seen.length < rows.length) fireEvent.click(screen.getByRole('button', { name: NEXT_PAGE }))
+      // Within the tab: a role query over the whole app shell took about 2 s per call (G7a).
+      if (seen.length < rows.length) fireEvent.click(within(tab()!).getByRole('button', { name: NEXT_PAGE }))
     }
     expect(new Set(seen)).toEqual(new Set(rows.map((c) => c.uuid)))
     expect(totalsText()).toMatch(sessionsTotal(120))

@@ -5,6 +5,9 @@ It reads the Antigravity homes and writes nothing. It reads
 ``backend.antigravity.summaries`` (version 2): SQLite never gets a path in a
 home. Version 3 (G8b) counts the raw-only conversations: a
 ``conversations/<id>.pb`` of an older IDE with no step log (plan 3.4).
+Version 4 (G7a) counts the conversations with the chunk copies of the step
+log that agy 1.6 writes (``logs/chunks/<log name>/*.jsonl``). The reader does
+not read them; the counts show when a version depends on them.
 The output holds no message text, no path, no title, and no id, so a tester
 can paste it into a public issue. Every key is a fixed name; a value from a
 file becomes a key only when it is one of the known values, else "other".
@@ -21,17 +24,18 @@ import orjson
 from backend.antigravity.summaries import is_own_row, read_summaries
 from backend.long_paths import fs_path, glob, iterdir, open_file
 
-REPORT_VERSION = 3
+REPORT_VERSION = 4
 
 KNOWN_TYPES = ("USER_INPUT", "PLANNER_RESPONSE", "SYSTEM_MESSAGE", "GENERIC", "CHECKPOINT")
 KNOWN_SOURCES = ("USER_EXPLICIT", "MODEL", "SYSTEM")
 KNOWN_STATUSES = ("DONE", "RUNNING", "CANCELED", "ERROR")
 KNOWN_TOOLS = (
     "run_command", "write_file", "read_file", "call_mcp_tool",
-    "ask_question", "invoke_subagent", "send_message",
+    "ask_question", "invoke_subagent", "send_message", "manage_subagents",
 )
 OTHER = "other"
 TRANSCRIPTS = ("transcript_full.jsonl", "transcript.jsonl")
+CHUNK_KEYS = ("conversations", "more_than_one_chunk", "more_lines_than_whole_log", "no_whole_log")
 SUMMARY_DB = "conversation_summaries.db"
 
 
@@ -62,6 +66,7 @@ def _empty_home(index: int, found: bool) -> dict[str, Any]:
         "tools": _zero(KNOWN_TOOLS),
         "subagent_files": 0,
         "message_files": 0,
+        "chunks": dict.fromkeys(CHUNK_KEYS, 0),
         "summary_rows": {
             "own_home": 0, "other_homes": 0, "without_brain": 0,
             "brain_without_row": 0, "with_parent": 0, "fell_back": False,
@@ -108,6 +113,40 @@ def _read_transcript(path: Path, stats: dict[str, int], home: dict[str, Any] | N
                     _count_step(home, step)
     except OSError:
         stats["unreadable"] += 1
+
+
+def _count_lines(path: Path) -> int:
+    """The lines that are not blank; an unreadable file has none."""
+    try:
+        with open_file(path, "rb") as f:
+            return sum(1 for line in f if line.strip())
+    except OSError:
+        return 0
+
+
+def _count_chunks(chunks: dict[str, int], logs: Path) -> None:
+    """Count one conversation's ``logs/chunks/<log name>/*.jsonl`` against its whole logs.
+
+    Each key counts the conversation once, though both logs have chunks."""
+    hit: set[str] = set()
+    for name in TRANSCRIPTS:
+        try:
+            files = [p for p in glob(logs / "chunks" / name.removesuffix(".jsonl"), "*.jsonl")
+                     if fs_path(p).is_file()]
+        except OSError:
+            continue
+        if not files:
+            continue
+        hit.add("conversations")
+        if len(files) > 1:
+            hit.add("more_than_one_chunk")
+        whole = logs / name
+        if fs_path(whole).is_file() and sum(map(_count_lines, files)) > _count_lines(whole):
+            hit.add("more_lines_than_whole_log")
+    if hit and not any(fs_path(logs / n).is_file() for n in TRANSCRIPTS):
+        hit.add("no_whole_log")
+    for key in hit:
+        chunks[key] += 1
 
 
 def _count_step(home: dict[str, Any], step: dict[str, Any]) -> None:
@@ -186,6 +225,7 @@ def _report_home(index: int, root: Path) -> dict[str, Any]:
             )
             home["subagent_files"] += _count_glob(generated / "subagents", "*.json")
             home["message_files"] += _count_glob(generated / "messages", "*.json")
+            _count_chunks(home["chunks"], generated / "logs")
         except OSError:
             home["unreadable_folders"] += 1
     if home["summary_db"]["exists"]:
@@ -240,6 +280,13 @@ def format_report(report: dict[str, Any]) -> str:
         lines += [
             f"  subagent files: {home['subagent_files']}",
             f"  message files: {home['message_files']}",
+        ]
+        ch = home["chunks"]
+        lines += [
+            f"  conversations with log chunks: {ch['conversations']}",
+            (f"    with more than one chunk: {ch['more_than_one_chunk']}, "
+             f"with more lines than the whole log: {ch['more_lines_than_whole_log']}, "
+             f"with no whole log: {ch['no_whole_log']}"),
         ]
         sm = home["summary_rows"]
         if sm["fell_back"]:

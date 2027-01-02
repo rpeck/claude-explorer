@@ -268,7 +268,8 @@ def test_any_member_gives_the_root_graph(ag: Env) -> None:
         "session", af.NEST_ROOT, "Bed Lead", "self")
     assert (grand.caller_kind, grand.caller_id, grand.link_quality, grand.tool_use_id) == (
         "agent", af.NEST_CHILD, "exact", "step-1-0")
-    assert grand.invocations[0].outcome == "launched"
+    assert grand.invocations[0].outcome == "completed"  # G7a: it sent its count to the child
+    assert child.invocations[0].outcome == "launched"  # it never reported to the root
     assert {(e.kind, e.source, e.target) for e in graph.edges} == {
         ("spawned", af.NEST_ROOT, af.NEST_CHILD), ("spawned", af.NEST_CHILD, af.NEST_GRANDCHILD)}
 

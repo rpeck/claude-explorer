@@ -54,7 +54,7 @@ homes, in order.
 | Desktop apps write | `~/.gemini/antigravity` | `~/.gemini/antigravity` | `%USERPROFILE%\.gemini\antigravity-cli` |
 | `app_data_dir` of a desktop conversation | `antigravity` | `antigravity` | `antigravity-cli` |
 | Label of a desktop conversation | "Antigravity desktop" | "Antigravity desktop" | "Antigravity CLI" |
-| `~/.gemini/antigravity-ide` | Only an `.ide_migration` marker | No conversations | Not recorded |
+| `~/.gemini/antigravity-ide` | Only an `.ide_migration` marker | No conversations | Missing (no folder) |
 | `conversation_parents` | The table exists | No table in the CLI database | 0 rows |
 
 - **On Windows, a desktop conversation is labeled "Antigravity CLI".** The
@@ -72,7 +72,57 @@ homes, in order.
   `logs/chunks/transcript_full/00000000.jsonl` (today a byte-identical copy
   of the whole log, one chunk per log), and `steps/<n>/output.txt`.
 - **agy 1.6.x has a new tool name, `manage_subagents`.** Its arguments are
-  not recorded.
+  not recorded. The reader and the report know it (G7a). It shows as a plain
+  tool block.
+
+### Everything else that Antigravity writes
+
+Explorer reads only the files in "The format of a home" below. G9 and the
+macOS home also showed the names in this section. They were listed by name
+only, and Explorer reads none of them. A new name here needs no code change.
+
+- **Other entries in a home** (the union of what the platforms showed):
+  - files: `cli.log`, `installation_id`, `jetski_state.pbtxt` (CLI home),
+    `antigravity_state.pbtxt` (desktop home), `last_check.timestamp`,
+    `history.jsonl` and `settings.json` (CLI home on macOS),
+    `jetbox_summaries_proto.pb` (CLI home) and `agyhub_summaries_proto.pb`
+    (desktop home), and `conversation_summaries.db-shm`;
+  - folders: `annotations/`, `bin/`, `builtin/`, `cache/`, `crashes/`,
+    `daemon/`, `implicit/`, `lib/`, `log/`, `mcp/`, `media_cas/`,
+    `persistent_terminals/`, `plugin_cli_shims/`, `plugin_data/`,
+    `presence/`, `scratch/`, `sidecar_data/`, and `updater/`.
+  - The two `*_summaries_proto.pb` files are at the top of the home. Only a
+    `.pb` file in `conversations/` counts as a conversation that Explorer
+    cannot read, so these two never make a row.
+- **Other folders in `~/.gemini`** (`%USERPROFILE%\.gemini` on Windows):
+  - `antigravity-unified-session/`: the sign-in, shared by the CLI and the
+    desktop apps. On Windows, an SSH session cannot use it: `agy` over SSH
+    asks for a new sign-in, although the desktop session is signed in.
+    The G0 recording (agy 1.5.30) instead saw a token file,
+    `antigravity-oauth-token-unified`, in the CLI home.
+  - `config/`, and on macOS and Windows `sandbox/` (on Windows it held a
+    `python/` folder).
+  - On macOS and Linux, also `bin/` and `logs/`.
+- **Outside `~/.gemini`** (Windows, G9):
+  - `%APPDATA%\antigravity\credential-user-scope\`;
+  - `%LOCALAPPDATA%\antigravity-updater\`.
+- **Where the programs were installed** (the installs of G9; a user's can
+  differ):
+  - macOS: `/Applications/Antigravity.app` and `/Applications/Antigravity IDE.app`
+    (Homebrew casks `antigravity`, `antigravity-ide`); the CLI at
+    `~/.local/bin/agy`, installed outside Homebrew (a cask
+    `antigravity-cli` also exists).
+  - Windows: winget `Google.AntigravityCLI` (the `agy` link in
+    `%LOCALAPPDATA%\Microsoft\WinGet\Links\`), `Google.Antigravity`, and
+    `Google.AntigravityIDE` (`%LOCALAPPDATA%\Programs\Antigravity IDE\`).
+    The desktop app runs an `agy` process, which explains why it writes the
+    CLI home.
+  - Linux: Google's `linux-arm` `.tar.gz` files, unpacked anywhere (G9 used
+    `~/.local/opt/`). The desktop app runs its own `language_server`, not
+    `agy`. On Ubuntu 24.04 the two desktop apps needed `--no-sandbox`.
+  - The downloads are on `storage.googleapis.com/antigravity-public/` (CLI and
+    Antigravity) and `edgedl.me.gvt1.com` (Antigravity IDE), under the same
+    build ids as the Homebrew casks.
 
 ## The format of a home
 
@@ -270,9 +320,21 @@ revisions.
   `cache_token` keys the detail cache. It also holds the revision names and
   `tree_token`, which changes when any conversation's row can change.
   `tree_token` also keys the subagent graph cache.
+  - `tree_token` and the row keys of `list_rows` come from one stamp scan
+    (`_stamps`): one `os.scandir` per archive folder, which stats only the
+    entries that exist. `_row_key_from` builds a row key from that scan, and
+    a test pins that it equals `_row_key`.
+  - G7a measured it on 2,000 synthetic conversations: `list_rows` (warm),
+    `cache_token`, and `tree_token` went from about 140, 84, and 79 ms to 64,
+    36, and 31 ms. Before, each `tree_token` made about 8,000 `Path.stat`
+    calls, half of them on sidecar folders that did not exist.
 - **Search:** the conversation file is the snapshot, and the step log copy
-  is its sidecar (`search_index._cowork_sidecar_mtime`). So the drift pass
-  reads a conversation again when the snapshot or the step log changes.
+  is its sidecar (`search_index._cowork_sidecar_mtime`). For Antigravity,
+  that stamp is the sum of the modification times of the step log copy and
+  the `subagents/<id>/` and `messages/<id>/` folders (G7a). So the drift pass
+  reads a conversation again when the snapshot, the step log, or a sidecar
+  folder changes. A message that only a sidecar holds changes no step log,
+  and before G7a it never reached the index.
 - **`ANTIGRAVITY_PROJECTION_VERSION`** (`backend/sources/antigravity.py`)
   goes into the index's `source_projection_versions` table. A new value
   marks every Antigravity file stale, and the drift pass reads it again.
@@ -299,6 +361,13 @@ For Antigravity:
   when one call and one child have that role.
 - **The name of a child** with no title and no user text is its role: the
   call's `Role`, else the sidecar's role.
+- **The outcome** (G7a): a child with an exact call link is "completed" when
+  it sent a message to its parent (`ag_sent_to`) or its parent received one
+  from it (`ag_heard_from`, from a step or a sidecar). Otherwise it is
+  "launched; completion not observed". A child with no exact call link has
+  no invocation, so no outcome. A report that arrives later changes the
+  outcome with no cache clear, because the row key and `tree_token` stamp
+  the sidecar folders.
 - **Messages (#91):** a `send_message` call and the task of an
   `invoke_subagent` call reach the receiver as a `SYSTEM_MESSAGE` step and as
   a `messages/` sidecar. Both ends build the same key from the sender, the
@@ -337,8 +406,19 @@ message text, path, title, or id.
   of each step log, the step types, sources, and statuses, the tool names,
   the sidecar files, and the summary rows (this home, other homes, without a
   `brain/` folder, with a parent).
+- **The chunk counts** (report version 4, G7a), per home, each conversation
+  once per key:
+  - `conversations`: it has files in `logs/chunks/`;
+  - `more_than_one_chunk`: one chunk folder (`chunks/transcript_full/` or
+    `chunks/transcript/`) holds more than one file;
+  - `more_lines_than_whole_log`: a chunk folder holds more lines than its
+    whole log, when that log exists;
+  - `no_whole_log`: it has chunks, but neither whole log.
+  - The reader does not read the chunks. Today each chunk is a byte-identical
+    copy of its log. A count above 0 in the last three keys means that a new
+    agy version depends on the chunks, and the reader must change.
 - A value from a file becomes a key only when it is a known value. Any other
-  value counts as "other".
+  value counts as "other". `manage_subagents` is a known tool name.
 - It reads the summary database through the same private copy, and it writes
   nothing.
 

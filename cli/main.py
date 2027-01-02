@@ -694,7 +694,8 @@ def codex_report(as_json: bool) -> None:
 def antigravity_report(as_json: bool) -> None:
     """Print counts about the Antigravity sessions, for a verification issue.
 
-    Read-only: it writes nothing and opens no database. The output holds no
+    Read-only: it changes no Antigravity file. It opens only a private copy
+    of the summary database, in a temporary folder. The output holds no
     message text, path, title, or id.
     """
     from backend.config import get_settings
